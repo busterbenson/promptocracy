@@ -55,6 +55,9 @@ try {
   check("the row of the move that landed carries the piece's tile from before it moved, not where it went (Cy left (1,1))", J(rows().filter((r) => r.who === "Cy").map((r) => [r.x, r.y])) === J([[1, 1]]), J(rows()));
 
   console.log("the day boundary: the next day starts with nothing left");
+  setClock("2026-03-09T07:00:01.000Z");   // 1 s after midnight, the cron not yet run: the lock refuses, and nothing is written
+  const late = await mv(ana, 0, 2);
+  check("a move after midnight, before the night has run, is refused by the lock and writes no row", late.status === 423 && rows().length === 3, late.text + J(rows()));
   setClock("2026-03-09T07:00:05.000Z");
   await cron();
   const day = d1(state, `SELECT day, status, phase FROM games WHERE id = '${gid}'`)[0];
