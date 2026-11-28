@@ -33,7 +33,7 @@ export default {
     /**
      * {ok: true, rule} (the first rule that allowed it) or {error, status, rule}: whether `giver` may give the creature (its id) the item `entry`. Opt-in, answered as giveItem is: no module
      * is a refusal; the first refusal in rule order wins; at least one rule must answer null (undefined = not about this item). The engine then checks the creature is on the board and
-     * that the giver holds one; adjacency, temper, living and once-a-day are the rules' to ask. @rule 704.1
+     * that the giver holds one; adjacency, temper and whether the giver is living are the rules' to ask (no once-a-day: ctx.turn.given lists only gives to players). @rule 704.1
      */
     giveCreature(ctx, giver, creature, entry) {
       const mods = implementers("giveCreature");

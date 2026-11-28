@@ -7,7 +7,7 @@ export type Player = { ref: string; color: string; score: number; x: number; y: 
   /** The catalog items they hold: entry id to how many (rule 704.1). {} when none. */
   items: Readonly<Record<string, number>> };
 export type Creature = { id: number; entry: string; x: number; y: number; z: number; hearts: number | null; resting: boolean;
-  /** The catalog items it holds, {entryId: count} (rule 704.1; capability creature-items). {} when it holds nothing. */
+  /** The catalog items it holds: entry id to how many (rule 704.1; capability creature-items). {} when it holds nothing. */
   items: Readonly<Record<string, number>> };
 /** An entry of the catalog. `madeBy` is the commission that made it ("W4"), `name` its name; null when the entry has none (rule 703.4). `requester` is the ref of the player whose commission made it (null for a starter entry). */
 export type CatalogEntry = { id: string; kind: string; name: string | null; madeBy: string | null; requester: string | null; attrs: Record<string, unknown> };
@@ -65,9 +65,9 @@ export type Effect =
   | { type: "points"; player: string; delta: number; reason: string }
   | { type: "log"; template: string; args: Record<string, unknown> }
   | { type: "champion"; player: string; reason: string }
-  /** afterAction only (capability creature-items): the creature's count of the item `entry` goes down by 1 (rule 704.1). It must hold one, counting a give in the same action; otherwise the effect is refused. */
+  /** afterAction after a give_creature only (capability creature-items): the creature's count of the item `entry` goes down by 1 (rule 704.1). It must hold one, counting a give in the same action; otherwise the effect is refused. */
   | { type: "eat"; creature: number; entry: string }
-  /** afterAction only (capability creature-items): the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts (601.2) loses none. */
+  /** afterAction after a give_creature only (capability creature-items): the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts (601.2) loses none. */
   | { type: "hurt"; creature: number; hearts: number }
   | { type: "appear"; entry: string; tile: Tile }
   /** night only: a structure entry onto the board, `tile` its lowest x and y. Every tile of its footprint must be charted, with no piece or creature on it and no other structure. Refused (the night fails) otherwise. */
@@ -116,8 +116,8 @@ export type Hooks = {
   giveItem?(ctx: Ctx, giver: Actor, target: string, entry: string): Refusal | null | undefined;
   /** Whether `giver` may give the creature `creature` (its id) the catalog item `entry` (rule 704.1; capability creature-items). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined`
    *  says nothing (the rule is not about that item); a give needs one rule that answers null and none that refuses. The site then records the item as held by the creature (ctx.creatures[i].items[entry]) and
-   *  the giver loses one, and afterAction is called with { kind: "give_creature", creature, entry }. The engine checks that the creature is on the board and that the giver holds one; adjacency, temper,
-   *  living and once-a-day are the rule's to ask. A game with no module for this hook has no giving to creatures. Every module's actionAllowed is asked first. */
+   *  the giver loses one, and afterAction is called with { kind: "give_creature", creature, entry }. The engine checks that the creature is on the board and that the giver holds one; adjacency, temper
+   *  and whether the giver is living are the rule's to ask (there is no once-a-day for gives to creatures: ctx.turn.given lists only gives to players). A game with no module for this hook has no giving to creatures. Every module's actionAllowed is asked first. */
   giveCreature?(ctx: Ctx, giver: Actor, creature: number, entry: string): Refusal | null | undefined;
   /** An action type (rule 103.5). A module has both or neither; its type id is unique in the game. */
   actionType?(): ActionType;
@@ -151,9 +151,9 @@ export const effects: {
   /** night only: put a structure entry on the board; `tile` is the lowest x and y of its footprint (rule 701.5). */
   place(entry: string, tile: { x: number; y: number; z?: number }): Effect;
   grant(player: string, entry: string, count?: number): Effect;
-  /** afterAction only: the creature eats one of the item `entry` it holds (rule 704.1; capability creature-items). Refused when it holds none, counting a give in the same action. */
+  /** afterAction after a give_creature only: the creature eats one of the item `entry` it holds (rule 704.1; capability creature-items). Refused when it holds none, counting a give in the same action. */
   eat(creature: number, entry: string): Effect;
-  /** afterAction only: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */
+  /** afterAction after a give_creature only: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */
   hurt(creature: number, hearts: number): Effect;
   step(creature: number, to: { x: number; y: number; z?: number }): Effect;
   /** night only: move this living player's piece to a charted, unoccupied tile (rule 504.2's guards). A refused move is skipped and logged; it does not chart. */
