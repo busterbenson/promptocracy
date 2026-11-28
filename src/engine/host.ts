@@ -97,6 +97,11 @@ async function loadStructures(env: Env, gameId: string) {
 }
 /** @rule 701.5 */
 const structuresOf = (rows: StructureRow[]) => rows.map((r) => ({ id: r.id, entry: r.entry_id, x: r.x, y: r.y, z: r.z, w: r.w, h: r.h }));
+/** The tiles pieces moved off today, in move order: [{x, y, z, player}] (rule 504.2; capability `departures`). Empty before day 1. @rule 504.2 */
+export async function loadLeftToday(env: Env, gameId: string, day: number | null): Promise<{ x: number; y: number; z: number; player: string }[]> {
+  if (day == null) return [];
+  return ((await env.DB.prepare("SELECT x, y, z, player_id FROM tile_departures WHERE game_id = ? AND day = ? ORDER BY id").bind(gameId, day).all()).results as any[]).map((r) => ({ x: r.x, y: r.y, z: r.z, player: r.player_id }));
+}
 /** The modules ctx.mayBite asks (rule 602.5). @rule 602.5 */
 const biteRulesOf = (game: { slug: string }) => bundleFor(game).bundle.modules;
 // The acting player's turn today (rule 202.1: one turn a day each). `turn.moved` is whether they have moved in it; the
@@ -121,16 +126,17 @@ export function lightContext(game: any, today?: Today, me?: PlayerRow) {
 // The full context for a move or a spawn: the settings, every piece and every charted tile.
 /** @rule 501 */
 export async function boardContext(env: Env, game: any, today?: Today) {
-  const [tiles, pieces, creatures, structures, catalog, held] = await Promise.all([
+  const [tiles, pieces, creatures, structures, catalog, held, leftToday] = await Promise.all([
     loadTiles(env, game.id),
     env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all(),
     loadCreatures(env, game.id),
     loadStructures(env, game.id),
     catalogWithRequesters(env, game),
     loadHeld(env, game.id),
+    loadLeftToday(env, game.id, game.day || null),
   ]);
   return makeContext({
-    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held),
+    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday,
     creatures: creaturesOf(creatures, game.day || null), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: cryptoRng(), biteRules: biteRulesOf(game),
   });

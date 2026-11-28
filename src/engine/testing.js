@@ -15,7 +15,7 @@ export { DEFAULT_SETTINGS };
 /** @rule 503 */
 export const island = (width = 8, height = width) => islandCoords(width, height).map(([x, y]) => ({ x, y, z: 0 }));
 
-// A frozen ctx. `players` are {ref, x, y, z?}; `tiles` default to the 8x8 island; `settings` are overrides on the defaults; `structures` are [{id, entry, x, y, z?, w, h}];
+// A frozen ctx. `players` are {ref, x, y, z?}; `tiles` default to the 8x8 island; `settings` are overrides on the defaults; `structures` are [{id, entry, x, y, z?, w, h}]; `leftToday` are [{x, y, z?, player}] (the tiles pieces left today, 504.2);
 // `modules` are rule modules whose biteAllowed answers ctx.mayBite (none: always true).
 /** @rule 101 */
 export function makeCtx(o = {}) {
@@ -27,6 +27,7 @@ export function makeCtx(o = {}) {
     creatures: o.creatures,
     catalog: o.catalog,
     structures: o.structures,
+    leftToday: o.leftToday,
     biteRules: o.modules,
     nextCreatureId: o.nextCreatureId,
     tiles: makeTiles(o.tiles ?? island()),

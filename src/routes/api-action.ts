@@ -11,7 +11,9 @@
 // the guard: it only inserts the log line if the day is still open (and not past midnight), the player's turn is not
 // ended, their move today, the piece's position, the destination and its occupancy are still exactly as they were
 // read, otherwise it violates NOT NULL and the whole batch rolls back (two simultaneous requests: one wins, one gets a
-// 409; a move racing the midnight lock gets a 409 too, never a write after the lock).
+// 409; a move racing the midnight lock gets a 409 too, never a write after the lock). The same statement also guards the
+// tiles left today (capability `departures`): the destination's count of departures today must still be what the rules saw,
+// so a move racing someone leaving that tile gets the 409 too. The batch records the tile this piece leaves (tile_departures).
 import { getPlayer } from "../lib/auth";
 import { RuleError, afterActionStatements, boardContext, checkAction } from "../engine/host";
 import { ensureTiles } from "../lib/board";
@@ -68,6 +70,9 @@ export const post = async (ctx: Ctx) => {
   if (!at) return json({ error: "Could not find your piece." }, 500);
   const sharing = bctx.players.filter((o: any) => o.ref !== player.id && o.x === x && o.y === y && o.z === z).length;
 
+  // The departures from the destination the rules saw today; the guard below needs the count to be unchanged (capability `departures`).
+  const leftHere = bctx.leftToday.filter((t: any) => t.x === x && t.y === y && t.z === z).length;
+
   const toRight = (x - at.x) - (y - at.y); // > 0 moves right on screen, < 0 left, 0 straight up or down
   const facing = toRight > 0 ? 1 : toRight < 0 ? 0 : me.mirrored;
   const text = `${who(player.display_name, player.color)} moved to ${tileLabel(x, y, z)}.`;
@@ -79,12 +84,15 @@ export const post = async (ctx: Ctx) => {
               AND EXISTS (SELECT 1 FROM players p WHERE p.game_id = g.id AND p.id = ? AND p.x = ? AND p.y = ? AND p.z = ?)
               AND EXISTS (SELECT 1 FROM tiles t WHERE t.game_id = g.id AND t.x = ? AND t.y = ? AND t.z = ?)
               AND (SELECT COUNT(*) FROM players o WHERE o.game_id = g.id AND o.id != ? AND o.x = ? AND o.y = ? AND o.z = ?) = ?
+              AND (SELECT COUNT(*) FROM tile_departures d WHERE d.game_id = g.id AND d.day = g.day AND d.x = ? AND d.y = ? AND d.z = ?) = ?
               THEN ? ELSE NULL END, ?, g.day, 'day', ?
        FROM games g WHERE g.id = ?`,
     ).bind(
       ...dayOpenBinds(game.day, nowMs, player.id), player.id, movedAt ?? "", player.id, at.x, at.y, at.z, x, y, z,
-      player.id, x, y, z, sharing, text, now, player.id, game.id,
+      player.id, x, y, z, sharing, x, y, z, leftHere, text, now, player.id, game.id,
     ),
+    // The tile this piece leaves, as the rules saw it (rule 504.2; ctx.leftToday tomorrow's moves read). A refused move rolls the batch back, so it leaves no row.
+    env.DB.prepare("INSERT INTO tile_departures (game_id, day, player_id, x, y, z, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(game.id, game.day, player.id, at.x, at.y, at.z, now),
     // The piece turns to face the way it moved on screen: right on screen is east minus north (the board's one projection).
     env.DB.prepare("UPDATE players SET x = ?, y = ?, z = ?, mirrored = ? WHERE game_id = ? AND id = ?").bind(x, y, z, facing, game.id, player.id),
     ...effectStmts,

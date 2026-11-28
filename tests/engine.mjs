@@ -699,6 +699,22 @@ console.log("built entries are placed, structures, a creature's drawing, protect
   check("placement, creatureDrawing and biteAllowed are wired, and a module that defines them is accepted", HOOKS.placement.wired && HOOKS.creatureDrawing.wired && HOOKS.biteAllowed.wired && HOOKS.biteAllowed.mode === "veto" && throws(() => defineRule({ rule: 640, placement: () => null, creatureDrawing: () => undefined, biteAllowed: () => null })) === null);
 }
 
+{
+  console.log("departures: the tiles pieces left today are a ctx fact a rule can read (rule 504.2)");
+  const here = [{ x: 1, y: 2, player: "a" }];
+  const sameTile = (to) => (t) => t.x === to.x && t.y === to.y && t.z === (to.z ?? 0);
+  const stink = m(510, { actionAllowed: (c, _a, act) => act.kind === "move" && c.leftToday.some(sameTile(act.to)) ? refuse("Stinks (510.1).", 409) : null });
+  const mv = (rules, c, to) => assembleRules([one, order, ...rules]).actionAllowed(c, { ref: "b" }, { kind: "move", to });
+  const left = makeCtx({ leftToday: here, players: [{ ref: "b", x: 0, y: 0 }] }), none = makeCtx({ players: [{ ref: "b", x: 0, y: 0 }] });
+  check("makeContext carries leftToday as {x, y, z, player} (z defaults to 0), deep-frozen, in the order given; it is [] when nothing is given",
+    J(left.leftToday) === J([{ x: 1, y: 2, z: 0, player: "a" }]) && Object.isFrozen(left.leftToday) && Object.isFrozen(left.leftToday[0]) && J(none.leftToday) === "[]" && J(makeContext({ now: "t", settings: DEFAULT_SETTINGS }).leftToday) === "[]");
+  check("a rule that reads ctx.leftToday refuses a move onto a tile left today (a 409 naming the rule) and allows a move onto any other tile",
+    J(mv([stink], left, { x: 1, y: 2, z: 0 })) === J({ error: "Stinks (510.1).", status: 409, rule: 510 }) && mv([stink], left, { x: 1, y: 3, z: 0 }) === null && mv([stink], left, { x: 1, y: 2, z: 1 }) === null);
+  check("negative control: the same ctx with no module about it allows the move onto the left tile (recording changes nothing until a rule uses it)",
+    mv([m(511, {})], left, { x: 1, y: 2, z: 0 }) === null && mv([], left, { x: 1, y: 2, z: 0 }) === null);
+  check("negative control: the rule allows the same move when nothing was left today", mv([stink], none, { x: 1, y: 2, z: 0 }) === null);
+}
+
 check("the real manifest lists Rickshaw Game 1 at busterbenson/promptocracy-rickshaw", (() => {
   const mf = JSON.parse(readFileSync(pjoin(ROOT, "games.manifest.json"), "utf8"));
   return mf.engine === 1 && J(mf.games) === J({ "rickshaw-1": { repo: "busterbenson/promptocracy-rickshaw" } });

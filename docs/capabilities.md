@@ -2,7 +2,7 @@
 
 A capability is a power the engine gives rules: a hook, an effect, a ctx field, some stored state. Each lives in ONE file in `src/engine/capabilities/`, with a descriptor, and is listed in `src/engine/capabilities/index.js`. `hooks.js`, `board-night.js`, `host.ts`, Gremlin's rule check and the moderator's prompts read the registry, so adding the next capability is one file and one line.
 
-Registered today: placement (701.5), structures (701.5, 704.1), creature-art (701.1), owner (703.4), bite-guard (602.5).
+Registered today: placement (701.5), structures (701.5, 704.1), creature-art (701.1), owner (703.4), bite-guard (602.5), departures (504.2).
 Not moved in yet (a follow-up): tile entries (#155), give-heart (603.4), the player items of feat/player-items.
 
 ## The descriptor

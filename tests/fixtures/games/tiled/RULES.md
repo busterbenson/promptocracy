@@ -224,6 +224,9 @@ charted: a 5x5 square with its four corners cut off. [setting: board.chart_radiu
 **505.1** A new player's piece starts on a random unoccupied charted tile where a move would chart nothing new: every tile
 that a move onto it would chart (rule 504.1) is already charted.
 
+### 510 Stinky tiles [m]
+**510.1** You can't move onto a Bog tile on the day a piece moved off it. (Test fixture for the capability `departures`.)
+
 ## 600. Hearts and creatures
 
 ### 602 Speed [m]

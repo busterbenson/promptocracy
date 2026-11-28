@@ -23,6 +23,8 @@ export type Ctx = {
   creatures: readonly Creature[];
   /** The structures on the board (rule 701.5). Find the one on a tile with structureAt(). */
   structures: readonly Structure[];
+  /** The tiles players' pieces moved off by their own move today, in order (rule 504.2). Empty again when the next day begins, and in the night. Every move is listed, living or Ghost, whatever the tile: filtering is the rule's job. */
+  leftToday: ReadonlyArray<{ x: number; y: number; z: number; player: string }>;
   /** May this creature bite this player (rule 602.5)? Runs every rule's biteAllowed: false when one refuses. A creature or player may be given by id or ref. A biteAllowed handler must not call it. */
   mayBite(creature: Creature | number, player: Player | string): boolean;
   /** The id the next creature to appear will get: step or rest it by this id later in the same night. */
