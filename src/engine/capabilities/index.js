@@ -13,8 +13,9 @@ import owner from "./owner.js";
 import creatureArt from "./creature-art.js";
 import biteGuard from "./bite-guard.js";
 import placement from "./placement.js";
+import departures from "./departures.js";
 
-export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard]);
+export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures]);
 
 /** @rule 101 */
 const merge = (pick) => Object.assign({}, ...CAPABILITIES.map(pick));

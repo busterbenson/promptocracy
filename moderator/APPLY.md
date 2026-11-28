@@ -50,6 +50,7 @@ script runs them after you and tells you what failed.
    - A rule can choose which catalog entry's drawing the board shows for a creature (the creatureDrawing hook, answering that entry's id), such as a sleeping drawing while the creature rests (701.1).
    - Every catalog entry knows its owner: entry.requester is the player (ref) whose commission made it, or null for a starter entry, so a rule can act for the owner of what a commission made (703.4).
    - A rule can protect a player from a creature's bite (the biteAllowed hook, a refusal naming the rule); a rule whose creature is about to bite asks first with ctx.mayBite(creature, player), which is false when any rule protects that player (602.5).
+   - The game records the tiles players' pieces left today: ctx.leftToday lists each tile a player's piece moved off by its own move today ({x, y, z, player}, in order), and it is empty again when the next day begins (203.1, 504.2).
    <!-- engine-capabilities:end -->
 4. A `[setting: key]` value in the text is the value in `settings.json` (rule 109.2): change both together. The draft is
    written without the tags; keep each `[setting: key]` tag the clause had, in the same place in the sentence (the
