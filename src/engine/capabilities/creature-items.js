@@ -7,7 +7,7 @@ const isInt = (n) => Number.isSafeInteger(n);
 
 export default {
   name: "creature-items",
-  sentence: "A player can give a creature an item they hold (the giveCreature hook, asked like giveItem: undefined for an item the rule is not about, null to allow, a refusal; the site moves it and the creature holds it, read back as ctx.creatures[i].items[id]); after a give, a rule's afterAction gets {kind: \"give_creature\", creature, entry} and can make the creature eat an item it holds (effects.eat) or lose hearts (effects.hurt: at 0 it dies and leaves the board) (601.3, 603.2, 704.1).",
+  sentence: "A player can give a creature an item they hold (the giveCreature hook, asked like giveItem: undefined for an item the rule is not about, null to allow, a refusal; the site moves it and the creature holds it, read back as ctx.creatures[i].items[id]); after a give, a rule's afterAction gets {kind: \"give_creature\", creature, entry} and can make that creature (only the one given the item, and only after a give) eat an item it holds (effects.eat) or lose hearts (effects.hurt: at 0 it dies and leaves the board) (601.3, 603.2, 704.1).",
   storage: { migration: "0030_creature_items.sql", table: "creature_items" },
   hooks: { giveCreature: { mode: "veto", wired: true } },
   effects: {
