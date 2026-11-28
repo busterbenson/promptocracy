@@ -10,6 +10,16 @@
     "flavor": {}
   },
   {
+    "id": "C2",
+    "name": "Moth",
+    "kind": "creature",
+    "attrs": {
+      "temper": "neutral",
+      "hearts": 2
+    },
+    "flavor": {}
+  },
+  {
     "id": "I1",
     "name": "Flower",
     "kind": "item",

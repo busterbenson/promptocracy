@@ -8,11 +8,11 @@
 //   ballot      how many items today's ballot has that you can vote on (the Champion does not vote on their own change, 402.4)
 //   players     each player's name, color and what they have done today (moved, proposed, ended, and on how many
 //               ballot items they have voted: never how, rule 104.4)
-//   you         (signed in) moved / proposed / proposals {made, limit: proposals.per_day, rule 103.2} / ended / voted, and can: {move, propose, end_turn, vote} each
+//   you         (signed in; give_creature: {creatureId: {itemId: {name, allowed, reason?, rule}}} for a living viewer in a game whose rules give to creatures) moved / proposed / proposals {made, limit: proposals.per_day, rule 103.2} / ended / voted, and can: {move, propose, end_turn, vote} each
 //               {allowed, reason?}, the same answers the write routes give (turnBlock)
 import { getPlayer } from "../lib/auth";
 import { clockNow, electorsOf, isLocked, loadToday, lockMessage, settingsOf, timeZoneOf } from "../lib/day";
-import { NO_RULE_GIVES, boardContext, checkChampionChange, checkGiveHeart, checkGiveItem, hasGiveHeart, hasGiveItem, itemEntriesOf, lightContext, loadGiven, stateOf } from "../engine/host";
+import { NO_RULE_GIVES, boardContext, checkChampionChange, checkGiveCreature, checkGiveHeart, checkGiveItem, hasGiveCreature, hasGiveHeart, hasGiveItem, itemEntriesOf, lightContext, loadGiven, stateOf } from "../engine/host";
 import { eraView } from "../lib/eras";
 import { proposalLimitMessage } from "../lib/proposals.js";
 import { turnBlock } from "../lib/turn";
@@ -85,6 +85,24 @@ export const get = async (ctx: Ctx) => {
       if (Object.keys(cells).length) giveItem[colorOf(t.color).key] = cells;
     }
   }
+  // Giving an item to a creature (rule 704.1; capability `creature-items`): for each creature on the board and each item some rule is about, whether you may, and why not, with the number of the rule
+  // that allowed or refused it (0 when the engine's own reason). A living viewer only; an item no rule is about is left out; a gate refusal is the reason for every cell.
+  let giveCreature: Record<string, Record<string, { name: string; allowed: boolean; reason?: string; rule: number }>> | null = null;
+  if (player && player.dead_day == null && day && game.status === "playing" && hasGiveCreature(game)) {
+    const bctx = await boardContext(env, game, { moved: !!turn?.moved_at, gave: !!turn?.gave_at, given: await loadGiven(env, game.id, player.id, game.day) });
+    const gate = turnBlock(game, day, turn, player, "give_creature", nowMs);
+    giveCreature = {};
+    for (const c of bctx.creatures) {
+      const cells: Record<string, { name: string; allowed: boolean; reason?: string; rule: number }> = {};
+      for (const it of itemEntriesOf(game)) {
+        const asked: any = checkGiveCreature(game, bctx, { ref: player.id }, c.id, it.id);
+        if (asked.error === NO_RULE_GIVES) continue;
+        const r: any = gate ?? asked, name = it.name ?? it.id;
+        cells[it.id] = r.error ? { name, allowed: false, reason: r.error, rule: r.rule ?? 0 } : { name, allowed: true, rule: r.rule ?? 0 };
+      }
+      if (Object.keys(cells).length) giveCreature[String(c.id)] = cells;
+    }
+  }
   return json({
     day: game.day,
     status: game.status,
@@ -102,7 +120,7 @@ export const get = async (ctx: Ctx) => {
     era: era && { n: era.n, name: era.name, champion: era.champion },
     players: rows.map((r) => ({ name: r.name, color: colorOf(r.color), state: stateOf(r), moved: !!r.moved_at, proposed: r.proposed > 0, ended: !!r.ended_at, voted: r.voted ?? 0 })),
     you: player ? {
-      state: stateOf(player), hearts: player.hearts ?? 3, give_heart: give, give_item: giveItem,
+      state: stateOf(player), hearts: player.hearts ?? 3, give_heart: give, give_item: giveItem, give_creature: giveCreature,
       moved: !!turn?.moved_at, proposed: !!mine?.proposed, proposals: { made: mine?.proposed ?? 0, limit: perDay }, ended: !!turn?.ended_at, voted: mine?.voted ?? 0,
       can: { move: can("move"), propose: can("propose"), end_turn: can("end_turn"), vote: can("vote") },
       champion: era?.you.champion ? (() => {

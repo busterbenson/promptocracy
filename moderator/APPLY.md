@@ -51,6 +51,7 @@ script runs them after you and tells you what failed.
    - Every catalog entry knows its owner: entry.requester is the player (ref) whose commission made it, or null for a starter entry, so a rule can act for the owner of what a commission made (703.4).
    - A rule can protect a player from a creature's bite (the biteAllowed hook, a refusal naming the rule); a rule whose creature is about to bite asks first with ctx.mayBite(creature, player), which is false when any rule protects that player (602.5).
    - The game records the tiles players' pieces left today: ctx.leftToday lists each tile a player's piece moved off by its own move today ({x, y, z, player}, in order), and it is empty again when the next day begins (203.1, 504.2).
+   - A player can give a creature an item they hold (the giveCreature hook, asked like giveItem: undefined for an item the rule is not about, null to allow, a refusal; the site moves it and the creature holds it, read back as ctx.creatures[i].items[id]); after a give, a rule's afterAction gets {kind: "give_creature", creature, entry} and can make the creature eat an item it holds (effects.eat) or lose hearts (effects.hurt: at 0 it dies and leaves the board) (601.3, 603.2, 704.1).
    <!-- engine-capabilities:end -->
 4. A `[setting: key]` value in the text is the value in `settings.json` (rule 109.2): change both together. The draft is
    written without the tags; keep each `[setting: key]` tag the clause had, in the same place in the sentence (the
