@@ -85,10 +85,12 @@ const act = (w, tiles) => { globalThis.__CHART = tiles; return host.afterActionS
 
 {
   const w = world();
-  const after = (kind, list) => { globalThis.__EFFECTS = list; try { host.afterActionStatements(w.env, game, {}, { ref: "a" }, { kind, creature: 1, entry: "I1" }, "2026-11-27T00:00:00.000Z"); return null; } catch (e) { return e; } finally { globalThis.__EFFECTS = undefined; } };
+  const after = (kind, list, ctx = {}) => { globalThis.__EFFECTS = list; try { host.afterActionStatements(w.env, game, ctx, { ref: "a" }, { kind, creature: 1, entry: "I1" }, "2026-11-27T00:00:00.000Z"); return null; } catch (e) { return e; } finally { globalThis.__EFFECTS = undefined; } };
   const hurtMove = after("move", [{ type: "hurt", creature: 1, hearts: 1 }]), eatMove = after("move", [{ type: "eat", creature: 1, entry: "I1" }]), hurtGive = after("give_creature", [{ type: "hurt", creature: 1, hearts: 1 }]);
   check("eat and hurt after a move are a RuleError (the move's batch does not guard a creature's hearts or holdings); after a give_creature they get as far as asking for the creature (not on this empty ctx)",
     hurtMove instanceof host.RuleError && /only after a give_creature/.test(hurtMove.message) && eatMove instanceof host.RuleError && /only after a give_creature/.test(eatMove.message) && hurtGive instanceof host.RuleError && /not on the board/.test(hurtGive.message), String(hurtMove) + String(hurtGive));
+  const other = after("give_creature", [{ type: "hurt", creature: 2, hearts: 1 }], { creatures: [{ id: 1, entry: "C1", hearts: 3, items: {} }, { id: 2, entry: "C1", hearts: 3, items: {} }] });
+  check("eat and hurt can name only the creature that was given the item (the give's guard covers only it): another creature on the board is a RuleError", other instanceof host.RuleError && /only the creature that was given/.test(other.message), String(other));
 }
 
 // ---------------------------------------------------------------- part 2: a real move and the board API

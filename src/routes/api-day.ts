@@ -8,7 +8,7 @@
 //   ballot      how many items today's ballot has that you can vote on (the Champion does not vote on their own change, 402.4)
 //   players     each player's name, color and what they have done today (moved, proposed, ended, and on how many
 //               ballot items they have voted: never how, rule 104.4)
-//   you         (signed in; give_creature: {creatureId: {itemId: {name, allowed, reason?, rule}}} for a living viewer in a game whose rules give to creatures) moved / proposed / proposals {made, limit: proposals.per_day, rule 103.2} / ended / voted, and can: {move, propose, end_turn, vote} each
+//   you         (signed in; give_creature: {creatureId: {itemId: {name, allowed, reason?, rule}}} for a viewer who is living or a Ghost, in a game whose rules give to creatures) moved / proposed / proposals {made, limit: proposals.per_day, rule 103.2} / ended / voted, and can: {move, propose, end_turn, vote} each
 //               {allowed, reason?}, the same answers the write routes give (turnBlock)
 import { getPlayer } from "../lib/auth";
 import { clockNow, electorsOf, isLocked, loadToday, lockMessage, settingsOf, timeZoneOf } from "../lib/day";
@@ -86,9 +86,10 @@ export const get = async (ctx: Ctx) => {
     }
   }
   // Giving an item to a creature (rule 704.1; capability `creature-items`): for each creature on the board and each item some rule is about, whether you may, and why not, with the number of the rule
-  // that allowed or refused it (0 when the engine's own reason). A living viewer only; an item no rule is about is left out; a gate refusal is the reason for every cell.
+  // that allowed or refused it (0 when the engine's own reason). Not for a dead player who has not risen (rule 202 refuses every action of theirs, 603.1); a Ghost is asked like anyone, so whether a Ghost may
+  // give (Q-W9-7) is the game's rule's to say; an item no rule is about is left out; a gate refusal is the reason for every cell.
   let giveCreature: Record<string, Record<string, { name: string; allowed: boolean; reason?: string; rule: number }>> | null = null;
-  if (player && player.dead_day == null && day && game.status === "playing" && hasGiveCreature(game)) {
+  if (player && (player.dead_day == null || player.ghost_day != null) && day && game.status === "playing" && hasGiveCreature(game)) {
     const bctx = await boardContext(env, game, { moved: !!turn?.moved_at, gave: !!turn?.gave_at, given: await loadGiven(env, game.id, player.id, game.day) });
     const gate = turnBlock(game, day, turn, player, "give_creature", nowMs);
     giveCreature = {};

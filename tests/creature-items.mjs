@@ -104,8 +104,9 @@ try {
   const fromDead = await give(dee, deeMoth), deeDay = (await dee.get("/hunted/api/day")).data;
   check("a dead giver is refused by rule 202 (every action asks it first): 403, and sees no Give cells (give_creature is null)", fromDead.status === 403 && /dead/.test(fromDead.data.error) && deeDay.you.give_creature === null && holds(deeMoth) === 0 && held("Dee") === 1, fromDead.text);
   d1(state, `UPDATE players SET dead_day = 1, ghost_day = 2 WHERE game_id = '${gid}' AND display_name = 'Dee'`);
-  const fromGhost = await give(dee, deeMoth);
-  check("a Ghost is refused by the fixture rule (707 says a living player): 403", fromGhost.status === 403 && /living player/.test(fromGhost.data.error) && holds(deeMoth) === 0, fromGhost.text);
+  const fromGhost = await give(dee, deeMoth), ghostDay = (await dee.get("/hunted/api/day")).data;
+  check("a Ghost is refused by the fixture rule (707 says a living player): 403, and the day's answer still asks the rules for a Ghost: each cell is disabled with that reason (a game whose rule lets a Ghost give would show it enabled)",
+    fromGhost.status === 403 && /living player/.test(fromGhost.data.error) && holds(deeMoth) === 0 && ghostDay.you.give_creature && ghostDay.you.give_creature[deeMoth].I1.allowed === false && /living player/.test(ghostDay.you.give_creature[deeMoth].I1.reason), fromGhost.text + J(ghostDay.you.give_creature));
   d1(state, `UPDATE players SET hearts = 3, dead_day = NULL, ghost_day = NULL WHERE game_id = '${gid}' AND display_name = 'Dee'`);
   const anon = await fetch(`${A}/hunted/api/give-creature`, { method: "POST", headers: { "content-type": "application/json" }, body: J({ creature: moth, entry: "I1" }) });
   check("signed out: 401", anon.status === 401);

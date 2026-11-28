@@ -257,8 +257,10 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
     if (e.type === "eat" || e.type === "hurt") {
-      // Only the give's own batch guards a creature's hearts and holdings (src/routes/api-give-creature.ts); a move's batch does not, so these effects are not offered after any other action.
+      // Only the give's own batch guards a creature's hearts and holdings, and only the creature it was given to (src/routes/api-give-creature.ts); a move's batch guards neither, so these effects are
+      // not offered after any other action, and not for any other creature.
       if (action?.kind !== "give_creature") throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect can be returned only after a give_creature action, not after ${action?.kind}`));
+      if (e.creature !== action.creature) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect can name only the creature that was given the item (${action.creature}), not creature ${e.creature}`));
       // The effect names a creature on the board (rule 704.1): the rule picked it from ctx, so a mismatch is the rule's bug.
       const c = (ctx.creatures ?? []).find((k: any) => k.id === e.creature);
       if (!c) throw new RuleError(0, "afterAction", new Error(`${e.type} names creature ${e.creature}, which is not on the board`));
