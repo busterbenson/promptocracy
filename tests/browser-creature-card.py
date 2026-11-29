@@ -61,7 +61,7 @@ with sync_playwright() as p:
               and all(page.locator(f".mcard .cs .rref[data-clause='{n}']").count() >= 1 for n in ["601", "602.1", "602.4", "602.5", "602.3"]), card)
         label = page.evaluate("fetch('/hunted/api/board').then(r => r.json()).then(b => b.creatures.find(c => c.id === 1).at.label)").replace(" 1U", "")
         check(f"{tag}: At shows the tile label ({label})", label in text(page, ".mcard .cstats"), card)
-        check(f"{tag}: the card has the entry's drawing and no helper paragraphs", page.locator(".mcard .cart svg, .mcard .cart img, .mcard .cart .arttile").count() >= 1 and page.locator(".mcard .cstats p").count() == 0)
+        check(f"{tag}: the card has the entry's drawing and no helper paragraphs", page.locator(".mcard .cart svg, .mcard .cart img, .mcard .cart .arttile").count() >= 1 and page.locator(".mcard .cstats p").count() == page.locator(".mcard .cstats .cs:has(.givebtn[disabled]) p").count())   # the only paragraphs are a disabled Give's reason (rule 707, a fixture)
         shot(page, f"creature-card-{w}-{scheme}")
         chat1 = chatbox(page)
         check(f"{tag}: the Gremlin window did not move ({chat0} vs {chat1})", chat0[1] is not None and chat0 == chat1)

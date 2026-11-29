@@ -4,8 +4,8 @@
 //              so a capability cannot ship without the drafters learning about it.
 //   storage    {migration, table} or null: where its state lives (the host reads and writes it)
 //   hooks      {name: {mode, wired, optional?}}: hooks it adds (src/engine/hooks.js merges them into HOOKS)
-//   effects    {type: {validate(e), make(...), night: true}}: effects it adds, validated and constructed by hooks.js
-//   ctxData(o) plain ctx fields it adds; catalogEntry(e) fields on each ctx.catalog entry; ctxFns(o, ctx, h) functions on ctx
+//   effects    {type: {validate(e), make(...), night: true | afterAction: true}}: effects it adds, validated and constructed by hooks.js
+//   ctxData(o) plain ctx fields it adds; catalogEntry(e) fields on each ctx.catalog entry; creature(c) fields on each ctx.creatures entry; ctxFns(o, ctx, h) functions on ctx
 //   methods(h) the callable engine methods for its hooks (assembleRules)
 // Adding the next capability: docs/capabilities.md. Existing ones (tile entries, give-heart, items) are not moved here yet.
 import structures from "./structures.js";
@@ -14,8 +14,9 @@ import creatureArt from "./creature-art.js";
 import biteGuard from "./bite-guard.js";
 import placement from "./placement.js";
 import departures from "./departures.js";
+import creatureItems from "./creature-items.js";
 
-export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures]);
+export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems]);
 
 /** @rule 101 */
 const merge = (pick) => Object.assign({}, ...CAPABILITIES.map(pick));

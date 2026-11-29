@@ -527,7 +527,7 @@ import { hold } from "/js/busy.js";
     const giveInfo = DAY && DAY.you && DAY.you.give_heart && DAY.you.give_heart[p.color.key];
     const give = p.state === "dead" && giveInfo ? `<div class="cs"><dt>Revive</dt><dd><button type="button" class="btn small givebtn" data-give="${esc(p.color.key)}"${giveInfo.allowed ? "" : " disabled"}>Give ${esc(p.name)} a heart</button></dd><span class="rr">${chip("603.4")}</span>${giveInfo.allowed ? "" : `<p>${esc(giveInfo.reason || "")}</p>`}</div>` : "";
     // Holds (rule 704.1): the catalog items this player holds, each with its drawing, its name as an entry link and "x N" when more than one. Omitted when they hold nothing.
-    const holds = (p.items || []).length ? row("Holds", p.items.map(it => `<span class="hold">${(WS && WS.entryArt(it.entry)) || ""}<button type="button" class="linkbtn" data-entry="${esc(it.entry)}">${esc(it.name)}</button>${it.count > 1 ? ` <span class="xn">\u00d7${esc(it.count)}</span>` : ""}</span>`).join(""), p.items.map(it => it.acquired ? chip(esc(String(it.acquired))) : "").join("")) : "";
+    const holds = holdsRow(p.items, chip, row);
     // Give (rule 704.1): one row per item some rule lets you give, on another living-or-not player's card, never your own; a disabled button carries its reason.
     const giveItems = me ? "" : Object.entries((DAY && DAY.you && DAY.you.give_item && DAY.you.give_item[p.color.key]) || {}).map(([id, c]) =>
       `<div class="cs"><dt>Give</dt><dd><button type="button" class="btn small givebtn" data-giveitem="${esc(p.color.key)}" data-item="${esc(id)}"${c.allowed ? "" : " disabled"}>Give ${esc(p.name)} a ${esc(c.name)}</button></dd><span class="rr">${chip("704.1")}</span>${c.allowed ? "" : `<p>${esc(c.reason || "")}</p>`}</div>`).join("");
@@ -543,11 +543,17 @@ import { hold } from "/js/busy.js";
   const THINGS = { creature: { list: () => (BOARD && BOARD.creatures) || [], rows: creatureRows }, structure: { list: () => (BOARD && BOARD.structures) || [], rows: structureRows } };
   // a thing is on a tile when the tile is in its footprint (a structure covers w by h tiles from its corner; anything else is one tile)
   const thingsAt = t => Object.entries(THINGS).flatMap(([kind, T]) => T.list().filter(c => c.at.z === t.z && t.x >= c.at.x && t.x < c.at.x + (c.w || 1) && t.y >= c.at.y && t.y < c.at.y + (c.h || 1)).map(c => ({ kind, key: c.id, thing: c })));
+  // The Holds row (rule 704.1), the same on a player's card and a creature's: the catalog items held, each with its drawing, its name as an entry link and "x N" when more than one, and the rule that gave
+  // each. "" when nothing is held.
+  /** @rule 704.1 */
+  function holdsRow(items, chip, row) {
+    return (items || []).length ? row("Holds", items.map(it => `<span class="hold">${(WS && WS.entryArt(it.entry)) || ""}<button type="button" class="linkbtn" data-entry="${esc(it.entry)}">${esc(it.name)}</button>${it.count > 1 ? ` <span class="xn">\u00d7${esc(it.count)}</span>` : ""}</span>`).join(""), items.map(it => it.acquired ? chip(esc(String(it.acquired))) : "").join("")) : "";
+  }
   /** @rule 701.5, 704.1 */
   function structureRows(c, chip, row) {
     return [row("Size", `${esc(c.w)}×${esc(c.h)} tiles`, chip("704.1")), row("At", esc(noLevel(c.at.label)), chip("701.5"))];
   }
-  /** @rule 602.1, 602.3, 602.4, 602.5, 601 */
+  /** @rule 602.1, 602.3, 602.4, 602.5, 601, 704.1 */
   function creatureRows(c, chip, row) {
     const hostile = c.temper === "hostile";
     const rows = [];
@@ -555,6 +561,11 @@ import { hold } from "/js/busy.js";
     if (c.temper) rows.push(row("Temper", esc(pieceName(c.temper)), chip("602.1")));
     rows.push(row("At", esc(noLevel(c.at.label)), chip(hostile ? "602.4" : "602.2") + (c.resting ? chip("602.5") : "")));
     if (c.appeared_day != null) rows.push(row("Appeared", "Day " + esc(c.appeared_day), chip("602.3")));
+    // Holds (rule 704.1): what it holds, like a player's card. Give (rule 704.1): one row per item some rule lets you give it, a disabled button carrying its reason; the rule pill is the one that allowed or refused.
+    const holds = holdsRow(c.items, chip, row);
+    if (holds) rows.push(holds);
+    for (const [id, g] of Object.entries((DAY && DAY.you && DAY.you.give_creature && DAY.you.give_creature[c.id]) || {}))
+      rows.push(`<div class="cs"><dt>Give</dt><dd><button type="button" class="btn small givebtn" data-givecreature="${esc(c.id)}" data-item="${esc(id)}"${g.allowed ? "" : " disabled"}>Give ${esc(c.name)} a ${esc(g.name)}</button></dd><span class="rr">${chip(esc(String(g.rule || "704.1")))}</span>${g.allowed ? "" : `<p>${esc(g.reason || "")}</p>`}</div>`);
     return rows;
   }
   /** The card of a thing on the board, from its catalog entry's kind: the drawing, name, kind and temper, a state, the kind's rows and the entry link. */
@@ -684,6 +695,15 @@ import { hold } from "/js/busy.js";
     if (gi && !gi.disabled) {
       await hold(gi, async () => {
         const r = await api("/api/give-item", { player: gi.dataset.giveitem, entry: gi.dataset.item });
+        await refresh(); await loadDay();
+        if (!r.ok) { const c = $("mroot").querySelector(".mcard dl"); if (c) c.insertAdjacentHTML("beforeend", `<p class="notice err" role="alert">${esc((r.data && r.data.error) || "Something went wrong.")}</p>`); }
+      });
+      return;
+    }
+    const gc = e.target.closest("[data-givecreature]");
+    if (gc && !gc.disabled) {
+      await hold(gc, async () => {
+        const r = await api("/api/give-creature", { creature: Number(gc.dataset.givecreature), entry: gc.dataset.item });
         await refresh(); await loadDay();
         if (!r.ok) { const c = $("mroot").querySelector(".mcard dl"); if (c) c.insertAdjacentHTML("beforeend", `<p class="notice err" role="alert">${esc((r.data && r.data.error) || "Something went wrong.")}</p>`); }
       });

@@ -36,6 +36,7 @@ import * as apiDay from "./routes/api-day";
 import * as apiEndTurn from "./routes/api-end-turn";
 import * as apiGiveHeart from "./routes/api-give-heart";
 import * as apiGiveItem from "./routes/api-give-item";
+import * as apiGiveCreature from "./routes/api-give-creature";
 import * as apiVotes from "./routes/api-votes";
 import * as apiBallot from "./routes/api-ballot";
 import * as apiModerator from "./routes/api-moderator";
@@ -62,7 +63,7 @@ type Methods = { get?: Handler; post?: Handler };
 const API: Record<string, Methods> = {
   game: apiGame, me: apiMe, join: apiJoin, login: apiLogin, logout: apiLogout,
   turn: apiTurn, rules: apiRules, notifications: apiNotifications, board: apiBoard, action: apiAction,
-  day: apiDay, "end-turn": apiEndTurn, "give-heart": apiGiveHeart, "give-item": apiGiveItem, proposals: apiProposals, history: apiHistory, tickets: apiTickets, catalog: apiCatalog, votes: apiVotes, ballot: apiBallot, invite: apiInvite, start: apiStart, era: apiEra,
+  day: apiDay, "end-turn": apiEndTurn, "give-heart": apiGiveHeart, "give-item": apiGiveItem, "give-creature": apiGiveCreature, proposals: apiProposals, history: apiHistory, tickets: apiTickets, catalog: apiCatalog, votes: apiVotes, ballot: apiBallot, invite: apiInvite, start: apiStart, era: apiEra,
 };
 
 const secure = (res: Response) => {

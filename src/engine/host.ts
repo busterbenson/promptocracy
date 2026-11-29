@@ -14,6 +14,7 @@ import { createBoard, runNight } from "./board-night.js";
 import { choosePlacements } from "./capabilities/placement.js";
 import { endGameStatements } from "../lib/end";
 import { grantStatements } from "../lib/items";
+import { eatStatements, hurtStatements } from "../lib/creature-items";
 import { tileLabel } from "../lib/geometry.js";
 import { APPLIED_EFFECTS, NO_RULE_GIVES, RuleError, assembleRules, cryptoRng, makeContext, makeTiles } from "./hooks.js";
 
@@ -67,13 +68,21 @@ export async function loadHeld(env: Env, gameId: string): Promise<Held> {
   return held;
 }
 
+/** The items each creature on the board holds, by creature id (rule 704.1; capability `creature-items`). @rule 704.1 */
+export async function loadCreatureHeld(env: Env, gameId: string): Promise<Record<number, Record<string, number>>> {
+  const held: Record<number, Record<string, number>> = {};
+  const rows = (await env.DB.prepare("SELECT creature_id, entry_id, SUM(count) AS n FROM creature_items WHERE game_id = ? AND count > 0 GROUP BY creature_id, entry_id").bind(gameId).all()).results as any[];
+  for (const r of rows) (held[r.creature_id] ??= {})[r.entry_id] = r.n;
+  return held;
+}
+
 type CreatureRow = { id: number; entry_id: string; x: number; y: number; z: number; hearts: number | null; rests_night: number | null };
 /** The creatures on the board (not gone), in the order they appeared (rule 602). @rule 602.4 */
 async function loadCreatures(env: Env, gameId: string) {
   return (await env.DB.prepare("SELECT id, entry_id, x, y, z, hearts, rests_night FROM creatures WHERE game_id = ? AND gone_day IS NULL ORDER BY id").bind(gameId).all()).results as CreatureRow[];
 }
 /** @rule 602.4 */
-const creaturesOf = (rows: CreatureRow[], tonight: number | null) => rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: tonight !== null && c.rests_night === tonight }));
+const creaturesOf = (rows: CreatureRow[], tonight: number | null, held: Record<number, Record<string, number>> = {}) => rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: tonight !== null && c.rests_night === tonight, items: held[c.id] ?? {} }));
 /** The game's catalog entries as the rules read them (rule 701): with the name and the commission that made it, so a rule can find an entry by either (rule 703.4). @rule 701.1, 703.4 */
 function catalogOf(game: { slug: string }, requesters: Map<number, string> = new Map()) {
   const { bundle } = bundleFor(game);
@@ -126,7 +135,7 @@ export function lightContext(game: any, today?: Today, me?: PlayerRow) {
 // The full context for a move or a spawn: the settings, every piece and every charted tile.
 /** @rule 501 */
 export async function boardContext(env: Env, game: any, today?: Today) {
-  const [tiles, pieces, creatures, structures, catalog, held, leftToday] = await Promise.all([
+  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld] = await Promise.all([
     loadTiles(env, game.id),
     env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all(),
     loadCreatures(env, game.id),
@@ -134,10 +143,11 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     catalogWithRequesters(env, game),
     loadHeld(env, game.id),
     loadLeftToday(env, game.id, game.day || null),
+    loadCreatureHeld(env, game.id),
   ]);
   return makeContext({
     day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday,
-    creatures: creaturesOf(creatures, game.day || null), structures: structuresOf(structures), catalog,
+    creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: cryptoRng(), biteRules: biteRulesOf(game),
   });
 }
@@ -195,6 +205,10 @@ export function checkGiveHeart(game: any, ctx: any, giver: { ref: string }, targ
 /** @rule 704.1 */
 export const hasGiveItem = (game: any): boolean => rulesFor(game).implementers("giveItem").length > 0;
 
+// Does the game have giving to creatures at all (a module for the giveCreature hook, rule 704.1)? The day's answer offers it only then.
+/** @rule 704.1 */
+export const hasGiveCreature = (game: any): boolean => rulesFor(game).implementers("giveCreature").length > 0;
+
 /** The catalog's items (rule 704.1: what can be given). @rule 704.1, 701.1 */
 export const itemEntriesOf = (game: any): { id: string; name: string | null; attrs: Record<string, unknown> }[] =>
   catalogOf(game).filter((e: any) => e.kind === "item");
@@ -215,13 +229,59 @@ export function checkGiveItem(game: any, ctx: any, giver: { ref: string }, targe
   }
 }
 
+// May `giver` give the creature (its id) the item `entry` (rule 704.1)? Every rule's actionAllowed may veto it, as any action; then the giveCreature hook, which is opt-in and needs one rule
+// that allows it. {ok, rule}: the rule that allowed it, or the refusal the route sends.
+/** @rule 704.1 */
+export function checkGiveCreature(game: any, ctx: any, giver: { ref: string }, creature: number, entry: string): { ok: true; rule: number } | Refusal {
+  const vetoed = checkAction(game, ctx, giver, { kind: "give_creature", creature, entry });
+  if (vetoed) return vetoed;
+  try {
+    const r = rulesFor(game).giveCreature(ctx, giver, creature, entry);
+    return r.ok ? { ok: true, rule: r.rule } : { error: r.error, status: r.status, rule: r.rule };
+  } catch (e) {
+    if (!(e instanceof RuleError)) throw e;
+    console.error(e.message);
+    return { error: "A rule could not be checked. Try again later.", status: 500, rule: e.rule };
+  }
+}
+
 // Runs the game's afterAction hooks and turns the effects into D1 statements for the action's own batch.
-/** @rule 504, 701.1 */
+/** @rule 504, 701.1, 704.1 */
 export function afterActionStatements(env: Env, game: any, ctx: any, actor: { ref: string }, action: any, now = nowIso()) {
   const stmts: any[] = [];
   const tileEntries = new Set<string>(catalogOf(game).filter((e: any) => e.kind === "tile").map((e: any) => e.id));
+  // What the action's own effects have already taken from a creature in this list (an eat) and its hearts after each hurt (rules 601.3, 704.1): the holdings and hearts the effects see are the ctx's plus the give
+  // the same batch makes, less what an earlier effect in the list took, so two eats of one Flower, or a hurt past 0, are refused rather than dropped.
+  const ate = new Map<string, number>(), hearts = new Map<number, number | null>();
+  const creatureCatalog = catalogOf(game);
   for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
+    if (e.type === "eat" || e.type === "hurt") {
+      // Only the give's own batch guards a creature's hearts and holdings, and only the creature it was given to (src/routes/api-give-creature.ts); a move's batch guards neither, so these effects are
+      // not offered after any other action, and not for any other creature.
+      if (action?.kind !== "give_creature") throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect can be returned only after a give_creature action, not after ${action?.kind}`));
+      if (e.creature !== action.creature) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect can name only the creature that was given the item (${action.creature}), not creature ${e.creature}`));
+      // The effect names a creature on the board (rule 704.1): the rule picked it from ctx, so a mismatch is the rule's bug.
+      const c = (ctx.creatures ?? []).find((k: any) => k.id === e.creature);
+      if (!c) throw new RuleError(0, "afterAction", new Error(`${e.type} names creature ${e.creature}, which is not on the board`));
+      const creature = { id: c.id, name: creatureCatalog.find((k: any) => k.id === c.entry)?.name ?? c.entry };
+      if (e.type === "eat") {
+        const item = itemEntriesOf(game).find((i) => i.id === e.entry);
+        if (!item) throw new RuleError(0, "afterAction", new Error(`eat names ${e.entry}, which is not an item entry of the catalog`));
+        const key = `${c.id}|${item.id}`;
+        const holds = (c.items?.[item.id] ?? 0) + (action?.kind === "give_creature" && action.creature === c.id && action.entry === item.id ? 1 : 0) - (ate.get(key) ?? 0);
+        if (holds < 1) throw new RuleError(0, "afterAction", new Error(`eat names ${item.id}, which creature ${c.id} does not hold`));
+        ate.set(key, (ate.get(key) ?? 0) + 1);
+        stmts.push(...eatStatements(env, game, creature, item, { now }));
+      } else {
+        const now0 = hearts.has(c.id) ? hearts.get(c.id) : c.hearts;
+        if (now0 === null || now0 === undefined) continue;   // a creature with no hearts can't lose any (601.2): no change and no line, as the night's bite
+        const left = Math.max(0, now0 - e.hearts);
+        hearts.set(c.id, left);
+        stmts.push(...hurtStatements(env, game, creature, Math.min(e.hearts, now0), left, { now }));
+      }
+      continue;
+    }
     if (e.type === "grant") {
       // A grant names a player of the game and an item entry of the catalog (rule 704.1): the rule picked both from ctx, so a mismatch is the rule's bug.
       const item = itemEntriesOf(game).find((i) => i.id === e.entry);
@@ -256,7 +316,7 @@ export async function chooseSpawn(env: Env, game: any) {
 async function nightContext(env: Env, game: any, nowMs: number) {
   const pieces = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all();
   return makeContext({ day: game.day || null, now: nowIso(nowMs), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], await loadHeld(env, game.id)),
-    creatures: creaturesOf(await loadCreatures(env, game.id), game.day || null), structures: structuresOf(await loadStructures(env, game.id)),
+    creatures: creaturesOf(await loadCreatures(env, game.id), game.day || null, await loadCreatureHeld(env, game.id)), structures: structuresOf(await loadStructures(env, game.id)),
     catalog: await catalogWithRequesters(env, game), biteRules: biteRulesOf(game) });
 }
 
@@ -478,7 +538,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const board = createBoard({
     n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures,
     players: ctx.players.map((p: any) => ({ ...p })),
-    creatures: rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, restsNight: c.rests_night, resting: !!resting.get(c.id) })),
+    creatures: rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, restsNight: c.rests_night, resting: !!resting.get(c.id), items: ctx.creatures.find((k: any) => k.id === c.id)?.items ?? {} })),
   });
   board.apply(placed.effects);
   runNight(rules, board, { ctx: full, base, info: { applied } });

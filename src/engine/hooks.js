@@ -52,6 +52,7 @@ const CORE_HOOKS = {
   // that item" and null means "allowed". A give needs at least one rule that answers null and no rule that refuses, so a rule about one item never has to
   // veto every other item (giveHeart treats null and undefined alike). A give MOVES the item: the giver must hold one (the engine checks it, last).
   giveItem: { mode: "veto", wired: true },
+  // (giveCreature, giving an item to a creature, is the creature-items capability's: src/engine/capabilities/creature-items.js.)
   // An action type (rule 103.5): actionType() names it (its type, its parameters, the rules it touches) and applyAction(ctx, action)
   // does it when a passed action proposal is applied. A module implements both or neither; the engine calls applyAction of the one
   // module whose actionType names the action's type, so these two are not run in sequence over every module.
@@ -74,7 +75,7 @@ const OPTIONAL_DECIDE = Object.freeze(["ending", ...Object.entries(capabilityHoo
 
 /** What giveItem answers when no rule is about the item (rule 704.1): the day's answer leaves such an item out, so it gets no button. */
 export const NO_RULE_GIVES = "No rule lets you give that.";
-export const ACTION_KINDS = Object.freeze(["move", "propose", "vote", "end_turn", "give_heart", "give_item"]);
+export const ACTION_KINDS = Object.freeze(["move", "propose", "vote", "end_turn", "give_heart", "give_item", "give_creature"]);
 // The statuses a refusal may carry (what the routes answer with). 400 is the default.
 export const REFUSAL_STATUSES = Object.freeze([400, 403, 409, 500]);
 export const MAX_CHART_TILES = 500;
@@ -153,7 +154,7 @@ export function cryptoRng() {
 //   now        ISO time of the request
 //   settings   the game's settings (src/lib/settings.js getSettings)
 //   players    [{ref, color, score, x, y, z, living, hearts, state: "living" | "dead" | "ghost", deadDay, items}]  (rule 603.1); items = {entryId: count}, the catalog items they hold (rule 704.1)
-//   creatures  [{id, entry, x, y, z, hearts | null, resting}]: the creatures on the board, in the order they appeared (rule 602)
+//   creatures  [{id, entry, x, y, z, hearts | null, resting, items}]  items = {entryId: count}, the catalog items it holds (rule 704.1): the creatures on the board, in the order they appeared (rule 602)
 //   nextCreatureId  the id the next creature to appear gets (an appear effect, then step or rest it by this id in the same night)
 //   catalog    [{id, kind, name, madeBy, requester, attrs}]  requester: the player (ref) whose commission made the entry, or null (a starter entry): the game's catalog entries (rule 701); read an attribute with attr()  (ref is the engine's stable reference to a player)
 //   tiles      has(x,y,z) / get(x,y,z) / list()
@@ -173,7 +174,7 @@ export function makeContext(o) {
       const state = p.state ?? (p.living === false ? "dead" : "living");
       return { ref: p.ref, color: p.color, score: p.score ?? 0, x: p.x, y: p.y, z: p.z ?? 0, living: state === "living", hearts: p.hearts ?? 3, state, deadDay: p.deadDay ?? null, items: { ...(p.items ?? {}) } };
     }),
-    creatures: (o.creatures ?? []).map((c) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z ?? 0, hearts: c.hearts ?? null, resting: !!c.resting })),
+    creatures: (o.creatures ?? []).map((c) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z ?? 0, hearts: c.hearts ?? null, resting: !!c.resting, ...Object.assign({}, ...CAPABILITIES.map((k) => k.creature?.(c) ?? {})) })),
     nextCreatureId: o.nextCreatureId ?? 1 + Math.max(0, ...(o.creatures ?? []).map((c) => c.id)),
     catalog: (o.catalog ?? []).map((e) => ({ id: e.id, kind: e.kind, name: e.name ?? null, madeBy: e.madeBy ?? null, attrs: { ...(e.attrs ?? {}) }, ...Object.assign({}, ...CAPABILITIES.map((c) => c.catalogEntry?.(e) ?? {})) })),
     rulebook: { marks: o.rulebook?.marks ?? {} },
@@ -202,7 +203,7 @@ const isInt = (n) => Number.isSafeInteger(n);
 const isStr = (s, max = 400) => typeof s === "string" && s.length > 0 && s.length <= max;
 export const EFFECT_TYPES = Object.freeze(["chart", "grant", "points", "log", "champion", "appear", "step", "move", "bite", "rest", "rise", "game_over", ...Object.keys(capabilityEffects())]);
 export const ENDINGS = Object.freeze(["paradox", "last_standing", "everyone_dead"]);
-export const APPLIED_EFFECTS = Object.freeze(["chart", "grant"]);
+export const APPLIED_EFFECTS = Object.freeze(["chart", "grant", ...Object.entries(capabilityEffects()).filter(([, e]) => e.afterAction).map(([k]) => k)]);
 // What the night's hooks may return, and the engine applies at the unlock (src/lib/day.ts): points when a change takes
 // effect (rule 401) and the Era won at the end of the night (rule 402).
 export const NIGHT_EFFECTS = Object.freeze(["points", "champion", "appear", "step", "move", "bite", "rest", "rise", "game_over", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]);
@@ -552,7 +553,7 @@ export function assembleRules(modules, { label = "rules" } = {}) {
       return { ...r, rule: m.rule };
     },
     // The methods of the capabilities' hooks (src/engine/capabilities/): placement, creatureDrawing, biteAllowed ...
-    ...Object.assign({}, ...CAPABILITIES.map((c) => c.methods?.({ implementers, call, modules: sorted, RuleError, REFUSAL_STATUSES, validCoord }) ?? {})),
+    ...Object.assign({}, ...CAPABILITIES.map((c) => c.methods?.({ implementers, call, modules: sorted, RuleError, REFUSAL_STATUSES, validCoord, NO_RULE_GIVES }) ?? {})),
     // the one spawn rule: a tile from `candidates`, or null when there is room nowhere.
     /** @rule 505 */
     spawnTile(ctx, candidates) {
