@@ -96,7 +96,7 @@ try {
   d1(state, "CREATE TABLE IF NOT EXISTS dev_controls (key TEXT PRIMARY KEY, value TEXT)");
   const setClock = (iso) => d1(state, `INSERT INTO dev_controls (key, value) VALUES ('clock', '${iso}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
   setClock("2026-03-08T19:00:00.000Z");
-  srv = await startServer(state, await freePort(), ["DEV_MODE=1", "SITE_URL=http://hunted.test", `RULES_BASE_URL=${stub.base}`]);
+  srv = await startServer(state, await freePort(), ["DEV_MODE=1", "SITE_URL=http://hunted.test", `RULES_BASE_URL=${stub.base}`, "RNG_SEED=death-test"]);
   const A = srv.base;
   const gid = d1(state, "SELECT id FROM games WHERE slug = 'hunted'")[0].id;
   const ana = await join(A, "hunted", g.code, { email: "ana@example.com", name: "Ana", color: "teal" });
@@ -156,7 +156,12 @@ try {
   check("a Ghost can't be given a heart", gh.status === 409 && /Ghost|already gave/.test(gh.data.error), gh.text);
   const cyDay = (await cy.get("/hunted/api/day")).data;
   check("a Ghost has the move and End turn, but not Vote or Propose (202.5)", cyDay.you.state === "ghost" && cyDay.you.can.move.allowed === true && cyDay.you.can.end_turn.allowed === true && cyDay.you.can.propose.allowed === false && /Ghost can't propose/.test(cyDay.you.can.propose.reason) && cyDay.you.can.vote.allowed === false && /Ghost can't vote/.test(cyDay.you.can.vote.reason), J(cyDay.you.can));
-  const cm = await cy.post("/hunted/api/action", { kind: "move", x: -3, y: -1 });
+  // The two quiet nights spawned hostile creatures at random (602.3), and one can end on any tile: a Ghost's step onto it is refused ("Another piece is standing there.", CI 0a84ac5 and
+  // twice before). So the tile is read off the board, never assumed: the first neighbour of the Ghost that no piece and no creature stands on.
+  const taken = new Set([...["Ana", "Bo", "Cy"].map(P), ...creatures().filter((c) => c.gone_day === null)].map((o) => `${o.x},${o.y}`));
+  const to = [[-3, -1], [-3, 1], [-4, 0], [-4, -1], [-4, 1]].find(([x, y]) => !taken.has(`${x},${y}`));
+  check("the Ghost has a free tile next to it to step to (read from the board)", !!to, J([...taken]));
+  const cm = await cy.post("/hunted/api/action", { kind: "move", x: to?.[0], y: to?.[1] });
   check("a Ghost's move works (and charts like anyone's)", cm.status === 200, cm.text);
 
   console.log("the last two die the same night: Everyone dead, and the game stops");

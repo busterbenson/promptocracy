@@ -162,6 +162,9 @@ export async function startServer(state, port, bindings = []) {
   // (email goes to the outbox, links use the local origin) unless a test sets its own.
   const given = new Set(bindings.map((b) => b.split("=")[0]));
   for (const k of ["MAIL_FROM", "SITE_URL"]) if (!given.has(k)) args.push("--var", `${k}:`);
+  // RNG_SEED pins every random choice a rule makes (src/engine/hooks.js rngFor: a night's spawns, placements and steps, a join's tile). A test passes its own "RNG_SEED=<text>" binding;
+  // RNG_SEED=<text> in the environment wins over it, so a draw that collided in CI can be replayed (or a test tried against other draws): RNG_SEED=s9 node tests/move.mjs.
+  if (process.env.RNG_SEED) bindings = [...bindings.filter((b) => !b.startsWith("RNG_SEED=")), `RNG_SEED=${process.env.RNG_SEED}`];
   for (const b of bindings) args.push("--var", b.replace("=", ":"));
   const child = spawn(WRANGLER, args, { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], detached: false });
   let log = "";
