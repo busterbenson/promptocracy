@@ -89,6 +89,35 @@ try {
   check("once the ticket has left Draft anyone may see the cut, cacheable", pub.status === 200 && /^public/.test(pub.headers.get("cache-control")));
   d1(state, `UPDATE tickets SET state = 'Draft', proposed_at = NULL WHERE id = '${tk(w1).id}'`);
 
+  console.log("the cut row and the saved cut stay together; a cut with no stance is no cut; a drawing both drafted and saved; undo is the game's own");
+  const w6 = await draft(Ana, "Skink", "creature", "a skink");
+  await redraw(Ana, w6, "Skink");
+  await until(() => draws(w6).length === 1 && draws(w6)[0].state === "done" && refs(w6).length === 1);
+  const h6 = refs(w6)[0].hash;
+  await until(() => cutRow(h6));
+  d1(state, `UPDATE art_cuts SET w = NULL WHERE hash = '${h6}'`);
+  const v6 = (await Ana.get(`${T}/W${w6}`)).data.ticket.entry_views[0].art;
+  check("a row with no stance is not a cut: the ticket page says cut false (the board would say null)", v6.drawings[0].cut === false, J(v6.drawings));
+  d1(state, `DELETE FROM art_cuts WHERE hash = '${h6}'`);   // the row is lost while tmp/cut/<hash> stays
+  check("(setup) the cut picture is in tmp/cut and has no row", !!r2Get(state, tmpCutKey(h6)) && cutRow(h6) === null);
+  const s6 = await Ana.post(`${T}/W${w6}/art`, { entry: "Skink", action: "save", hash: h6 });
+  check("Save never copies a cut that has no row: art/cut/<hash> exists only together with an art_cuts row (done, a stance)", s6.status === 200 && !!r2Get(state, artCutKey(h6)) && cutRow(h6)?.state === "done" && cutRow(h6)?.w > 0, J(cutRow(h6)));
+  const mod = (path, method = "GET", body = null) => fetch(`${A}/kn/api/moderator/${path}`, { method, headers: { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" }, ...(body ? { body: J(body) } : {}), signal: AbortSignal.timeout(60000) }).then((r) => r.json());
+  const w7 = await draft(Bo, "Skink", "creature", "a skink");   // a second ticket drafting the same bytes
+  d1(state, `INSERT INTO art_refs (hash, game_id, ticket_id, entry_name, prompt, saved, is_default, created_at) VALUES ('${h6}', '${gid}', '${tk(w7).id}', 'Skink', 'p', 0, 0, '2026-11-10T18:30:00.000Z')`);
+  const listed = (await mod("uncut-drawings?drafts=1")).drawings.find((c) => c.hash === h6);
+  check("a drawing that is both a draft and saved is listed once as saved and, with its cut in art/cut, as cut (the sweep does not report it left to cut)", listed?.source === "saved" && listed?.cut === "done", J(listed));
+  d1(state, `DELETE FROM art_refs WHERE ticket_id = '${tk(w7).id}'`);
+  await createGame(state, { slug: "kn2", name: "Other", max: 6, rulesBase: rules.base, repo: "busterbenson/kn" });
+  const gid2 = d1(state, "SELECT id FROM games WHERE slug = 'kn2'")[0].id;
+  d1(state, `INSERT INTO art_refs (hash, game_id, ticket_id, entry_name, prompt, saved, is_default, created_at) VALUES ('${h6}', '${gid2}', '${tk(w7).id}', 'Skink', 'p', 1, 0, '2026-11-10T18:30:00.000Z')`);
+  const un = await mod("uncut-drawings", "POST", { hashes: [h6] });
+  check("--undo in one game leaves the cut of bytes another game also uses (same hash, same stored object)", un.removed === 0 && !!r2Get(state, artCutKey(h6)) && cutRow(h6)?.state === "done", J(un));
+  d1(state, `DELETE FROM art_refs WHERE game_id = '${gid2}'`);
+  const un2 = await mod("uncut-drawings", "POST", { hashes: [h6] });
+  check("and removes it once nothing of another game uses it", un2.removed === 1 && cutRow(h6) === null && r2Get(state, artCutKey(h6)) === null, J(un2));
+  d1(state, `DELETE FROM art_refs WHERE ticket_id = '${tk(w6).id}'`); r2Delete(state, artKey(h6)); r2Delete(state, tmpKey(h6));   // the later sweep counts only its own drawings
+
   console.log("a tile is never cut");
   const w2 = await draft(Bo, "Grass", "tile", "grass");
   await redraw(Bo, w2, "Grass");
@@ -122,6 +151,15 @@ try {
     await until(() => refs(w5)[0] && cutRow(refs(w5)[0].hash));
     return cutRow(refs(w5)[0].hash)?.state === "nopage" && draws(w5)[0].reason === null;
   })());
+  await srv.stop();
+  srv = await startSrv("webp");
+  const w8 = await draft(Ana, "Gecko", "creature", "a gecko");
+  await redraw(Ana, w8, "Gecko");
+  await until(() => draws(w8).length === 1 && draws(w8)[0].state === "done" && refs(w8).length === 1);
+  await until(() => cutRow(refs(w8)[0].hash));
+  await Ana.get(`${T}/W${w8}`); await Ana.get(`${T}/W${w8}`);
+  await new Promise((r) => setTimeout(r, 1500));
+  check("a WebP creature is 'unsupported' (the cutter cannot read it) and is NOT redrawn: a second model call could not help, so the draw has no reason and there is one draw", cutRow(refs(w8)[0].hash)?.state === "unsupported" && draws(w8).length === 1 && draws(w8)[0].reason === null, J([cutRow(refs(w8)[0].hash), draws(w8)]));
   await srv.stop();
   srv = await startSrv("page");
 

@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-210 of 684 functions outside `src/engine/` are unclaimed.
+211 of 685 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -24,8 +24,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/art-cuts.ts (2)
 
-- line 19: `rowOf`
-- line 22: `stanceOf`
+- line 20: `rowOf`
+- line 23: `stanceOf`
 
 ## src/lib/art-sweep.ts (1)
 
@@ -84,10 +84,11 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 31: `line`
 
-## src/lib/cut-sweep.ts (2)
+## src/lib/cut-sweep.ts (3)
 
 - line 20: `add`
 - line 23: `kindOf`
+- line 34: `keys`
 
 ## src/lib/draft-check.ts (1)
 
@@ -271,8 +272,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-art.ts (2)
 
-- line 38: `serve`
-- line 87: `done`
+- line 39: `serve`
+- line 88: `done`
 
 ## src/routes/api-ballot.ts (1)
 

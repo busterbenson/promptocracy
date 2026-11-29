@@ -9,8 +9,9 @@ import { Env, nowIso } from "./util";
 
 /** The states that have a stored picture. */
 export const STORED = ["done", "edge"];
-/** The states a drawing fails its cut with: the drawing is redrawn once (art.ts), as for a failed look. */
-export const CUT_FAILED = ["nopage", "thin", "edge", "unsupported"];
+/** The states a drawing fails its cut with: the drawing is redrawn once (art.ts), as for a failed look. `unsupported` (a format the cutter cannot
+ * read, e.g. WebP) is not one: another draw in the same format could not do better, so it would only spend a second model call. */
+export const CUT_FAILED = ["nopage", "thin", "edge"];
 export type Cut = { state: string; stance?: any; cleared?: number; figure?: number };
 
 const PNG = { httpMetadata: { contentType: "image/png" } };
@@ -58,15 +59,10 @@ export async function ensureCut(env: Env, hash: string, kind: string | null, now
   }
 }
 
-/** A drawing's cut goes with it when it is saved: tmp/cut/<hash> is copied to art/cut/<hash>, made first if it is missing. Never throws. @rule 801.2 */
+/** A drawing's cut goes with it when it is saved: ensureCut copies tmp/cut/<hash> to art/cut/<hash> when the row is there, and cuts afresh when it is
+ * not, so art/cut/<hash> is never left without its art_cuts row. A tile has none. Never throws. @rule 801.2 */
 export async function keepCut(env: Env, hash: string, kind: string | null): Promise<void> {
-  try {
-    if (kind === "tile") return;
-    if (await env.ART.head(artCutKey(hash))) return;
-    const t = await env.ART.get(tmpCutKey(hash));
-    if (t) await env.ART.put(artCutKey(hash), await t.arrayBuffer(), PNG);
-    else await ensureCut(env, hash, kind);   // saved by now, so it is made straight into art/cut/
-  } catch (e: any) { console.error("art: keeping the cut failed:", e?.message || "error"); }
+  await ensureCut(env, hash, kind);
 }
 
 /** The stance of every drawing in `hashes` that has a stored cut: Map<hash, stance>. One query. @rule 801.2 */
@@ -75,16 +71,21 @@ export async function cutsFor(env: Env, hashes: string[]): Promise<Map<string, a
   for (let i = 0; i < list.length; i += 50) {
     const part = list.slice(i, i + 50);
     const rows = ((await env.DB.prepare(`SELECT * FROM art_cuts WHERE version = ? AND state IN ('done', 'edge') AND hash IN (${part.map(() => "?").join(", ")})`).bind(CUT_VERSION, ...part).all()).results ?? []) as any[];
-    for (const r of rows) out.set(r.hash, stanceOf(r));
+    for (const r of rows) { const st = stanceOf(r); if (st) out.set(r.hash, st); }   // a row with no stance is no cut: nothing could stand it
   }
   return out;
 }
 
-/** Takes the cuts of these drawings away (the sweep's --undo): their rows and their pictures. The originals are never touched. @rule 801.5 */
-export async function uncut(env: Env, hashes: string[]): Promise<number> {
+/**
+ * Takes the cuts of these drawings away (the sweep's --undo): their rows and their pictures. The originals are never touched. A drawing's hash
+ * is global (the same bytes are one object for every game), so a hash that another game's art_refs also names keeps its cut. Returns how many.
+ * @rule 801.5
+ */
+export async function uncut(env: Env, hashes: string[], gameId: string): Promise<number> {
   let n = 0;
   for (const h of hashes) {
     if (!HASH.test(h)) continue;
+    if (await env.DB.prepare("SELECT 1 AS x FROM art_refs WHERE hash = ? AND game_id != ? LIMIT 1").bind(h, gameId).first()) continue;
     await env.ART.delete(artCutKey(h)); await env.ART.delete(tmpCutKey(h));
     const r: any = await env.DB.prepare("DELETE FROM art_cuts WHERE hash = ?").bind(h).run();
     n += r?.meta?.changes > 0 ? 1 : 0;

@@ -352,7 +352,7 @@ export async function runNano(env, { prompt, width, height }, ms = DRAW_TIMEOUT_
 
 // ---- the test stand-in for the model ----------------------------------------------------------------------------------------------
 // ART_STUB = "delay" (seeded, after 6 s: a drawing that is still out while the test changes the ticket), "fixed" (always the same bytes: the same prompt twice makes the same key), "seeded" (the bytes follow the seed, so a Redraw
-// makes a new key), "fail" (the model errors), "slow" (a drawing that never lands in time), "text" (an answer that is not a picture). Unset
+// makes a new key), "fail" (the model errors), "slow" (a drawing that never lands in time), "text" (an answer that is not a picture), "webp" (a WebP picture). Unset
 // in production: the Worker then uses the AI binding and nothing else.
 const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -392,6 +392,7 @@ export async function stubImage(mode, { seed }) {
   if (mode === "delay") await new Promise((r) => setTimeout(r, 6000));
   // A seeded draw is 97 px, not stubPng's default 96: the colour is only the seed's hue (360 of them), so at 96 a random seed drew the same bytes (the
   // same key) as a test fixture made with stubPng(n) about once in 360 draws (tests/art.mjs, "never has the bytes of a fixture picture").
+  if (mode === "webp") return { bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x1a, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20, 0x0e, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, (Number(seed) || 0) & 255]), type: "image/webp" };   // a WebP the cutter cannot read (unsupported)
   if (mode === "page") return { bytes: stubPagePng(seed), type: "image/png" };   // a figure on a white page, like a real drawing: the cutter has a page to take off
   return mode === "seeded" || mode === "delay" ? { bytes: stubPng(seed, 97), type: "image/png" } : { bytes: stubPng(0), type: "image/png" };
 }

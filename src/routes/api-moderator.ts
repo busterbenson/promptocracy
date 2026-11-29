@@ -329,7 +329,7 @@ export const uncutDrawingsUndo = async (ctx: Ctx) => {
   const body = await readJson(ctx.request), hashes = Array.isArray(body?.hashes) ? body.hashes.map(String) : [];
   if (!hashes.length || hashes.length > 50) return json({ error: "Send 1 to 50 hashes." }, 400);
   const known = new Set((await cutCandidates(ctx.env, ctx.data.game!, true)).map((c) => c.hash));
-  return json({ removed: await uncut(ctx.env, hashes.filter((h: string) => known.has(h))) });
+  return json({ removed: await uncut(ctx.env, hashes.filter((h: string) => known.has(h)), ctx.data.game!.id) });
 };
 
 /** The usage the job reports for its model call, checked: known fields, whole non-negative numbers. @rule 106.7 */
