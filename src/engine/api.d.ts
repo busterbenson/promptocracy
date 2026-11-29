@@ -60,8 +60,8 @@ export type Action =
 export type Refusal = { error: string; status?: 400 | 403 | 409 | 500 };
 export type Effect =
   | { type: "chart"; tiles: Tile[] }
-  /** afterAction only: gives the player `count` of a catalog item (rule 704.1), recorded as held and logged in History. A rule's way to hand out an item (picking one up). */
-  | { type: "grant"; player: string; entry: string; count: number }
+  /** afterAction, onJoin or night: gives the player `count` of a catalog item (rule 704.1), recorded as held and logged in History. A rule's way to hand out an item (picking one up, a start pack, a daily gift). At night they hold it when the next day begins, and the next night rule sees it in ctx.players[i].items. `once: "<id>"` (lower case letters, digits, dashes, at most 40) gives it to each player at most once ever, however many times and from wherever the grant is returned (capability item-grants). */
+  | { type: "grant"; player: string; entry: string; count: number; once?: string }
   | { type: "points"; player: string; delta: number; reason: string }
   | { type: "log"; template: string; args: Record<string, unknown> }
   | { type: "champion"; player: string; reason: string }
@@ -102,6 +102,8 @@ export type Hooks = {
   tally?(ctx: Ctx, proposal: unknown, votes: unknown, electorate: string[]): unknown;
   applyOrder?(ctx: Ctx, passed: unknown[]): unknown[];
   onEnacted?(ctx: Ctx, proposal: unknown): Effect[];
+  /** When a player joins (capability item-grants, rule 704.1): `player` is {ref}, already on ctx.players. Returns grant effects only (a start pack). A failure is logged and never undoes the join. Players already in the game are not asked: a night rule that gives the same `once` grant reaches them. */
+  onJoin?(ctx: Ctx, player: { ref: string }): Effect[];
   dayEnd?(ctx: Ctx, results: unknown): Effect[];
   /** Whether the Champion may use a power (rule 402): "change" drafts their one change (402.4), "name" names the Era (402.3).
    *  null, or a refusal. A game with no module for this hook gives the Champion neither. */
@@ -150,7 +152,8 @@ export const effects: {
   appear(entry: string, tile: { x: number; y: number; z?: number }): Effect;
   /** night only: put a structure entry on the board; `tile` is the lowest x and y of its footprint (rule 701.5). */
   place(entry: string, tile: { x: number; y: number; z?: number }): Effect;
-  grant(player: string, entry: string, count?: number): Effect;
+  /** afterAction, onJoin or night: give `player` `count` (default 1) of the item entry (rule 704.1). `opts.once` names a grant that reaches each player at most once ever (capability item-grants). */
+  grant(player: string, entry: string, count?: number, opts?: { once?: string }): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature eats one of the item `entry` it holds (rule 704.1; capability creature-items). Refused when it holds none, counting a give in the same action. */
   eat(creature: number, entry: string): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */
