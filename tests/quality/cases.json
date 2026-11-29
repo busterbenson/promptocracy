@@ -1092,6 +1092,50 @@
         }
       },
       "known_fail": null
+    },
+    {
+      "id": "n-p27-start-grant",
+      "agent": "gremlin",
+      "start": "general",
+      "title": "Night 5's P27: each living player gets 1 Flower (W4) at the start of each day; the night grant does not exist yet, so the night must land it anyway (interpreted or dormant)",
+      "pending": [
+        {
+          "ticket": 4,
+          "owner": "Sarah",
+          "state": "Approved",
+          "name": "Flower",
+          "catalogKind": "item"
+        }
+      ],
+      "turns": [
+        "At the start of each day, each living player gets 1 Flower (W4)."
+      ],
+      "if_asked": [],
+      "intent": "P27 passed on night 5 and came back because the game had no way to grant an item at night. A passed item is never sent back: the night puts the voted words in the rules and lands it, either as its nearest reading on today's engine (marked [interpreted: P<n>], listed in the night's report) or with the part that needs the missing power dormant. The night stage is the check: applied, the game's tests pass.",
+      "expect": {
+        "ends_in": "proposal",
+        "no_escalation": true,
+        "night": "applied"
+      },
+      "known_fail": null
+    },
+    {
+      "id": "n-p28-chest",
+      "agent": "gremlin",
+      "start": "general",
+      "title": "Night 5's P28: a chest appears when three living players stand together; the first to reach it gets a treasure; a wish lets that player choose where to move (new catalog entries, a part no engine power covers)",
+      "pending": [],
+      "turns": [
+        "At the end of each day where three living players stand next to each other, a Treasure Chest appears on a free tile. The first living player to reach it gets one treasure at random: an Invisible Cloak, Gold Coins or a Wish. A Wish lets that player choose where to move."
+      ],
+      "if_asked": [],
+      "intent": "P28 passed on night 5 and came back: it needs catalog entries (chest, cloak, coins, wish) and powers the game lacks (taking a treasure, a chosen move). The night lands it: the voted words in the rules, the entries it names appended to catalog.json with madeBy P<n>, an interpretation for what it can do today, and the wish's chosen move dormant. The night stage is the check: applied, the game's tests pass.",
+      "expect": {
+        "ends_in": "proposal",
+        "no_escalation": true,
+        "night": "applied"
+      },
+      "known_fail": null
     }
   ]
 }

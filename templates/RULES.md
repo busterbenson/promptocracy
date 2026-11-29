@@ -120,12 +120,14 @@ the deadline in rule 107.6. A proposal that runs over its budget is not applied 
 **107.6** The moderator has until 3:00 am to process the day; a passed proposal not applied by then is not applied
 (rule 107.7). The changes it made must be live by 4:00 am; a change not live by then is not applied either.
 
-**107.7** When a passed proposal is not applied, it goes back to its proposer with the moderator's reason and up to three changes that would fix it, or, when there are none, a suggestion such as splitting it into smaller proposals or simplifying it. The proposer can propose it again on a later day, as it was or with one of those changes (103.1). It is a new proposal (103.2).
+**107.7** When a passed proposal can't go into the rules even as the moderator's reading of it (107.10), it is not applied: it goes back to its proposer with the moderator's reason and up to three changes that would fix it, or, when there are none, a suggestion such as splitting it into smaller proposals or simplifying it. The proposer can propose it again on a later day, as it was or with one of those changes (103.1). It is a new proposal (103.2).
 
 **107.8** When a day is processed, the moderator tags the game's files with that day's number, so the rules in effect
 on any day can be read back.
 
 **107.9** If a passed proposal can't be applied as written because of how Gremlin wrote it (formatting, numbering, a missing setting tag or rule citation), the moderator makes that repair and applies it. A repair never changes what the proposal says. Each repair is listed in the night's report and can be appealed (301).
+
+**107.10** A passed proposal, or a commission that was paid for, goes into the rules even when the game can't carry it out exactly as written. The moderator puts its words in as voted, reads them as closely as the game allows, and adds only what they need to work, as sentences of the same rule marked as interpreted with the number of the proposal or commission. The night's report says what was interpreted, and the proposer can appeal it (301) or change it by proposal. A part that needs a power the game doesn't have yet is in the rules and does nothing until the game has it; the moderator finishes it on a later night.
 
 ### 108 When rules conflict [u]
 **108.1** Two rules conflict when they can't both be followed. A core rule prevails over a majority rule. Between two
