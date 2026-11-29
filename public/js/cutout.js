@@ -129,7 +129,7 @@ export function alphaMask(img) {
 // ---- the stored cut-out (rule 801.2) -------------------------------------------------------------------------------------------------------
 // What the Worker stores for each new drawing: the picture with its page off, trimmed to the figure and scaled down, and the floor ellipse
 // the figure stands in. Every kind but a tile gets one the same way (a tile is the ground: it has no page and is never cut).
-export const CUT_VERSION = 1;       // bump to cut every drawing again (the sweep and ensureCut treat an older row as not cut)
+export const CUT_VERSION = 2;       // 2: the floor ellipse reaches every paw (floor-ellipse.js). Bump to cut every drawing again (the sweep and ensureCut treat an older row as not cut)
 export const UNCUT_KINDS = ["tile"];
 export const CUT_MAX = 512;         // the stored cut's longest side: the board shows a drawing at well under 384, a card at 360 device pixels
 export const CUT_PAD = 0.02;        // transparent margin round the figure, as a fraction of its longest side
