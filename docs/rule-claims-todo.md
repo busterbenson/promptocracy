@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-211 of 686 functions outside `src/engine/` are unclaimed.
+211 of 688 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -193,14 +193,14 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/proposals.js (8)
 
-- line 169: `own`
-- line 170: `cites`
-- line 201: `own`
-- line 205: `add`
-- line 291: `obj`
-- line 439: `refuse`
-- line 441: `own`
-- line 523: `typeOf`
+- line 184: `own`
+- line 185: `cites`
+- line 216: `own`
+- line 220: `add`
+- line 306: `obj`
+- line 454: `refuse`
+- line 456: `own`
+- line 538: `typeOf`
 
 ## src/lib/rule-check.js (12)
 
