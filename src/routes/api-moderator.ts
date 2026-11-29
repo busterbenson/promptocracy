@@ -29,6 +29,7 @@
 import { KEEP_STATES, keepNewest, unkeptTickets } from "../lib/art";
 import { ensureCut, uncut } from "../lib/art-cuts";
 import { cutCandidates } from "../lib/cut-sweep";
+import { catalogFor } from "./api-catalog";
 import { publicEntriesFor } from "../lib/pending-entries";
 import { endGameStatements } from "../lib/end";
 import { logCall, monthSpend } from "../lib/agent";
@@ -329,7 +330,11 @@ export const uncutDrawingsUndo = async (ctx: Ctx) => {
   const body = await readJson(ctx.request), hashes = Array.isArray(body?.hashes) ? body.hashes.map(String) : [];
   if (!hashes.length || hashes.length > 50) return json({ error: "Send 1 to 50 hashes." }, 400);
   const known = new Set((await cutCandidates(ctx.env, ctx.data.game!, true)).map((c) => c.hash));
-  return json({ removed: await uncut(ctx.env, hashes.filter((h: string) => known.has(h)), ctx.data.game!.id) });
+  // a drawing only another game's catalog.json names has no art_refs row there: it is kept too
+  const keep = new Set<string>();
+  for (const o of ((await ctx.env.DB.prepare("SELECT slug FROM games WHERE id != ?").bind(ctx.data.game!.id).all()).results ?? []) as any[])
+    for (const e of catalogFor(o).entries as any[]) for (const d of e.art?.saved ?? []) if (typeof d?.key === "string") keep.add(d.key);
+  return json({ removed: await uncut(ctx.env, hashes.filter((h: string) => known.has(h)), ctx.data.game!.id, keep) });
 };
 
 /** The usage the job reports for its model call, checked: known fields, whole non-negative numbers. @rule 106.7 */

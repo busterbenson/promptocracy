@@ -137,9 +137,15 @@ export async function draw(env: Env, j: Draw): Promise<void> {
     const out = await drawChecked({ make, check, budgetMs: DRAW_BUDGET_MS - (Date.now() - t1) });
     const made = out.made;
     drew = true;
-    const note = out.verdict === "fail" ? `${j.mode === "recheck" ? RECHECK_FAILED : CHECK_FAILED}${out.reason}` : out.verdict === "unchecked" ? `unchecked: ${out.reason}` : null;
+    let note = out.verdict === "fail" ? `${j.mode === "recheck" ? RECHECK_FAILED : CHECK_FAILED}${out.reason}` : out.verdict === "unchecked" ? `unchecked: ${out.reason}` : null;
     const hash = await sha256Hex(made.bytes);
     await env.ART.put(tmpKey(hash), made.bytes, { httpMetadata: { contentType: made.type } });
+    // The cut-out (rule 801.2), made from the picture just stored and BEFORE the draw is marked done, so a poll never sees "done" without the cut's
+    // verdict (a card that saw `ready` stops polling and would never be redrawn). ensureCut never throws, so a failed cut never loses the drawing:
+    // its rows are still written below. A drawing whose cut fails is a failed look: redrawn once (redrawFailed), when nothing else already failed
+    // it and a look judged it (a tests' stand-in model that is not looked at is not judged).
+    const cut = await ensureCut(env, hash, j.kind);
+    if (looked && !note && CUT_FAILED.includes(cut.state) && REDRAW_ON_CUT.includes(j.kind ?? "")) note = `${j.mode === "recheck" ? RECHECK_FAILED : CHECK_FAILED}cut: ${cut.state}`;
     const now = nowIso(Date.now());
     await env.DB.batch([
       env.DB.prepare("INSERT OR IGNORE INTO art_objects (hash, size_bytes, content_type, model, created_at) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM tickets WHERE id = ? AND state = 'Draft')").bind(hash, made.bytes.length, made.type, env.ART_STUB ? `stub:${env.ART_STUB}` : model, now, j.ticket.id),
@@ -148,13 +154,6 @@ export async function draw(env: Env, j: Draw): Promise<void> {
       env.DB.prepare("UPDATE art_draws SET state = CASE WHEN EXISTS (SELECT 1 FROM tickets WHERE id = ? AND state = 'Draft') THEN 'done' ELSE 'failed' END, reason = CASE WHEN EXISTS (SELECT 1 FROM tickets WHERE id = ? AND state = 'Draft') THEN ? ELSE 'ticket changed' END, ended_at = ? WHERE id = ? AND state = 'pending'").bind(j.ticket.id, j.ticket.id, note ? note.slice(0, 120) : null, now, j.drawId),
     ]);
     await logCall(env, j.game, j.tz, Date.now(), { player_id: j.player.id, agent: "gremlin", purpose: "art", model, outcome: "ok", ms: Date.now() - t0, cost_micro: artCostMicro(model), usage: (made as any).usage });
-    // The cut-out (rule 801.2), after the picture and its rows are safe: a slow or failed cut never loses the drawing. A drawing whose cut
-    // fails is a failed look: redrawn once (redrawFailed), when nothing else already failed it and a look judged it (a tests' stand-in model
-    // that is not looked at is not judged).
-    const cut = await ensureCut(env, hash, j.kind);
-    if (looked && !note && CUT_FAILED.includes(cut.state) && REDRAW_ON_CUT.includes(j.kind ?? "")) {
-      await env.DB.prepare("UPDATE art_draws SET reason = ? WHERE id = ? AND state = 'done' AND reason IS NULL").bind(`${j.mode === "recheck" ? RECHECK_FAILED : CHECK_FAILED}cut: ${cut.state}`, j.drawId).run().catch(() => {});
-    }
   } catch (e: any) {
     console.error("art: a drawing failed:", e?.message || "error");
     await fail(String(e?.message || "error"), e?.billed === true);

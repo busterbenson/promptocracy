@@ -52,9 +52,9 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 92: `queueNew`
 - line 119: `fail`
 - line 129: `make`
-- line 174: `redrawFailed`
-- line 201: `gateOf`
-- line 206: `kindOfEntry`
+- line 173: `redrawFailed`
+- line 200: `gateOf`
+- line 205: `kindOfEntry`
 
 ## src/lib/auth.ts (6)
 
@@ -313,8 +313,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-moderator.ts (2)
 
-- line 61: `unauthorized`
-- line 339: `num`
+- line 62: `unauthorized`
+- line 344: `num`
 
 ## src/routes/api-notifications-read.ts (1)
 

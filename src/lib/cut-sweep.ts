@@ -40,8 +40,7 @@ export async function cutCandidates(env: Env, game: any, drafts: boolean): Promi
       c.cut = r.state;
       // a stored cut whose picture is missing (a copy that failed, an object that expired) is not cut: --apply makes it again
       if (r.state === "done" || r.state === "edge") {
-        const saved = c.source !== "draft";
-        const set = saved ? (have.art ??= await keys("art/cut/")) : (have.tmp ??= await keys("tmp/cut/"));
+        const set = c.source !== "draft" ? (have.art ??= await keys("art/cut/")) : (have.tmp ??= await keys("tmp/cut/"));
         if (!set.has(c.hash)) c.cut = null;
       }
     }

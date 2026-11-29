@@ -78,13 +78,13 @@ export async function cutsFor(env: Env, hashes: string[]): Promise<Map<string, a
 
 /**
  * Takes the cuts of these drawings away (the sweep's --undo): their rows and their pictures. The originals are never touched. A drawing's hash
- * is global (the same bytes are one object for every game), so a hash that another game's art_refs also names keeps its cut. Returns how many.
+ * is global (the same bytes are one object for every game), so a hash that another game's art_refs also names, or `keep` (the hashes other games' catalog.json name), keeps its cut. Returns how many.
  * @rule 801.5
  */
-export async function uncut(env: Env, hashes: string[], gameId: string): Promise<number> {
+export async function uncut(env: Env, hashes: string[], gameId: string, keep: Set<string> = new Set()): Promise<number> {
   let n = 0;
   for (const h of hashes) {
-    if (!HASH.test(h)) continue;
+    if (!HASH.test(h) || keep.has(h)) continue;
     if (await env.DB.prepare("SELECT 1 AS x FROM art_refs WHERE hash = ? AND game_id != ? LIMIT 1").bind(h, gameId).first()) continue;
     await env.ART.delete(artCutKey(h)); await env.ART.delete(tmpCutKey(h));
     const r: any = await env.DB.prepare("DELETE FROM art_cuts WHERE hash = ?").bind(h).run();
