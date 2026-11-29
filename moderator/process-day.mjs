@@ -589,9 +589,41 @@ export function syncBack(copy, dir) {
   return bad;
 }
 
+// A new rule's number is provisional (rule 107.9): it was taken when the proposal was drafted, a day before the night, and another proposal that
+// passed on the same ballot may have used it first. When the number is already a rule in RULES.md (or has a module), the add takes the next free
+// number in its block and the voted words are untouched; the change is a repair, listed in the night's report. Returns {p, repair}, or null when
+// the number is free (or the proposal is not an add, or its block is full).
+/** @rule 107.9 */
+export function renumberAdd({ p, md, modules = [] }) {
+  if (p.kind !== "add" || !p.new_num || !/^\d+$/.test(String(p.new_num))) return null;
+  const rules = outline(md).filter((x) => x.rule !== null);
+  const used = new Set([...rules.map((x) => x.rule), ...modules.map(Number)]);
+  const old = Number(p.new_num);
+  if (!used.has(old)) return null;
+  const block = Number(String(p.target ?? "").replace(/\D.*$/, ""));
+  if (!block) return null;
+  let n = Math.max(block, ...rules.filter((x) => x.block === block).map((x) => x.rule)) + 1;
+  while (used.has(n) || n === 110) n++;
+  if (n % 100 === 0) return null;
+  const was = String(old), now = String(n);
+  const label = new RegExp(`^${was}(?=\\.\\d)`, "gm");
+  const next = {
+    ...p, new_num: now,
+    after_text: String(p.after_text ?? "").replace(label, now),
+    draft_head: String(p.draft_head ?? "").replace(new RegExp(`\\b${was}\\b`), now),
+  };
+  return { p: next, repair: { what: `numbered the new rule ${now} instead of ${was}`, why: `rule ${was} was already in the rulebook when this was applied; the number is the moderator's to give (rule 107.9) and the words are as voted` } };
+}
+
 /** @rule 107.2, 107.3, 107.4, 107.5, 107.7, 108.4 */
 export async function applyOne({ dir, job, p, tonight, budgetMs, model = runModel, claude, log, libraryDir = LIBRARY_DIR }) {
   const prompt0 = readFileSync(join(HERE, "APPLY.md"), "utf8");
+  // The number of a new rule is provisional: when another proposal took it first, this one takes the next free number instead of being returned.
+  const numbered = renumberAdd({
+    p, md: git(["show", "HEAD:RULES.md"], dir, { allowFail: true }) ?? "",
+    modules: (git(["ls-tree", "--name-only", "HEAD", "rules/"], dir, { allowFail: true }) ?? "").split("\n").map((f) => /^rules\/(\d+)\.ts$/.exec(f)?.[1]).filter(Boolean),
+  });
+  if (numbered) { p = numbered.p; log?.({ event: "renumbered", number: p.number, new_num: p.new_num }); }
   const earlier = tonight.filter((t) => t.applied && ruleOf(t.target) !== null && ruleOf(t.target) === ruleOf(p.target));
   // Only what is enacted goes to the model: the voted draft and what it replaces, never the player's own words (the
   // drafter audit reads those, with no tools).
@@ -696,7 +728,7 @@ export async function applyOne({ dir, job, p, tonight, budgetMs, model = runMode
       log?.({ event: "check", number: p.number, attempt, ok: chk.ok, out: chk.out.slice(-800) });
       if (chk.ok && Date.now() - started > budgetMs) { discard(dir); return over(); } // the checks ran past the budget
       if (chk.ok) {
-        const repairs = repairList([...codeRepairs, ...modelRepairs]);
+        const repairs = repairList([...(numbered ? [numbered.repair] : []), ...codeRepairs, ...modelRepairs]);
         if (repairs.length) log?.({ event: "repairs", number: p.number, attempt, repairs });
         const interpretations = interpretationsFor(result?.interpretations, `P${p.number}`, newInterpreted(beforeMd, afterMd, `P${p.number}`));
         if (interpretations.length) log?.({ event: "interpreted", number: p.number, attempt, interpretations });

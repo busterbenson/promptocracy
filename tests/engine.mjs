@@ -384,7 +384,7 @@ check("hookClaimProblems: every hook the LOADED module has must be a tagged func
 }
 
 console.log("how rules share a hook");
-check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
+check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","onJoin":"sequence"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
 check("championChange (402.4): a game with no module for it has no Champion's change (a refusal); with one it is allowed; any module may refuse, with its rule named; a bad answer is a RuleError", (() => {
   const none = assembleRules([one, order]).championChange(ctx, A);
   const yes = assembleRules([one, order, m(402, { championChange: () => null })]).championChange(ctx, A);
@@ -423,6 +423,24 @@ check("makeContext (704.1): players carry items (default {}), turn carries given
   return c.players[0].items.I1 === 2 && J(c.players[1].items) === "{}" && c.turn.given[0].to === "b" && J(d.turn.given) === "[]" && Object.isFrozen(c.players[0].items) && Object.isFrozen(c.turn.given);
 })(), "");
 check("grant (704.1): a validated effect afterAction applies; a bad count, a missing player or entry is refused; ACTION_KINDS has give_item", validateEffect(effects.grant("a", "I1")) === null && validateEffect(effects.grant("a", "I1", 3)) === null && validateEffect({ type: "grant", player: "a", entry: "I1", count: 0 }) !== null && validateEffect({ type: "grant", player: "a", count: 1 }) !== null && validateEffect({ type: "grant", entry: "I1", count: 1 }) !== null && APPLIED_EFFECTS.includes("grant") && ACTION_KINDS.includes("give_item"), "");
+{
+  // item-grants (704.1): once, onJoin, grant at night
+  const mod = (rule, hooks) => ({ rule, ...hooks });
+  const base = [mod(107, { applyOrder: (_c, p) => p }), mod(505, { spawnTile: () => null })];
+  check("grant's once: a short id is valid, a bad one (upper case, empty, too long, not a string) is refused; effects.grant carries it and leaves it off when not asked",
+    validateEffect(effects.grant("a", "I1", 3, { once: "start-pack" })) === null && validateEffect({ ...effects.grant("a", "I1"), once: "Start" }) !== null && validateEffect({ ...effects.grant("a", "I1"), once: "" }) !== null
+    && validateEffect({ ...effects.grant("a", "I1"), once: "x".repeat(41) }) !== null && validateEffect({ ...effects.grant("a", "I1"), once: 7 }) !== null && effects.grant("a", "I1", 3, { once: "p" }).once === "p" && !("once" in effects.grant("a", "I1")));
+  const joined = assembleRules([...base, mod(708, { onJoin: (_c, p) => [effects.grant(p.ref, "I1", 3, { once: "pack" })] }), mod(709, { onJoin: () => [effects.grant("a", "I2")] })]);
+  check("onJoin: every rule's grants in rule order, each tagged with its rule; the player is {ref}; with no module it answers nothing", J(joined.onJoin(ctx, { ref: "b", extra: 1 })) === J([{ type: "grant", player: "b", entry: "I1", count: 3, once: "pack", rule: 708 }, { type: "grant", player: "a", entry: "I2", count: 1, rule: 709 }]) && assembleRules(base).onJoin(ctx, A).length === 0);
+  const refused = (f) => { const e = throws(f); return e instanceof RuleError ? e.message : String(e); };
+  check("onJoin refuses any effect but grant (points here) and a bad grant, as a RuleError naming the rule",
+    /can't be returned by onJoin \(it takes: grant\)/.test(refused(() => assembleRules([...base, mod(708, { onJoin: () => [effects.points("a", 1, "x")] })]).onJoin(ctx, A))) && /708/.test(refused(() => assembleRules([...base, mod(708, { onJoin: () => [effects.points("a", 1, "x")] })]).onJoin(ctx, A)))
+    && throws(() => assembleRules([...base, mod(708, { onJoin: () => [{ type: "grant", player: "a", entry: "I1", count: 0 }] })]).onJoin(ctx, A)) instanceof RuleError);
+  check("night may return grant (NIGHT_EFFECTS, not an action-only effect); onEnacted and dayEnd still refuse it", NIGHT_EFFECTS.includes("grant")
+    && assembleRules([...base, mod(708, { night: () => [effects.grant("a", "I1")] })]).night(ctx, { applied: [] })[0]?.type === "grant"
+    && /can't be returned by onEnacted/.test(refused(() => assembleRules([...base, mod(401, { onEnacted: () => [effects.grant("a", "I1")] })]).onEnacted(ctx, {})))
+    && /can't be returned by dayEnd/.test(refused(() => assembleRules([...base, mod(402, { dayEnd: () => [effects.grant("a", "I1")] })]).dayEnd(ctx, {}))));
+}
 check("veto: a refusal names the rule that made it", (() => {
   const r = assembleRules([m(202, { actionAllowed: () => null }), m(504, { actionAllowed: () => refuse("no", 409) }), one, order]).actionAllowed(ctx, A, { kind: "move" });
   return r.rule === 504 && r.status === 409;
@@ -668,6 +686,18 @@ console.log("built entries are placed, structures, a creature's drawing, protect
     /not charted/.test(err([effects.place("S1", t(3, 3))])) && /occupied/.test(err([effects.place("S1", t(0, 0))], { players: [P("a", 1, 1)] })) && /occupied/.test(err([effects.place("S1", t(0, 0))], { creatures: [{ id: 9, entry: "C2", x: 0, y: 1, z: 0, hearts: 3, restsNight: null }] }))
     && /under another structure/.test(err([effects.place("S1", t(0, 0)), effects.place("S1", t(1, 1))])) && /under another structure/.test(err([effects.place("S1", t(0, 0))], { structures: [{ entry: "S1", x: 1, y: 1, z: 0, w: 2, h: 2 }] }))
     && /not a structure/.test(err([effects.place("C2", t(0, 0))])) && /no size/.test(err([effects.place("S2", t(0, 0))])) && /no catalog entry/.test(err([effects.place("S9", t(0, 0))])));
+  // the remove effect (701.5): a structure leaves the board; its target is a typed ref
+  const lodge = { entry: "S1", x: 1, y: 1, z: 0, w: 2, h: 2 };
+  const rm = board([effects.remove({ structure: 7 })], { structures: [{ id: 7, ...lodge }] });
+  check("remove: validates a {structure: int} target only (no other key, no string id, no missing target); the constructor makes it; it is an afterAction and a night effect, and onEnacted refuses it",
+    validateEffect(effects.remove({ structure: 7 })) === null && validateEffect({ type: "remove" }) !== null && validateEffect({ type: "remove", target: { structure: "7" } }) !== null && validateEffect({ type: "remove", target: { thing: 7 } }) !== null
+    && validateEffect({ type: "remove", target: { structure: 7, thing: 1 } }) !== null && J(effects.remove({ structure: 7 })) === J({ type: "remove", target: { structure: 7 } }) && APPLIED_EFFECTS.includes("remove") && NIGHT_EFFECTS.includes("remove"));
+  check("applyBoard remove: the structure leaves the result, with the op the host writes (its entry and tile); a structure not on the board, or one removed twice, throws",
+    rm.structures.length === 0 && J(rm.ops) === J([{ op: "remove", structure: 7, entry: "S1", x: 1, y: 1, z: 0, w: 2, h: 2, fresh: false }])
+    && /no structure 9 on the board/.test(err([effects.remove({ structure: 9 })], { structures: [{ id: 7, ...lodge }] })) && /no structure 7 on the board/.test(err([effects.remove({ structure: 7 }), effects.remove({ structure: 7 })], { structures: [{ id: 7, ...lodge }] })));
+  const tonight = board([effects.place("S1", t(0, 0)), effects.remove({ structure: -1 })], { structures: [] });
+  check("applyBoard remove: a structure placed earlier the same night has no row, so its place op is dropped and nothing is written for it; the place is by id -1, and a later place gets the next id", tonight.ops.length === 0 && tonight.structures.length === 0
+    && board([effects.place("S1", t(0, 0)), effects.place("S1", t(2, 2)), effects.remove({ structure: -1 })]).structures.map((o) => o.id).join() === "-2");
   const mk = (rule, hooks) => defineRule({ rule, ...hooks });
   const rs = (...mods) => assembleRules([one, order, ...mods]);
   const c0 = makeContext({ now: "t", settings: DEFAULT_SETTINGS, tiles: grid, catalog: cat, rng: seededRng("p") });

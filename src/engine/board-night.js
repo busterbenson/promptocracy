@@ -7,7 +7,7 @@
 // that does slip through must not hold the whole night open.
 import { attr } from "./api.js";
 import { makeContext } from "./hooks.js";
-import { placeOp } from "./capabilities/structures.js";
+import { placeOp, removeOp } from "./capabilities/structures.js";
 
 /** @rule 602.2 */
 const here = (x, y, z) => (o) => o.x === x && o.y === y && o.z === z;
@@ -35,13 +35,16 @@ function moveOp(P, e, tiles, occupied) {
  * the rules before it did (602.6). Applying a list in several `apply` calls gives exactly what applying the joined list in one does: the same state is carried
  * through, a creature's refused step included. `init` is what `applyBoard` takes, less `effects`: `players`: [{ref, x, y, z, hearts, state, deadDay}], `creatures`: the live
  * ones [{id, entry, x, y, z, hearts, resting, restsNight}], `catalog`: [{id, kind, attrs}], `tiles`: has(x, y, z), `nextId`: the id the first appearing creature gets,
- * `structures`: the structures already on the board [{entry, x, y, z, w, h}] (optional).
+ * `structures`: the structures already on the board [{entry, x, y, z, w, h}] (optional), `granted`: the once-grants already given ["<once id>|<player ref>"] (optional).
  * @rule 602.4, 603.1, 603.3
  */
-export function createBoard({ n, players, creatures, catalog, tiles, nextId, structures = [] }) {
-  const P = new Map(players.map((p) => [p.ref, { ...p }]));
+export function createBoard({ n, players, creatures, catalog, tiles, nextId, structures = [], granted = [] }) {
+  const P = new Map(players.map((p) => [p.ref, { ...p, items: { ...(p.items ?? {}) } }]));
+  const once = new Set(granted);   // "<once id>|<player ref>": the once-grants already given, in earlier nights and tonight (rule 704.1)
   const C = creatures.map((c) => ({ ...c }));
-  const S = structures.map((x) => ({ ...x }));
+  // Every structure has an id: a row's own, or a negative one while it has no row (placed tonight; the ones a test passes without an id), so a rule can name it (a remove effect).
+  let tmpId = 0;
+  const S = structures.map((x) => ({ ...x, id: x.id ?? --tmpId }));
   const ops = [], died = [], rose = [];
   const blocked = new Set(); // creatures with a refused step tonight
   let id = nextId;
@@ -65,10 +68,29 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           ops.push({ op: "appear", id: c.id, entry: c.entry, x, y, z, hearts: c.hearts });
           break;
         }
+        case "grant": {
+          // A rule gives a player items (rule 704.1): the player is one of the game's, the entry an item of the catalog. The holdings go onto the in-memory player, so the NEXT
+          // night rule sees them (602.6). A once-grant already given (an earlier night, the join, or an earlier rule tonight) is skipped, with no op and no History line.
+          const p = P.get(e.player);
+          if (!p) throw new Error(`grant: no player ${e.player}`);
+          const entry = catalog.find((x) => x.id === e.entry);
+          if (!entry || entry.kind !== "item") throw new Error(`grant: ${e.entry} is not an item entry of the catalog`);
+          if (e.once !== undefined) { const k = `${e.once}|${p.ref}`; if (once.has(k)) break; once.add(k); }
+          p.items[entry.id] = (p.items[entry.id] ?? 0) + e.count;
+          ops.push({ op: "grant", player: p.ref, entry: entry.id, count: e.count, once: e.once ?? null, rule: e.rule ?? null });
+          break;
+        }
         case "place": {
           const o = placeOp(e, catalog, tiles, occupied, S);
-          S.push({ entry: o.entry, x: o.x, y: o.y, z: o.z, w: o.w, h: o.h });
-          ops.push(o);
+          S.push({ id: --tmpId, entry: o.entry, x: o.x, y: o.y, z: o.z, w: o.w, h: o.h });
+          ops.push({ ...o, tmp: tmpId });
+          break;
+        }
+        case "remove": {
+          // A structure leaves the board (rule 701.5); a later rule's ctx no longer shows it. One placed earlier tonight has no row: its place op is dropped, so nothing is written for it.
+          const o = removeOp(e, S);
+          const at = o.fresh ? ops.findIndex((x) => x.op === "place" && x.tmp === o.structure) : -1;
+          if (at >= 0) ops.splice(at, 1); else ops.push(o);
           break;
         }
         case "step": {
@@ -141,11 +163,10 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
      * @rule 602.6
      */
     snapshot() {
-      let fresh = 0;
       return {
-        players: [...P.values()].map((p) => ({ ...p })),
+        players: [...P.values()].map((p) => ({ ...p, items: { ...p.items } })),
         creatures: C.filter((c) => !c.gone).map((c) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: !!c.resting, items: { ...(c.items ?? {}) } })),
-        structures: S.map((o) => ({ ...o, id: o.id ?? -1 - fresh++ })),
+        structures: S.map((o) => ({ ...o })),
         nextCreatureId: id,
       };
     },
