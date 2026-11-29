@@ -51,7 +51,7 @@ try {
   const withSeq = (body) => (body?.outcomes && body.outcomes.every((o) => o && !("seq" in o)) ? { ...body, outcomes: body.outcomes.map((o, i) => ({ ...o, seq: i + 1 })) } : body);
   const mod = (method, path, body, token) => modRaw(method, path, withSeq(body), token);
   const outcomes = (n) => d1(state, `SELECT p.display_name AS who FROM notifications x JOIN players p ON p.id = x.player_id WHERE x.game_id = '${gid}' AND x.kind = 'proposal_outcome' AND x.id LIKE 'outcome-' || (SELECT id FROM proposals WHERE game_id = '${gid}' AND number = ${n}) || '-%' ORDER BY p.display_name`).map((r) => r.who);
-  const returned = (n) => d1(state, `SELECT id FROM notifications WHERE game_id = '${gid}' AND id LIKE 'returned-%' AND id LIKE '%' || (SELECT id FROM proposals WHERE game_id = '${gid}' AND number = ${n}) || '%' ORDER BY id`).map((r) => r.id);
+  const returned = (n) => d1(state, `SELECT id FROM notifications WHERE game_id = '${gid}' AND (id LIKE 'returned-%-not-applied-c${n}' OR id LIKE 'returned-%-outcome-c${n}-%') ORDER BY id`).map((r) => r.id);
 
   d1(state, `UPDATE games SET status = 'playing', moderator_token_hash = '${createHash("sha256").update(TOKEN).digest("hex")}' WHERE id = '${gid}'`);
   await client(A).get("/cry/api/day");

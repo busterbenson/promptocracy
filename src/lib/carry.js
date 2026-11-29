@@ -23,10 +23,8 @@ export const nightDecided = (alias = "") =>
 /** The numbers enacted by night n, carried ones included: the night's board is told these (rule 602.3). Binds game id, then nightDecidedBinds(n). @rule 107.2 */
 export const ENACTED_TONIGHT_SQL = `SELECT number FROM proposals q WHERE q.game_id = ? AND ${nightDecided("q.")} AND q.status = 'enacted' ORDER BY q.number`;
 
-/** The binds for nightDecided. */
+/** The binds for nightDecided. @rule 107.2 */
 export const nightDecidedBinds = (n) => [n, n, n];
-
-const plural = (n, one, many) => (n === 1 ? one : many);
 
 /**
  * The History line for one carried proposal, in plain words: what it was, that it carries to tonight and is applied first, and, when its
@@ -39,9 +37,8 @@ export function carriedLine({ number, ballotDay, renumber }) {
   return `${first} It was voted as new rule ${renumber.from}, ${renumber.why}; it takes rule ${renumber.to} instead, and its words are exactly as voted.`;
 }
 
-/** The note the moderator posts to History for a change made outside a vote (an operator's rule commit): one plain sentence. @rule 107.2 */
+/** The note the moderator posts to History for a change made outside a vote (an operator's rule commit): one plain sentence. */
 export const NOTICE_MAX = 600;
+/** What is wrong with a notice's body, or null. @rule 107.2 */
 export const noticeProblem = (body) =>
   typeof body !== "string" || !body.trim() ? "Send {body}: one plain sentence for History." : body.length > NOTICE_MAX ? `The notice is at most ${NOTICE_MAX} characters.` : null;
-
-export { plural };
