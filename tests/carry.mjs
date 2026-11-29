@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { ROOT, client, createGame, d1, join, migrate, newState, freePort, startRulesStub, startServer } from "./lib.mjs";
 import { DEADLINE_REASON } from "../src/lib/votes.js";
-import { ENACTED_TONIGHT_SQL, carriedLine, nightDecidedBinds, nightPending } from "../src/lib/carry.js";
+import { ENACTED_TONIGHT_SQL, RULE_AGES_SQL, carriedLine, nightDecidedBinds, nightPending } from "../src/lib/carry.js";
 import { describe as describeCarry, run as runCarry } from "../scripts/carry-proposals.mjs";
 
 let pass = 0, fail = 0;
@@ -119,9 +119,14 @@ try {
   check("it no longer lists them as returned", pend.data.not_applied.every((x) => ![1, 2, 3, 6].includes(x.number)), J(pend.data.not_applied));
   const missing = await mod("POST", "days/3/claim", { sha: SHA1, outcomes: [{ number: 7, applied: true, commit: SHA1 }] });
   check("a claim has to name every carried proposal too: 400, the day still processing", missing.status === 400 && day(3).status === "processing", J(missing));
+  const badNum = await mod("POST", "days/3/claim", { sha: SHA1, outcomes: [
+    { number: 1, applied: true, commit: SHA1 }, { number: 2, applied: true, commit: SHA1, new_num: "407", draft_head: "x", after_text: "407.1 y" }, { number: 3, applied: true, commit: SHA1 }, { number: 7, applied: true, commit: SHA1 }] });
+  check("a night-time renumber is only for an add (P2 is an amend): 400, nothing claimed", badNum.status === 400 && /new_num is for an add only/.test(badNum.data.error) && day(3).status === "processing", J(badNum));
+  // The night found 405 taken (rule 107.9) and applied P1 as 407: the claim stores it.
   const claim = await mod("POST", "days/3/claim", { sha: SHA1, outcomes: [
-    { number: 1, applied: true, commit: SHA1 }, { number: 2, applied: true, commit: SHA1 }, { number: 3, applied: false, reason: "its tests could not be made to pass", fixes: ["Make it smaller."] }, { number: 7, applied: true, commit: SHA1 }] });
+    { number: 1, applied: true, commit: SHA1, new_num: "407", draft_head: "Add rule 407 to block 400:", after_text: "407.1 words of P1" }, { number: 2, applied: true, commit: SHA1 }, { number: 3, applied: false, reason: "its tests could not be made to pass", fixes: ["Make it smaller."] }, { number: 7, applied: true, commit: SHA1 }] });
   check("the claim naming them (older ballot first) is accepted: the day is deploying", claim.status === 200 && day(3).status === "deploying" && prop(1).commit_sha === SHA1 && prop(1).apply_seq === 1 && prop(3).status === "not_applied" && prop(3).not_applied_reason === "its tests could not be made to pass", J([claim, prop(1)]));
+  check("the claim stored the number the night gave P1 (407), with its head and text, and left the others' alone", prop(1).new_num === "407" && prop(1).draft_head === "Add rule 407 to block 400:" && prop(1).after_text === "407.1 words of P1" && prop(3).new_num === "406", J([prop(1), prop(3)]));
   const before = { Ana: score("Ana"), Bo: score("Bo"), Cy: score("Cy") };
   await cron();
   check("deploying, not live yet: the lock stays and nothing is enacted, the action included", day(3).status === "deploying" && prop(1).status === "passed" && prop(6).status === "passed" && score("Ana") === before.Ana);
@@ -131,6 +136,8 @@ try {
   check("points: each applied carried proposal gives its proposer 10 (rule 401), and the carried action gave Cy 4 (901): Ana +30, Bo +10, Cy +4", score("Ana") - before.Ana === 30 && score("Bo") - before.Bo === 10 && score("Cy") - before.Cy === 4, J({ Ana: score("Ana") - before.Ana, Bo: score("Bo") - before.Bo, Cy: score("Cy") - before.Cy }));
   check("the day closes: done, day 4 is open", day(3).status === "done" && game().day === 4 && game().rules_day === 3, J([day(3), game()]));
   check("the outcome notices are written for the carried proposals (P2 to all three; P1 to all three) and P3 told again, with its new reason, to Cy", J(outcomes(2)) === J(["Ana", "Bo", "Cy"]) && J(outcomes(1)) === J(["Ana", "Bo", "Cy"]) && J(outcomes(3)) === J(["Ana", "Bo"]) && d1(state, `SELECT body FROM notifications WHERE id = 'not-applied-c3'`)[0]?.body.includes("tests could not be made to pass"), J([outcomes(1), outcomes(2), outcomes(3)]));
+  const ages = Object.fromEntries(d1(state, RULE_AGES_SQL.replace("?", `'${gid}'`)).map((r) => [r.new_num, r.age]));
+  check("a carried add's age is the night that enacted it (3), not the ballot it passed on (2): the player's conflict verdict follows the moderator's ruleAge (108.1)", ages["407"] === 3 && prop(1).day_ballot === 2, J([ages, prop(1).day_ballot]));
   const tonight = d1(state, ENACTED_TONIGHT_SQL.replace(/\?/g, (() => { const v = [`'${gid}'`, ...nightDecidedBinds(3)]; return () => v.shift(); })())).map((r) => r.number);
   check("the night's board is told what was enacted tonight: the carried ones, the action and P7 (the query is shared with the outcome notices); not P5, enacted before", J(tonight) === J([1, 2, 6, 7]), J(tonight));
   const night3 = d1(state, `SELECT kind FROM events WHERE game_id = '${gid}' AND phase = 'night' AND day = 3 AND kind IN ('points', 'action')`).length;
@@ -147,6 +154,15 @@ try {
   await cron();
   check("no claim by the deadline: P3 is not applied (the deadline reason), the day is timed_out and the game moves on", prop(3).status === "not_applied" && prop(3).not_applied_reason === DEADLINE_REASON && day(4).status === "timed_out" && game().day === 5, J([prop(3), day(4), game()]));
   check("a night that timed out still told its carried item's proposer (deadline notice, once)", d1(state, `SELECT COUNT(*) AS n FROM notifications WHERE game_id = '${gid}' AND kind = 'not_applied' AND id = 'not-applied-c3'`)[0].n === 1);
+
+  console.log("the clock, not only the cron's flag");
+  // Day 5 is open by its flag; the clock is past its end and no tick has run: a carry is refused (the midnight lock, AGENTS.md), and nothing is written.
+  const d5 = day(game().day), clock0 = d1(state, "SELECT value FROM dev_controls WHERE key = 'clock'")[0].value;
+  dev("clock", plus(d5.ends_at, 1));
+  const afterEnd = await modRaw("POST", "carry", { numbers: [3], apply: true });
+  check("past the day's end but before the tick, the day's flag still says open: a carry is refused (400) and P3 stays not_applied", d5.status === "open" && afterEnd.status === 400 && /not open/.test(afterEnd.data.error) && prop(3).status === "not_applied", J([d5, afterEnd.data]));
+  check("the dry run is refused the same way", (await modRaw("GET", "carry?numbers=3")).status === 400);
+  dev("clock", clock0);
 
   console.log("the scripts (dry run is the default)");
   const calls = [];

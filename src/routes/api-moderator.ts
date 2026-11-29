@@ -137,7 +137,7 @@ export const claim = async (ctx: Ctx) => {
   if (day.status !== "processing") return json({ error: `Day ${n} is not waiting for the moderator (it is ${day.status}).` }, 409);
   if (!(nowMs < Date.parse(day.deadline_at))) return json({ error: `Too late: the deadline for day ${n} has passed (rule 107.6).` }, 409);
 
-  const passed = (await env.DB.prepare(`SELECT id, number, player_id FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind NOT IN ('commission', 'action')`).bind(game.id, n).all()).results as any[];
+  const passed = (await env.DB.prepare(`SELECT id, number, player_id, kind FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind NOT IN ('commission', 'action')`).bind(game.id, n).all()).results as any[];
   const byNum = new Map(passed.map((q) => [q.number, q]));
   const seen = new Set<number>(), seqs = new Set<number>();
   for (const o of body.outcomes) {
@@ -145,7 +145,13 @@ export const claim = async (ctx: Ctx) => {
     seen.add(o.number);
     if (!Number.isInteger(o.seq) || o.seq < 1 || o.seq > body.outcomes.length || seqs.has(o.seq)) return json({ error: `P${o.number}: each outcome needs its place in the order applied (seq 1 to ${body.outcomes.length}, each once).` }, 400);
     seqs.add(o.seq);
-    if (o.applied === true) { if (typeof o.commit !== "string" || !SHA.test(o.commit)) return json({ error: `P${o.number}: an applied outcome needs its commit.` }, 400); }
+    if (o.applied === true) { if (typeof o.commit !== "string" || !SHA.test(o.commit)) return json({ error: `P${o.number}: an applied outcome needs its commit.` }, 400);
+      // The number the night gave a new rule when the one it was voted under was taken (rule 107.9): stored, so its revision, its age and the rulings read the rule that exists.
+      if (o.new_num !== undefined) {
+        const q = byNum.get(o.number);
+        if (q.kind !== "add" || typeof o.new_num !== "string" || !/^\d{1,6}$/.test(o.new_num) || typeof o.draft_head !== "string" || typeof o.after_text !== "string" || o.draft_head.length > 2000 || o.after_text.length > 20000) return json({ error: `P${o.number}: new_num is for an add only, a number with its head and text.` }, 400);
+      }
+    }
     else if (o.applied === false) {
       if (typeof o.reason !== "string" || !o.reason.trim() || o.reason.length > MAX_REASON) return json({ error: `P${o.number}: a not-applied outcome needs a reason (at most ${MAX_REASON} characters).` }, 400);
       // Up to three fixes (rule 107.7): one plain sentence each.
@@ -175,7 +181,7 @@ export const claim = async (ctx: Ctx) => {
   ];
   for (const o of body.outcomes) {
     const q = byNum.get(o.number);
-    if (o.applied) stmts.push(env.DB.prepare(`UPDATE proposals SET commit_sha = ?, apply_seq = ? WHERE id = ? AND status = 'passed'${mine}`).bind(o.commit, o.seq, q.id, game.id, n, body.sha));
+    if (o.applied) stmts.push(env.DB.prepare(`UPDATE proposals SET commit_sha = ?, apply_seq = ?, new_num = COALESCE(?, new_num), draft_head = COALESCE(?, draft_head), after_text = COALESCE(?, after_text) WHERE id = ? AND status = 'passed'${mine}`).bind(o.commit, o.seq, o.new_num ?? null, o.new_num === undefined ? null : o.draft_head, o.new_num === undefined ? null : o.after_text, q.id, game.id, n, body.sha));
     else {
       stmts.push(...notAppliedStatements(env, game, q, o.reason.trim().replace(/[.\s]+$/, ""), now, mine, [game.id, n, body.sha], (o.fixes ?? []).map((f: string) => f.trim())));
     }
@@ -214,8 +220,10 @@ async function carryPlan(ctx: Ctx, numbersIn: unknown) {
   const raw = Array.isArray(numbersIn) ? numbersIn : typeof numbersIn === "string" ? numbersIn.split(",") : [];
   const numbers = [...new Set(raw.map((x: unknown) => Number(String(x).replace(/^P/i, ""))))].sort((a, b) => a - b);
   if (!numbers.length || numbers.length > CARRY_MAX || numbers.some((x) => !Number.isInteger(x) || x < 1)) return { error: `Send numbers: 1 to ${CARRY_MAX} proposal numbers.` };
-  const day: any = game.day ? await env.DB.prepare("SELECT status FROM days WHERE game_id = ? AND n = ?").bind(game.id, game.day).first() : null;
-  if (game.status !== "playing" || day?.status !== "open") return { error: `Day ${game.day} is not open (it is ${day?.status ?? "not started"}): a carried proposal has to be back before the day locks, or the night will not see it.` };
+  const day: any = game.day ? await env.DB.prepare("SELECT status, ends_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, game.day).first() : null;
+  // The clock, not only the cron's flag (the midnight lock): after the day's end the day is closed to a carry even before the next tick marks it.
+  const clockOpen = day?.status === "open" && (await clockNow(env)) < Date.parse(day.ends_at);
+  if (game.status !== "playing" || !clockOpen) return { error: `Day ${game.day} is not open (it is ${day?.status === "open" ? "past its end, locking" : day?.status ?? "not started"}): a carried proposal has to be back before the day locks, or the night will not see it.` };
   const book = parseBook(bundleFor(game).bundle.rulesMd);
   const reserved = new Set(((await env.DB.prepare(
     "SELECT new_num FROM proposals WHERE game_id = ? AND kind IN ('add', 'move') AND new_num IS NOT NULL AND status IN ('confirmed', 'on_ballot', 'passed')",
@@ -267,8 +275,8 @@ export const carry = async (ctx: Ctx) => {
     // no reason, no fixes. Its old "returned" notices are renamed (returned-<time>-<id>, so a second carry cannot collide, and marked read and emailed so a stale "returned" notice is never delivered now), not deleted, so tonight's outcome notices (ids outcome-/not-applied-) can be written.
     stmts.push(env.DB.prepare(
       `UPDATE proposals SET status = 'passed', not_applied_reason = NULL, fixes = NULL, commit_sha = NULL, apply_seq = NULL${i.renumber ? ", new_num = ?, draft_head = ?, after_text = ?" : ""} WHERE id = ? AND game_id = ? AND status = 'not_applied'
-         AND EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND status = 'open')`,
-    ).bind(...(i.renumber ? [i.renumber.to, i.renumber.head, i.renumber.after_text] : []), i.id, game.id, game.id, game.day));
+         AND EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND status = 'open' AND ends_at > ?)`,
+    ).bind(...(i.renumber ? [i.renumber.to, i.renumber.head, i.renumber.after_text] : []), i.id, game.id, game.id, game.day, now));
     stmts.push(env.DB.prepare("UPDATE notifications SET id = 'returned-' || ? || '-' || id, read_at = COALESCE(read_at, ?), emailed_at = COALESCE(emailed_at, ?) WHERE game_id = ? AND (id = 'not-applied-' || ? OR id LIKE 'outcome-' || ? || '-%') AND EXISTS (SELECT 1 FROM proposals WHERE id = ? AND status = 'passed')").bind(now, now, now, game.id, i.id, i.id, i.id));
     stmts.push(env.DB.prepare(
       `INSERT INTO events (game_id, kind, text, created_at, day, phase, player_id)

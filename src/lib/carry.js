@@ -22,6 +22,14 @@ export const nightPending = (alias = "") => `${alias}status = 'passed' AND ${ali
 export const nightDecided = (alias = "") =>
   `(${alias}day_ballot = ? OR (${alias}day_ballot < ? AND ${alias}decided_at >= (SELECT ends_at FROM days WHERE days.game_id = ${alias}game_id AND days.n = ?)))`;
 
+/**
+ * The night each rule got its number (rule 108.1): the night that enacted the proposal that added or moved it, which is the day whose end came last before
+ * its decided_at. A carried proposal is enacted a night after its ballot, so its ballot day is not its age; with no days row to place it, the ballot day stands.
+ * Binds the game id. @rule 108.1
+ */
+export const RULE_AGES_SQL = `SELECT p.new_num, COALESCE((SELECT MAX(d.n) FROM days d WHERE d.game_id = p.game_id AND d.ends_at <= p.decided_at), p.day_ballot) AS age
+  FROM proposals p WHERE p.game_id = ? AND p.status = 'enacted' AND p.kind IN ('add', 'move') AND p.new_num IS NOT NULL ORDER BY age, p.number`;
+
 /** The numbers enacted by night n, carried ones included: the night's board is told these (rule 602.3). Binds game id, then nightDecidedBinds(n). @rule 107.2 */
 export const ENACTED_TONIGHT_SQL = `SELECT number FROM proposals q WHERE q.game_id = ? AND ${nightDecided("q.")} AND q.status = 'enacted' ORDER BY q.number`;
 
