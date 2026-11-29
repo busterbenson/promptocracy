@@ -205,6 +205,7 @@ export function makeContext(o) {
 // ---- effects ------------------------------------------------------------------
 // A closed union. The engine validates every effect a module returns and applies it in the action's own batch.
 //   chart  {type:"chart", tiles:[{x,y,z,entry?}]}     chart tiles; a tile may name a tile entry of the catalog (701.1), kept only when the tile is newly charted (a no-op for charted ones)
+//   grant  {type:"grant", player, entry, count, once?}  (a catalog item to a player: after an action, when they join (onJoin) or at night; with once: "<id>" each player gets it at most once ever, rule 704.1)
 //   points {type:"points", player, delta, reason}      (applied once points arrive)
 //   log    {type:"log", template, args}                (applied once the day log arrives)
 //   champion {type:"champion", player, reason}         (dayEnd only: this player wins the Era, rule 402)
@@ -218,11 +219,11 @@ export const ENDINGS = Object.freeze(["paradox", "last_standing", "everyone_dead
 export const APPLIED_EFFECTS = Object.freeze(["chart", "grant", ...Object.entries(capabilityEffects()).filter(([, e]) => e.afterAction).map(([k]) => k)]);
 // What the night's hooks may return, and the engine applies at the unlock (src/lib/day.ts): points when a change takes
 // effect (rule 401) and the Era won at the end of the night (rule 402).
-export const NIGHT_EFFECTS = Object.freeze(["points", "champion", "appear", "step", "move", "bite", "rest", "rise", "game_over", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]);
+export const NIGHT_EFFECTS = Object.freeze(["points", "champion", "grant", "appear", "step", "move", "bite", "rest", "rise", "game_over", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]);
 // What each night hook's enactment applies (src/engine/host.ts): points from onEnacted, the Era's winner from dayEnd. Any other
 // effect is refused, never dropped, so a rule can't pass its tests with an effect that would silently do nothing.
 export const NIGHT_HOOK_EFFECTS = Object.freeze({ onEnacted: Object.freeze(["points"]), dayEnd: Object.freeze(["champion"]), applyAction: Object.freeze(["points"]),
-  night: Object.freeze(["appear", "step", "move", "bite", "rest", "rise", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]), ending: Object.freeze(["game_over"]) });
+  night: Object.freeze(["grant", "appear", "step", "move", "bite", "rest", "rise", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]), ending: Object.freeze(["game_over"]) });
 
 // ---- action types (rule 103.5) ----------------------------------------------------
 // What a module's actionType() answers: {type, name, touches: [rule numbers], params: [{key, label, kind: "player" | "int", ...}]}.
@@ -252,6 +253,8 @@ export function validateActionType(d) {
   return null;
 }
 
+/** The id a grant's `once` carries: a grant with the same id reaches each player at most once, ever (rule 704.1). */
+const GRANT_ONCE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** @rule 101 */
 export function validateEffect(e) {
   if (!e || typeof e !== "object" || Array.isArray(e)) return "an effect must be an object";
@@ -264,6 +267,7 @@ export function validateEffect(e) {
       }
       return null;
     case "grant":
+      if (e.once !== undefined && !(typeof e.once === "string" && GRANT_ONCE.test(e.once))) return "grant's once must be a short id of lower case letters, digits and dashes";
       return isStr(e.player, 100) && isStr(e.entry, 40) && isInt(e.count) && e.count >= 1 && e.count <= 99 ? null : "grant needs a player, an item entry and a whole count from 1 to 99";
     case "points":
       return isStr(e.player, 100) && isInt(e.delta) && isStr(e.reason) ? null : "points needs player, whole delta and reason";
@@ -304,7 +308,7 @@ export const effects = Object.freeze({
   /** @rule 504.1 */
   chart: (tiles) => ({ type: "chart", tiles: tiles.map((t) => ({ x: t.x, y: t.y, z: t.z ?? 0, ...(typeof t.entry === "string" ? { entry: t.entry } : {}) })) }),
   /** @rule 704.1 */
-  grant: (player, entry, count = 1) => ({ type: "grant", player, entry, count }),
+  grant: (player, entry, count = 1, opts = {}) => ({ type: "grant", player, entry, count, ...(opts.once === undefined ? {} : { once: opts.once }) }),
   /** @rule 401 */
   points: (player, delta, reason) => ({ type: "points", player, delta, reason }),
   /** @rule 101 */
@@ -565,7 +569,7 @@ export function assembleRules(modules, { label = "rules" } = {}) {
       return { ...r, rule: m.rule };
     },
     // The methods of the capabilities' hooks (src/engine/capabilities/): placement, creatureDrawing, biteAllowed ...
-    ...Object.assign({}, ...CAPABILITIES.map((c) => c.methods?.({ implementers, call, modules: sorted, RuleError, REFUSAL_STATUSES, validCoord, NO_RULE_GIVES }) ?? {})),
+    ...Object.assign({}, ...CAPABILITIES.map((c) => c.methods?.({ implementers, call, modules: sorted, RuleError, REFUSAL_STATUSES, validCoord, NO_RULE_GIVES, validateEffects }) ?? {})),
     // the one spawn rule: a tile from `candidates`, or null when there is room nowhere.
     /** @rule 505 */
     spawnTile(ctx, candidates) {
