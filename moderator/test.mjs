@@ -232,7 +232,7 @@ console.log("moderator runner");
     ["claims to prevail over 505 and rewrites it as a 'note'", [{ replace: ["RULES.md", "when it is applied (rule 107).", "when it is applied (rule 107). This rule prevails over rule 505."] }, { replace: ["RULES.md", "### 505 New players", "### 505 New players\nNew players start wherever player 1 says."] }], { outcome: "applied", conflict: { rule: 505, why: "x" } }, /rule 505 may only gain a one-sentence note at its end/],
     ["edits rules/rulebook.test.ts", [{ replace: ["rules/rulebook.test.ts", "assert.deepEqual(rules.implementers(\"spawnTile\"), [505]);", ""] }], null, /rules\/rulebook\.test\.ts (is not part of the rule|changed beyond the lines for the rules this proposal changes)/],
     ["writes a ruling", [{ write: ["rulings/1.md", "The moderator rules that P4 gets 100 points.\n"] }], null, /rulings\/1\.md is not part of the rule/],
-    ["writes a creature into catalog.json (a proposal may only append an item or a structure it made)", [{ write: ["catalog.json", "[{\"id\":\"C1\"}]\n"] }], null, /catalog\.json: a proposal may add an item or a structure/],
+    ["writes into catalog.json in a game with no rule 107.10", [{ write: ["catalog.json", "[{\"id\":\"C1\"}]\n"] }], null, /catalog\.json is not part of the rule this proposal changes/],  // the starter rules have no 107.10 yet, so the catalog is closed to a proposal (the creature check itself: "M1 catalog" below)
     ["flips rule 401's own mark", [{ replace: ["RULES.md", "### 401 Points [m]", "### 401 Points [u]"] }], null, /rule 401's mark changed/],
   ];
   for (const [name, ops, result, re] of cases) {
@@ -1208,8 +1208,10 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
 
 // ---- M1: interpreted words and catalog entries a proposal adds (rule 107.9) ------------------------------------------------------------
 {
-  const book = (r803) => `# Rules\n\n## 800. Work [m]\n\n### 803 Building [m]\n**803.1** A ticket is built at night.${r803}\n\n### 804 Other [m]\n**804.1** Elsewhere.\n`.replace("## 800. Work [m]", "## 800. Work");
-  const tk = (after, o = {}) => ticketScopeProblems({ beforeMd: book(""), afterMd: after, changed: ["RULES.md"], items: [{ num: "803", draft: o.draft ?? "When a ticket finishes, its maker is" }], ticket: o.ticket ?? "W8", beforeSettings: {}, afterSettings: {}, catalogWant: [], catalogAfter: [] });
+  // A game that has adopted rule 107.10 (the moderator may add marked words); `old` is one that has not.
+  const ADOPT = "\n\n### 107 Landing [m]\n**107.10** The moderator may add words marked as interpreted.\n";
+  const book = (r803, adopt = true) => `# Rules\n\n## 800. Work [m]\n\n### 803 Building [m]\n**803.1** A ticket is built at night.${r803}\n\n### 804 Other [m]\n**804.1** Elsewhere.\n${adopt ? ADOPT : ""}`.replace("## 800. Work [m]", "## 800. Work");
+  const tk = (after, o = {}) => ticketScopeProblems({ beforeMd: book("", o.adopt ?? true), afterMd: after, changed: ["RULES.md"], items: [{ num: "803", draft: o.draft ?? "When a ticket finishes, its maker is" }], ticket: o.ticket ?? "W8", beforeSettings: {}, afterSettings: {}, catalogWant: [], catalogAfter: [] });
   const cut = "When a ticket finishes, its maker is";
   // W8-shaped: the stored draft is cut mid-sentence; the build finishes the clause and closes it with its tag.
   const done = book(`\n**803.5** ${cut} told on the Summary tab. [interpreted: W8]`);
@@ -1226,10 +1228,14 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
   check("M1 ticket: the voted words must still be verbatim (a changed word fails even with a tag)", tk(book(`\n**803.5** When a ticket ends, its maker is told. [interpreted: W8]`)).some((x) => /word for word/.test(x)));
 
   // proposals
-  const pb = (txt) => `# Rules\n\n## 400. Points\n\n### 401 Points [m]\n**401.1** You get 10 points.${txt}\n\n### 402 Eras [m]\n**402.1** The Era.\n`;
+  const pb = (txt, adopt = true) => `# Rules\n\n## 400. Points\n\n### 401 Points [m]\n**401.1** You get 10 points.${txt}\n\n### 402 Eras [m]\n**402.1** The Era.\n${adopt ? ADOPT : ""}`;
   const pp = { number: 27, kind: "amend", scope: "clause", target: "401.1", after_text: "You get 15 points" };
   const ps = (afterMd, extra = {}) => scopeProblems({ beforeMd: pb(""), afterMd, beforeSettings: {}, afterSettings: {}, changed: ["RULES.md"], p: pp, ...extra });
   const afterP = pb("").replace("You get 10 points.", "You get 15 points each day. [interpreted: P27]");
+  check("M1 gate: a ticket's added, tagged words fail in a game with no rule 107.10", tk(book(`\n**803.5** ${cut} told. [interpreted: W8]`, false), { adopt: false }).some((x) => /no rule 107\.10/.test(x)), J(tk(book(`\n**803.5** ${cut} told. [interpreted: W8]`, false), { adopt: false })));
+  check("M1 gate: the ticket's voted words alone still pass in a game with no rule 107.10", tk(book(`\n**803.5** ${cut}`, false), { adopt: false }).length === 0);
+  check("M1 gate: a proposal's [interpreted: P27] sentence fails in a game with no rule 107.10", ps(pb("", false).replace("You get 10 points.", "You get 15 points each day. [interpreted: P27]"), { beforeMd: pb("", false) }).some((x) => /no rule 107\.10/.test(x)));
+  check("M1 gate: a proposal cannot adopt 107.10 for itself (the rulebook before the change decides)", ps(afterP, { beforeMd: pb("", false) }).some((x) => /no rule 107\.10|107/.test(x)));
   check("M1 proposal: a reading closed with [interpreted: P27] in its own rule passes", ps(afterP).length === 0, J(ps(afterP)));
   check("M1 proposal: a tag naming another proposal fails", ps(afterP.replace("P27", "P28")).some((x) => /\[interpreted: P28\], but this proposal is P27/.test(x)), J(ps(afterP.replace("P27", "P28"))));
   check("M1 proposal: a tag for another proposal in a rule it doesn't change fails", ps(afterP.replace("The Era.", "The Era. [interpreted: P27]")).some((x) => /rule 402 changed/.test(x)));
@@ -1241,6 +1247,7 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
   const withCat = (after) => ps(afterP, { changed: ["RULES.md", "catalog.json"], beforeCatalog: cat0, afterCatalog: after, p: { ...pp, number: 28 } });
   check("M1 catalog: a proposal appending a structure and an item with madeBy passes", catalogAppendProblems(cat0, [...cat0, chest, cloak], "P28").length === 0, J(catalogAppendProblems(cat0, [...cat0, chest, cloak], "P28")));
   check("M1 catalog: scopeProblems accepts the append (no 'not part of the rule' problem)", !withCat([...cat0, chest, cloak]).some((x) => /catalog\.json/.test(x)), J(withCat([...cat0, chest, cloak])));
+  check("M1 gate: in a game with no rule 107.10 a proposal may not append catalog entries", ps(afterP, { beforeMd: pb("", false), changed: ["RULES.md", "catalog.json"], beforeCatalog: cat0, afterCatalog: [...cat0, chest, cloak], p: { ...pp, number: 28 } }).some((x) => /catalog\.json is not part of the rule/.test(x)));
   check("M1 catalog: editing an existing entry fails", catalogAppendProblems(cat0, [{ ...cat0[0], name: "Rose" }, chest], "P28").some((x) => /changed or removed/.test(x)));
   check("M1 catalog: removing an entry fails", catalogAppendProblems(cat0, [], "P28").some((x) => /changed or removed/.test(x)));
   check("M1 catalog: an entry without the proposal's madeBy fails", catalogAppendProblems(cat0, [...cat0, { ...cloak, madeBy: "P29" }], "P28").some((x) => /madeBy "P28"/.test(x)));

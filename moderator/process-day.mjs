@@ -239,6 +239,12 @@ export function votedWords({ afterText, own, before = "", known = new Set(), set
 // in the item's OWN rule and closes each added sentence with [interpreted: P27] (or W8 for a ticket); the voted words stay verbatim (votedWords).
 // The tag names only the item being applied: a tag for another item, or an added sentence with no tag, is out of scope.
 /**
+ * Does this game's RULES.md carry rule 107.10, the rule that lets the moderator add marked words and catalog entries so that an item which passed
+ * lands? Read from the rulebook BEFORE the change, so a proposal cannot authorize itself. A game without it keeps the old limit: nothing is
+ * added to the voted words, and catalog.json is not touched. @rule 107.9
+ */
+export const interpretationAdopted = (md) => /^\*\*107\.10\*\*/m.test(String(md ?? ""));
+/**
  * What is left of a rule's text once the voted words are taken out (`rest`, from votedWords) is allowed only when it is empty, or when every
  * sentence of it ends in the tag for `id` (the clause labels apart). Returns a problem or null.
  * @rule 107.9
@@ -422,6 +428,8 @@ export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings
   const mineId = `P${p.number}`;
   const foreign = foreignInterpretedTags([...rules].map((n) => a[`r${n}`] ?? "").join("\n"), [...rules].map((n) => b[`r${n}`] ?? "").join("\n"), mineId);
   for (const x of new Set(foreign)) out.push(`a sentence is marked [interpreted: ${x}], but this proposal is ${mineId}`);
+  const adopted = interpretationAdopted(beforeMd);
+  if (!adopted && newInterpreted(beforeMd, afterMd, mineId)) out.push("an [interpreted: ...] sentence was added, but this game's rules have no rule 107.10 that lets the moderator add words");
   for (const f of changed) {
     const m = /^rules\/(\d+)\.(test\.)?ts$/.exec(f);
     if (m) { if (!rules.has(Number(m[1]))) out.push(`${f} belongs to rule ${m[1]}, which this proposal doesn't change`); continue; }
@@ -434,7 +442,7 @@ export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings
       if (nums.length && rulebookLinesOk(rulebookBefore, rulebookAfter, nums)) continue;
       if (moduleSetChanged || moduleOfMine || nums.length) { out.push("rules/rulebook.test.ts changed beyond the lines for the rules this proposal changes"); continue; }
     }
-    if (f === "catalog.json" && beforeCatalog !== null && afterCatalog !== null && !markChange) { out.push(...catalogAppendProblems(beforeCatalog, afterCatalog, `P${p.number}`)); continue; }
+    if (f === "catalog.json" && beforeCatalog !== null && afterCatalog !== null && !markChange && adopted) { out.push(...catalogAppendProblems(beforeCatalog, afterCatalog, `P${p.number}`)); continue; }
     if (f.startsWith("rules/") || f.startsWith("rulings/") || f === "catalog.json") out.push(`${f} is not part of the rule this proposal changes`);
   }
   if (!markChange) for (const n of rules) if (a[`r${n}`] && b[`r${n}`] && markOf(beforeMd, n) !== null && markOf(afterMd, n) !== null && markOf(beforeMd, n) !== markOf(afterMd, n)) out.push(`rule ${n}'s mark changed`);
@@ -1190,7 +1198,7 @@ export function ticketScopeProblems({ beforeMd, afterMd, changed, items, ticket,
     if (!ds.length) { out.push(`rule ${n} gained words that are not a draft of this ticket`); continue; }
     const vw = votedWords({ afterText: ds.join("\n\n"), own: text, known });
     if (!vw.ok) { out.push(`the drafts are not in rule ${n} word for word`); continue; }
-    const extra = extraWordsProblem(vw.rest, ticket);
+    const extra = interpretationAdopted(beforeMd) ? extraWordsProblem(vw.rest, ticket) : (norm(vw.rest.replace(/\b\d{3}\.\d+\b/g, "")) ? "this game's rules have no rule 107.10 that lets the moderator add words" : null);
     if (extra) out.push(`rule ${n} has words that are not a draft of this ticket: ${extra}`);
     repairs.push(...vw.repairs);
   }
