@@ -268,7 +268,7 @@ export const newInterpreted = (before, after, id) => Math.max(0, interpretedTags
 
 /**
  * A proposal may APPEND entries to catalog.json (an item or a structure the rule names), never edit or remove one. Each new entry: the next free id
- * of its kind letter, in order; a name; kind item or structure (a structure has attrs.size); madeBy "P<n>". Returns a list of problems.
+ * of its kind letter, in order; a name; kind item or structure (a structure has attrs.size; its `day` is stamped by code, stampCatalogDay); madeBy "P<n>". Returns a list of problems.
  * @rule 107.9, 701.1
  */
 export function catalogAppendProblems(before, after, id) {
@@ -632,6 +632,25 @@ export function syncBack(copy, dir) {
   return bad;
 }
 
+/** The proposal with its new rule's number changed in the number field, the text and the head (words as voted). @rule 107.9 */
+export function withNumber(p, was, now) {
+  return {
+    ...p, new_num: String(now),
+    after_text: String(p.after_text ?? "").replace(new RegExp(`^${was}(?=\\.\\d)`, "gm"), String(now)),
+    draft_head: String(p.draft_head ?? "").replace(new RegExp(`\\b${was}\\b`), String(now)),
+  };
+}
+/** What the claim carries for a night-time renumber, so the stored proposal gets the number it was applied under: {new_num, draft_head, after_text}, or null. @rule 107.9 */
+export const renumberedOf = (p) => (p ? { new_num: p.new_num, draft_head: p.draft_head, after_text: p.after_text } : null);
+/** The renumber a resumed night's commit message records ("numbered the new rule 405 instead of 403"), applied to the job's own row; null when there is none. @rule 107.9 */
+export function renumberedFromRepairs(p, repairs) {
+  for (const r of repairs ?? []) {
+    const m = /^numbered the new rule (\d+) instead of (\d+)$/.exec(r?.what ?? "");
+    if (m && String(p.new_num) === m[2]) return renumberedOf(withNumber(p, m[2], m[1]));
+  }
+  return null;
+}
+
 // A new rule's number is provisional (rule 107.9): it was taken when the proposal was drafted, a day before the night, and another proposal that
 // passed on the same ballot may have used it first. When the number is already a rule in RULES.md (or has a module), the add takes the next free
 // number in its block and the voted words are untouched; the change is a repair, listed in the night's report. Returns {p, repair}, or null when
@@ -649,12 +668,7 @@ export function renumberAdd({ p, md, modules = [] }) {
   while (used.has(n) || n === 110) n++;
   if (n % 100 === 0) return null;
   const was = String(old), now = String(n);
-  const label = new RegExp(`^${was}(?=\\.\\d)`, "gm");
-  const next = {
-    ...p, new_num: now,
-    after_text: String(p.after_text ?? "").replace(label, now),
-    draft_head: String(p.draft_head ?? "").replace(new RegExp(`\\b${was}\\b`), now),
-  };
+  const next = withNumber(p, was, now);
   return { p: next, repair: { what: `numbered the new rule ${now} instead of ${was}`, why: `rule ${was} was already in the rulebook when this was applied; the number is the moderator's to give (rule 107.9) and the words are as voted` } };
 }
 
@@ -790,7 +804,7 @@ export async function applyOne({ dir, job, p, tonight, budgetMs, model = runMode
         const msg = `P${p.number}: ${oneLine(p.title || p.draft_head)} (day ${job.day}, ${p.yes}-${p.no})\n\n${earlier.length ? `Redrafted onto ${earlier.map((t) => `P${t.number}`).join(", ")} (rule 107.3).\n\n` : ""}${repairsBlock(repairs)}${interpretedBlock(interpretations)}${dormantBlock(dormant)}Proposal: P${p.number}`;
         git(["add", "-A"], dir);
         git(["commit", "-q", "-m", msg], dir);
-        return { applied: true, commit: git(["rev-parse", "HEAD"], dir).trim(), redrafted: earlier.length > 0, repairs, interpretations, dormant };
+        return { applied: true, commit: git(["rev-parse", "HEAD"], dir).trim(), redrafted: earlier.length > 0, repairs, interpretations, dormant, ...(numbered ? { renumbered: renumberedOf(numbered.p) } : {}) };
       }
       feedback = chk.out;
       lastScope = null;
@@ -1804,7 +1818,7 @@ async function runPass(opts) {
     for (const p of job.passed) {
       const prior = already.get(p.number);
       if (prior && new RegExp(`\\(day ${job.day}, `).test(prior.body) && !reverted.has(p.number)) {
-        tonight.push({ number: p.number, target: p.target, applied: true, commit: prior.sha, resumed: true, repairs: repairsOfBody(prior.body), interpretations: interpretedOfBody(prior.body), dormant: dormantOfBody(prior.body) });
+        tonight.push({ number: p.number, target: p.target, applied: true, commit: prior.sha, resumed: true, repairs: repairsOfBody(prior.body), interpretations: interpretedOfBody(prior.body), dormant: dormantOfBody(prior.body), renumbered: renumberedFromRepairs(p, repairsOfBody(prior.body)) });
         continue;
       }
       const left = deadline - CLAIM_MARGIN_MIN * 60_000 - now();
@@ -1894,7 +1908,7 @@ async function runPass(opts) {
 
     const head = git(["rev-parse", "HEAD"], dir).trim();
     // seq: the order they were applied and committed in (tonight's order), which the enactment follows (rule 107.2).
-    const outcomes = tonight.map((t, i) => (t.applied ? { number: t.number, seq: i + 1, applied: true, commit: t.commit } : { number: t.number, seq: i + 1, applied: false, reason: reasonFor(t.reason, t.fixes), ...(t.fixes?.length ? { fixes: t.fixes } : {}) }));
+    const outcomes = tonight.map((t, i) => (t.applied ? { number: t.number, seq: i + 1, applied: true, commit: t.commit, ...(t.renumbered ? t.renumbered : {}) } : { number: t.number, seq: i + 1, applied: false, reason: reasonFor(t.reason, t.fixes), ...(t.fixes?.length ? { fixes: t.fixes } : {}) }));
     // The builds' outcomes (rule 803.2), only for a job that lists builds (a game whose rules have 803.2).
     const builds = Array.isArray(job.builds) ? built.map(buildOutcome) : null;
     if (opts.dryRun) return { status: "dry-run", outcomes, head, ...(builds ? { builds } : {}) };
