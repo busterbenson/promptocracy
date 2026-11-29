@@ -13,6 +13,7 @@ for await (const c of process.stdin) prompt += c;
 const data = JSON.parse(/<proposal-data>\n([\s\S]*?)\n<\/proposal-data>/.exec(prompt)[1]);
 const audit = /drafter audit/.test(prompt);
 const fix = /Your last attempt failed the checks/.test(prompt);
+const lastRung = /This is the last attempt, and nothing that passed is sent back/.test(prompt);
 const args = process.argv.slice(2);
 appendFileSync(join(here, "fake-claude.calls.jsonl"), JSON.stringify({ ticket: data.ticket ?? null, build: /# Build one commission/.test(prompt), buildPrompt: data.ticket ? prompt : null, criteria: prompt.includes("CAN THE GAME CARRY IT OUT") && prompt.includes("ENGINE FACTS"), number: data.number, escalation: data.escalation ?? null, rulingPrompt: data.escalation !== undefined ? prompt : null, auditPrompt: audit ? prompt : null, audit, fix, redraft_onto: data.redraft_onto ?? null, effort: args[args.indexOf("--effort") + 1], restricted: args.includes("--restricted"), addDir: args.includes("--add-dir") ? args[args.indexOf("--add-dir") + 1] : null, libraryIndex: args.includes("--add-dir") && existsSync(join(args[args.indexOf("--add-dir") + 1], "index.md")), tools: args[args.indexOf("--tools") + 1], env: Object.keys(process.env).sort() }) + "\n");
 
@@ -21,7 +22,8 @@ if (audit) {
   process.stdout.write(JSON.stringify({ type: "result", result: JSON.stringify(a) }));
   process.exit(0);
 }
-const step = data.ticket ? scenario.build?.[data.ticket] : scenario.apply?.[data.number];
+const step0 = data.ticket ? scenario.build?.[data.ticket] : scenario.apply?.[data.number];
+const step = lastRung && step0?.last ? { ...step0, ...step0.last } : step0;   // `last`: what the model does when told it is the last attempt (the dormant rung)
 const cwd = process.cwd();
 const edit = (f, from, to) => { const p = join(cwd, f); writeFileSync(p, readFileSync(p, "utf8").split(from).join(to)); };
 const result = (r) => writeFileSync(join(cwd, "MODERATOR-RESULT.json"), JSON.stringify(r));

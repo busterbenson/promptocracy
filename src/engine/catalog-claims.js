@@ -21,6 +21,9 @@ function definedProblems(registry, known) {
   return Object.values(registry).filter((d) => !known.has(String(d.rule))).map((d) => `attribute ${d.key} is defined by rule ${d.rule}, which RULES.md does not have (703.3)`);
 }
 
+// What the model needs to fix a direct read: the helper, its import, a literal key, and where the key is defined (rules 703.1-703.3).
+const ATTR_HINT = 'use attr(entry, "key") with a literal key (import { attr } from "promptocracy/engine"); a key no rule defines yet goes in the module\'s export const attributes = [{ key, type, kinds }]';
+
 /** (b) How rule code reads an attribute. @rule 703.2 */
 function readProblems(registry, sources) {
   const problems = [];
@@ -80,8 +83,8 @@ export function attrCalls(src) {
     const lit = /^\s*"([^"\\]*)"\s*$/.exec(args[1] ?? "");
     out.push({ line: lineAt(m.index), key: lit ? lit[1] : null });
   }
-  for (const m of bare.matchAll(/\??\.\s*(attrs|flavor)(?![\w$])/g)) out.push({ line: lineAt(m.index), problem: `read an entry's ${m[1]} directly; use attr(entry, "key")` });
-  for (const m of code.matchAll(/\[\s*"(attrs|flavor)"\s*\]/g)) out.push({ line: lineAt(m.index), problem: `read an entry's ${m[1]} directly; use attr(entry, "key")` });
+  for (const m of bare.matchAll(/\??\.\s*(attrs|flavor)(?![\w$])/g)) out.push({ line: lineAt(m.index), problem: `read an entry's ${m[1]} directly; ${ATTR_HINT}` });
+  for (const m of code.matchAll(/\[\s*"(attrs|flavor)"\s*\]/g)) out.push({ line: lineAt(m.index), problem: `read an entry's ${m[1]} directly; ${ATTR_HINT}` });
   return out.sort((a, b) => a.line - b.line);
 }
 

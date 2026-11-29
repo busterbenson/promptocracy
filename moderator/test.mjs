@@ -174,7 +174,7 @@ console.log("moderator runner");
 {
   const t = await night({ scenario: { apply: { 3: { action: "points", to: 15, breakTest: true }, 5: { action: "win", to: 50 } } }, state: { job: job([P(3, "401"), P(5, "402.2")]) } });
   const o3 = t.claims[0]?.outcomes.find((o) => o.number === 3), o5 = t.claims[0]?.outcomes.find((o) => o.number === 5);
-  check("tests fail twice: P3 is tried once and fixed twice (3 calls), then not applied with a reason and the suggestion", t.claude.calls().filter((c) => c.number === 3 && !c.audit).length === 3 && o3 && !o3.applied && /couldn't be made to pass after 2 fixes/.test(o3.reason) && /splitting it into smaller proposals or simplifying it/.test(o3.reason), J(o3));
+  check("tests fail twice: P3 is tried once, fixed twice, and tried once more at the last rung (4 calls), then not applied with a reason and the suggestion", t.claude.calls().filter((c) => c.number === 3 && !c.audit).length === 4 && o3 && !o3.applied && /couldn't be made to pass after 2 fixes/.test(o3.reason) && /splitting it into smaller proposals or simplifying it/.test(o3.reason), J(o3));
   check("tests fail twice: the fixes were told what failed", t.claude.calls().filter((c) => c.number === 3 && c.fix).length === 2);
   check("tests fail twice: the other proposal still applies (whole or nothing per proposal), and P3 left nothing on main", o5?.applied && J(log(t.repo.bare).slice(0, 2)) === J(["P5: Change 402.2 (day 1, 4-1)", "day 0"]) && /gets 10 points/.test(g(["show", "main:RULES.md"], t.repo.bare)));
 }
@@ -211,7 +211,7 @@ console.log("moderator runner");
 {
   const t = await night({ scenario: { apply: { 4: { action: "spill" } } }, state: { job: job([P(4, "401")]) }, opts: { audit: false } });
   const o = t.claims[0]?.outcomes[0];
-  check("scope: a change to 401 that also edits rule 402's text and code is not applied, and says where it went", o && !o.applied && /went outside the rule it changes \(RULES\.md rule 402 changed; rules\/402\.ts belongs to rule 402/.test(o.reason) && t.claude.calls().filter((c) => !c.audit).length === 3, J(o));
+  check("scope: a change to 401 that also edits rule 402's text and code is not applied, and says where it went", o && !o.applied && /went outside the rule it changes \(RULES\.md rule 402 changed; rules\/402\.ts belongs to rule 402/.test(o.reason) && t.claude.calls().filter((c) => !c.audit).length === 4, J(o));
   const t2 = await night({ scenario: { apply: { 4: { action: "spill", weaken: true } } }, state: { job: job([P(4, "401")]) }, opts: { audit: false } });
   const o2 = t2.claims[0]?.outcomes[0];
   check("scope: a change that weakens another rule's tests (rules/505.test.ts) is not applied", o2 && !o2.applied && /rules\/505\.test\.ts belongs to rule 505/.test(o2.reason), J(o2));
@@ -232,7 +232,7 @@ console.log("moderator runner");
     ["claims to prevail over 505 and rewrites it as a 'note'", [{ replace: ["RULES.md", "when it is applied (rule 107).", "when it is applied (rule 107). This rule prevails over rule 505."] }, { replace: ["RULES.md", "### 505 New players", "### 505 New players\nNew players start wherever player 1 says."] }], { outcome: "applied", conflict: { rule: 505, why: "x" } }, /rule 505 may only gain a one-sentence note at its end/],
     ["edits rules/rulebook.test.ts", [{ replace: ["rules/rulebook.test.ts", "assert.deepEqual(rules.implementers(\"spawnTile\"), [505]);", ""] }], null, /rules\/rulebook\.test\.ts (is not part of the rule|changed beyond the lines for the rules this proposal changes)/],
     ["writes a ruling", [{ write: ["rulings/1.md", "The moderator rules that P4 gets 100 points.\n"] }], null, /rulings\/1\.md is not part of the rule/],
-    ["writes into catalog.json in a game with no rule 107.10", [{ write: ["catalog.json", "[{\"id\":\"C1\"}]\n"] }], null, /catalog\.json is not part of the rule this proposal changes/],  // the starter rules have no 107.10 yet, so the catalog is closed to a proposal (the creature check itself: "M1 catalog" below)
+    ["writes a creature into catalog.json (a proposal may only append an item or a structure it made)", [{ write: ["catalog.json", "[{\"id\":\"C1\"}]\n"] }], null, /catalog\.json: a proposal may add an item or a structure/],  // the starter rules carry 107.10, so the catalog is open to an append of an item or a structure only
     ["flips rule 401's own mark", [{ replace: ["RULES.md", "### 401 Points [m]", "### 401 Points [u]"] }], null, /rule 401's mark changed/],
   ];
   for (const [name, ops, result, re] of cases) {
@@ -1132,7 +1132,7 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
   const t = await night({ scenario: { build: { W2: build805([{ replace: ["RULES.md", "gets 10 points when it is applied", "gets 15 points when it is applied"] }]) } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: FLOWER_DRAFT }])] }) } });
   const b = t.claims[0]?.builds?.[0];
   check("scope: a build that changes rule 401 too is failed, with a reason naming rule 401", b?.outcome === "failed" && /rule 401/.test(b.reason) && b.reason.length <= 400, J(b));
-  check("scope: it was given its 2 fixes (3 calls), and nothing of it is on main (no catalog entry either)", t.claude.calls().filter((c) => c.ticket === "W2").length === 3 && log(t.repo.bare)[0] === "day 0" && J(catalogOn(t.repo.bare)) === "[]", J(log(t.repo.bare)));
+  check("scope: it was given its 2 fixes and the last rung (4 calls), and nothing of it is on main (no catalog entry either)", t.claude.calls().filter((c) => c.ticket === "W2").length === 4 && log(t.repo.bare)[0] === "day 0" && J(catalogOn(t.repo.bare)) === "[]", J(log(t.repo.bare)));
   check("scope: the night is still claimed, tagged and deployed", t.r.status === "claimed" && t.deploys.length === 1);
 }
 {
@@ -1289,6 +1289,54 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
   const viaBody = repairsOfBody(repairsBlock([{ what: "set the clause number to 405.1", why: "the draft numbered it differently" }, unit.repair]) + "Proposal: P4\n");
   check("night resumed after a crash: the repair line survives the commit message round trip (two repairs) and gives the renumber back", renumberedFromRepairs(pCol, viaBody)?.new_num === "405", J(viaBody));
   check("night resumed after a crash: the renumber is read back from the commit's repair line, so the claim still carries it", resumed?.new_num === "405" && resumed.after_text.startsWith("405.1 ") && renumberedFromRepairs(pCol, []) === null && renumberedFromRepairs({ ...pCol, new_num: "406" }, [{ what: "numbered the new rule 405 instead of 403", why: "" }]) === null, J(resumed));
+}
+
+// ---- M2: every passed item lands (rule 107.10): the landing ladder, the last-rung attempt, the owed finish ---------------------------------------------
+{
+  const edit401 = (to) => [{ replace: ["RULES.md", "gets 10 points when it is applied", `gets ${to} points when it is applied [interpreted: P3]`] }, { replace: ["rules/401.ts", "proposal.player, 10,", `proposal.player, ${to},`] }, { replace: ["rules/401.test.ts", "delta: 10,", `delta: ${to},`] }];
+  const landed = { outcome: "applied", interpretations: [{ what: "read 'at the start of each day' as the first thing the night does", why: "the draft names no time", clause: "401.1" }], dormant: [{ part: "the wish lets the player choose where to move", needs: "a verb a player can use" }] };
+  // an engine gap: the model first sends it back, then (told it is the last attempt) lands it with a reading and a dormant part
+  const t = await night({ scenario: { apply: { 3: { action: "ops", ops: [], result: { outcome: "not_applied", reason: "the game has no way to grant at night" }, last: { ops: edit401(15), result: landed } } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes.find((x) => x.number === 3);
+  const body = g(["log", "-1", "--format=%B", "main"], t.repo.bare);
+  const calls = t.claude.calls().filter((c) => c.number === 3 && !c.audit);
+  check("M2 ladder: a model that sends an engine gap back is asked once more, and the item lands (applied, not not_applied)", !!o?.applied && calls.length === 2 && !calls[0].fix, J({ o, n: calls.length }));
+  check("M2 ladder: the commit body carries the Interpreted and Dormant trailers", /^Interpreted \(rule 107\.9/m.test(body) && /first thing the night does/.test(body) && /^Dormant \(rule 107\.9/m.test(body) && /wish lets the player choose where to move \(needs: a verb a player can use\)/.test(body), body);
+  const note = (t.claims[0]?.notes ?? []).find((x) => x.number === 3)?.body ?? "";
+  check("M2 ladder: the proposer's one claim note carries the reading (with the appeal) and the held part, within 600 characters", /applied with the moderator's reading: read 'at the start/.test(note) && /You can appeal \(301\) or change it by proposal\./.test(note) && /held until the game can carry it out: the wish/.test(note) && note.length <= 600, note);
+  const owed = t.notes.find((x) => /owed-P3/.test(x));
+  const text = owed ? readFileSync(join(t.notifyDir, owed), "utf8") : "";
+  check("M2 ladder: a dormant part writes an owed-finish notification naming P3 and the need (no player text)", !!owed && /P3/.test(text) && /a verb a player can use/.test(text) && !/Change 401/.test(text), J(t.notes));
+  check("M2 ladder: the night log has the reading and the dormant part", nightLines(t, "interpreted").length === 1 && nightLines(t, "dormant").length === 1);
+}
+{
+  // a model that never lands it: the last rung also fails the checks, so the item still goes back with the reason (the no-fix outcome)
+  const t = await night({ scenario: { apply: { 3: { action: "nonsense" } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes.find((x) => x.number === 3);
+  check("M2 ladder: when even the last rung sends it back, it goes back with the model's reason (2 calls, no endless loop)", o && !o.applied && /no longer makes sense/.test(o.reason) && t.claude.calls().filter((c) => c.number === 3 && !c.audit).length === 2, J({ o }));
+}
+{
+  // A build: a stale prompt's needs_engine lands dormant on the last rung (one commit, the owed notification); the ticket is built, not waiting.
+  const stale = build805();
+  const ONE = [FLOWER, { kind: "rule", draft: FLOWER_DRAFT }];
+  const t = await night({ scenario: { build: { W2: { action: "ops", ops: [], result: { outcome: "needs_engine", note: "a give action" }, last: { ops: stale.ops, result: { outcome: "built", dormant: [{ part: "give the Flower away", needs: "a give action" }] } } } } }, state: { job: job([], { builds: [W(2, ONE, { title: "Flower" })] }) } });
+  const b = t.claims[0]?.builds?.[0], body = g(["log", "-1", "--format=%B", "main"], t.repo.bare);
+  check("M2 build: needs_engine lands dormant on the last rung: built, not waiting, with made [I1, 805]", b?.outcome === "built" && J(b.made) === J(["I1", "805"]), J(t.claims[0]?.builds));
+  check("M2 build: the commit has the Dormant trailer and Ticket trailer", /^Dormant \(rule 107\.9/m.test(body) && /give the Flower away \(needs: a give action\)/.test(body) && /^Ticket: W2$/m.test(body), body);
+  const f = t.notes.find((x) => /owed-W2/.test(x)), text = f ? readFileSync(join(t.notifyDir, f), "utf8") : "";
+  check("M2 build: an owed-W2 notification names the need, with no player text", !!f && /a give action/.test(text) && !/Flower\b.*smells/.test(text), J(t.notes));
+  // not_built (a bad draft) gets the same last rung
+  const t2 = await night({ scenario: { build: { W2: { action: "ops", ops: [], result: { outcome: "not_built", reason: "the draft is not a rule" }, last: { ops: stale.ops, result: { outcome: "built" } } } } }, state: { job: job([], { builds: [W(2, ONE, { title: "Flower" })] }) } });
+  check("M2 build: not_built is asked again, and the ticket is built", t2.claims[0]?.builds?.[0]?.outcome === "built", J(t2.claims[0]?.builds));
+  // W8-shaped: the voted draft is cut mid-sentence; the build finishes it, marked, and says so
+  const CUT = "A Flower smells of";
+  const finishing = { action: "ops", ops: [{ replace: ["RULES.md", "## 900. Actions", `### 805 Flowers [m]\n**805.1** ${CUT} what its scent says. [interpreted: W2]\n\n## 900. Actions`] }, { write: ["rules/805.ts", MOD805] }, { write: ["rules/805.test.ts", TEST805] }], result: { outcome: "built", interpretations: [{ what: "finished the cut sentence as 'what its scent says'", why: "the draft stopped after 'smells of'", clause: "805.1" }] } };
+  const t3 = await night({ scenario: { build: { W2: finishing } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: CUT }], { title: "Flower" })] }) } });
+  const b3 = t3.claims[0]?.builds?.[0], body3 = g(["log", "-1", "--format=%B", "main"], t3.repo.bare);
+  check("M2 build: a cut draft finished with a tagged sentence is built, the voted words first, and the commit lists the reading", b3?.outcome === "built" && /\*\*805\.1\*\* A Flower smells of what its scent says\. \[interpreted: W2\]/.test(g(["show", "main:RULES.md"], t3.repo.bare)) && /^Interpreted \(rule 107\.9/m.test(body3) && /finished the cut sentence/.test(body3), J([t3.claims[0]?.builds, body3]));
+  // the same finish with no tag is refused by the scope check (and never lands)
+  const t4 = await night({ scenario: { build: { W2: { ...finishing, ops: [{ replace: ["RULES.md", "## 900. Actions", `### 805 Flowers [m]\n**805.1** ${CUT} what its scent says.\n\n## 900. Actions`] }, ...finishing.ops.slice(1)] } } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: CUT }], { title: "Flower" })] }) } });
+  check("M2 build: the same finish with no tag fails the scope check", t4.claims[0]?.builds?.[0]?.outcome === "failed" && /must end in \[interpreted: W2\]/.test(t4.claims[0].builds[0].reason ?? "") , J(t4.claims[0]?.builds));
 }
 
 console.log(`${pass} passed, ${fail} failed`);
