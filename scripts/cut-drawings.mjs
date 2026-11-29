@@ -8,6 +8,11 @@
 //                                                                       state each would end in (the cut is run here, on the public originals, and writes nothing)
 //   node scripts/cut-drawings.mjs <slug> --apply [--include-drafts]      cut every drawing that has no cut, 10 a request; a second run lists nothing to cut
 //   node scripts/cut-drawings.mjs <slug> --undo [--include-drafts]       remove the cuts
+//   node scripts/cut-drawings.mjs <slug> --stances                       dry run for a new floor-ellipse fit: for each stored cut the catalog names, the stance
+//                                                                       the board has now (version 1's fit) and the one the new fit gives, and which would change
+//
+// After a change to the floor-ellipse fit, CUT_VERSION (public/js/cutout.js) is bumped; every stored cut then counts as not cut, so the plain
+// `--apply` run above re-cuts every drawing with the new fit. The views stand the drawing by the browser's fit until its cut is stored again.
 //
 // --include-drafts also covers the newest drawing of each entry of an open Draft (the owner sees it in the Workshop). A tile is never cut.
 // Environment (export from ~/chalantbot/.env first, e.g. `set -a; . ~/chalantbot/.env; set +a`; never printed): PROMPTOCRACY_API (default
@@ -81,11 +86,39 @@ export async function predictLocally(todo, base, fetchFn = fetch) {
   return out;
 }
 
+/** Dry run for a new floor-ellipse fit: the stored cut of each public drawing, fitted both ways (the old fit is floorEllipse with `reach` off). Writes nothing. @rule 801.2 */
+export async function stanceChanges(slug, api, fetchFn = fetch) {
+  const [{ decodeImage }, { alphaMask }, { floorEllipse }] = await Promise.all([import("../src/lib/art-cut.js"), import("../public/js/cutout.js"), import("../public/js/floor-ellipse.js")]);
+  const base = `${api.replace(/\/$/, "")}/${slug}`, get = (path) => fetchFn(`${base}${path}`, { signal: AbortSignal.timeout(60000) });
+  const catalog = await (await get("/api/catalog")).json(), seen = new Set(), rows = [];
+  for (const e of catalog.entries ?? []) for (const d of e.art?.saved ?? []) {
+    if (e.kind === "tile" || !/^[0-9a-f]{64}$/.test(d.key) || seen.has(d.key)) continue;
+    seen.add(d.key);
+    const r = await get(`/art/${d.key}/cut`);
+    if (!r.ok) { rows.push({ hash: d.key, entry: e.name ?? e.id, status: "no stored cut" }); continue; }
+    const img = decodeImage(new Uint8Array(await r.arrayBuffer()));
+    if (!img) { rows.push({ hash: d.key, entry: e.name ?? e.id, status: "undecodable" }); continue; }
+    const mask = alphaMask(img), pick = (f) => f && { cx: Math.round(f.cx), rx: Math.round(f.rx), top: Math.round(f.top), front: Math.round(f.front) };
+    const before = pick(floorEllipse(mask, img.width, img.height, undefined, false)), after = pick(floorEllipse(mask, img.width, img.height));
+    rows.push({ hash: d.key, entry: e.name ?? e.id, kind: e.kind, before, after, status: JSON.stringify(before) === JSON.stringify(after) ? "same" : "changes" });
+  }
+  return rows;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2), slugs = args.filter((a) => !a.startsWith("--"));
-  if (!slugs.length || (args.includes("--apply") && args.includes("--undo"))) { console.error("usage: cut-drawings.mjs <slug>... [--apply | --undo] [--include-drafts]"); process.exit(2); }
+  if (!slugs.length || (args.includes("--stances") && (args.includes("--apply") || args.includes("--undo"))) || (args.includes("--apply") && args.includes("--undo"))) { console.error("usage: cut-drawings.mjs <slug>... [--apply | --undo] [--include-drafts]"); process.exit(2); }
   const apply = args.includes("--apply"), undo = args.includes("--undo"), drafts = args.includes("--include-drafts"), api = process.env.PROMPTOCRACY_API || "https://promptocracy.us";
   let bad = false;
+  if (args.includes("--stances")) {
+    for (const slug of slugs) {
+      const rows = await stanceChanges(slug, api), n = (st) => rows.filter((r) => r.status === st).length;
+      console.log(`${slug}: ${rows.length} drawings with a cut (${n("same")} same, ${n("changes")} would change, ${n("no stored cut")} no public cut)`);
+      for (const r of rows.filter((x) => x.status === "changes")) console.log(`  ${r.entry} (${r.kind}) ${r.hash.slice(0, 8)}: ${JSON.stringify(r.before)} -> ${JSON.stringify(r.after)}`);
+      console.log("  dry run: nothing written.");
+    }
+    process.exit(0);
+  }
   for (const slug of slugs) {
     const token = process.env[envKey("PROMPTOCRACY_MODERATOR_TOKEN", slug)];
     if (!token) { console.error(`no ${envKey("PROMPTOCRACY_MODERATOR_TOKEN", slug)} in the environment`); bad = true; continue; }

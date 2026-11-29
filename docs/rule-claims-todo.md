@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-211 of 698 functions outside `src/engine/` are unclaimed.
+212 of 702 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -94,6 +94,10 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 62: `unchecked`
 
+## src/lib/draft-shape.js (1)
+
+- line 10: `tailOf`
+
 ## src/lib/draft-turn.js (1)
 
 - line 10: `same`
@@ -138,9 +142,9 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 ## src/lib/gremlin.js (4)
 
 - line 156: `who`
-- line 394: `def`
-- line 469: `readGremlinAnswer`
-- line 606: `clip`
+- line 396: `def`
+- line 471: `readGremlinAnswer`
+- line 608: `clip`
 
 ## src/lib/history.js (1)
 
@@ -234,7 +238,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/tickets.js (1)
 
-- line 267: `pts`
+- line 273: `pts`
 
 ## src/lib/util.ts (27)
 
@@ -326,7 +330,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-proposals.ts (1)
 
-- line 34: `out`
+- line 35: `out`
 
 ## src/routes/api-rules.ts (2)
 

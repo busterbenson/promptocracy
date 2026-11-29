@@ -3,6 +3,7 @@
 // the SQL the count runs when a commission passes or fails (rules 801.4, 803.1). src/routes/api-tickets.ts is the routes.
 import { readEntryDraft } from "./catalog.js";
 import { dayOpenSql, lockOpenSql } from "./day-gate.js";
+import { incompleteReason } from "./draft-shape.js";
 import { duplicatesOf, usedEntry, usesReason } from "./entries.js";
 
 export const STATES = ["Draft", "Proposed", "Ready", "Approved", "Building", "Done", "Refused", "Failed", "Shelved"];
@@ -17,7 +18,7 @@ export const shownState = (row) => (row.state === "Ready" && row.held_at ? HELD 
 export const SHOWN_SQL = `CASE WHEN t.state = 'Ready' AND t.held_at IS NOT NULL THEN '${HELD}' ELSE t.state END`;
 /** A shown state as a condition on a ticket aliased t: On hold is Ready and held, Ready is Ready and not held, any other is its stored state. @rule 801.9 */
 export const shownWhere = (s) => (s === HELD ? "(t.state = 'Ready' AND t.held_at IS NOT NULL)" : s === "Ready" ? "(t.state = 'Ready' AND t.held_at IS NULL)" : `t.state = '${String(s).replace(/'/g, "''")}'`);
-export const LIMITS = { title: 80, brief: 2000, makeName: 60, makes: 12, tasks: 20, task: 200, running_cost: 200, estimate: 99, post: 2000 };
+export const LIMITS = { title: 80, brief: 2000, makeName: 60, makes: 12, tasks: 20, task: 200, ruleDraft: 600, running_cost: 200, estimate: 99, post: 2000 };
 // The block a commission is filed under, the one rule a game needs for a workshop at all, and the rule whose mark it is voted at (rule 105.4).
 export const WORKSHOP_BLOCK = "800";
 export const WORKSHOP_RULE = "801";
@@ -58,7 +59,7 @@ export function readMakes(v, ctx = {}) {
       const draft = clean(m.draft);
       if (num && !RULE_NUM.test(num)) return { error: `"${num}" is not a rule number, like 801 or 801.2.` };
       if (!num && !draft) return { error: `"${num}" is not a rule number, like 801 or 801.2.` };
-      if (draft.length > LIMITS.task) return { error: `A rule's draft is at most ${LIMITS.task} characters.` };
+      if (draft.length > LIMITS.ruleDraft) return { error: `A rule's draft is at most ${LIMITS.ruleDraft} characters; this one is ${draft.length}. Shorten it, it is never cut for you.` };
       const item = num ? { kind: "rule", num } : { kind: "rule", draft };
       if (num && draft) item.draft = draft;
       if (!makes.some((x) => x.kind === "rule" && (num ? x.num === num : !x.num && x.draft === draft))) makes.push(item);
@@ -186,6 +187,11 @@ export function confirmProblem(t, entries, o = {}) {
   if (!t.drafted) return { error: NOT_DRAFTED };
   const makes = typeof t.makes === "string" ? JSON.parse(t.makes || "[]") : t.makes || [];
   if (!makes.some((m) => m && m.kind !== "uses")) return { error: "Refused: it names nothing to make.", refuse: true };
+  // a rule's draft is voted on as written (rule 801.2): one that stops mid-sentence is not locked in (103.1)
+  for (const m of makes) {
+    const why = m && m.kind === "rule" && m.draft ? incompleteReason(m.draft) : null;
+    if (why) return { error: why };
+  }
   if (o.unique) {
     const d = duplicatesOf(makes, entries)[0];
     if (d) return { error: `${d.built ? "The catalog already has" : `${d.by} already makes`} ${/^[aeiou]/i.test(d.catalogKind) ? "an" : "a"} ${d.catalogKind} called ${d.name} (701.4). Use it or rename yours.` };
