@@ -7,7 +7,7 @@
 // that does slip through must not hold the whole night open.
 import { attr } from "./api.js";
 import { makeContext } from "./hooks.js";
-import { placeOp } from "./capabilities/structures.js";
+import { placeOp, removeOp } from "./capabilities/structures.js";
 
 /** @rule 602.2 */
 const here = (x, y, z) => (o) => o.x === x && o.y === y && o.z === z;
@@ -42,7 +42,9 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
   const P = new Map(players.map((p) => [p.ref, { ...p, items: { ...(p.items ?? {}) } }]));
   const once = new Set(granted);   // "<once id>|<player ref>": the once-grants already given, in earlier nights and tonight (rule 704.1)
   const C = creatures.map((c) => ({ ...c }));
-  const S = structures.map((x) => ({ ...x }));
+  // Every structure has an id: a row's own, or a negative one while it has no row (placed tonight; the ones a test passes without an id), so a rule can name it (a remove effect).
+  let tmpId = 0;
+  const S = structures.map((x) => ({ ...x, id: x.id ?? --tmpId }));
   const ops = [], died = [], rose = [];
   const blocked = new Set(); // creatures with a refused step tonight
   let id = nextId;
@@ -80,8 +82,15 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
         }
         case "place": {
           const o = placeOp(e, catalog, tiles, occupied, S);
-          S.push({ entry: o.entry, x: o.x, y: o.y, z: o.z, w: o.w, h: o.h });
-          ops.push(o);
+          S.push({ id: --tmpId, entry: o.entry, x: o.x, y: o.y, z: o.z, w: o.w, h: o.h });
+          ops.push({ ...o, tmp: tmpId });
+          break;
+        }
+        case "remove": {
+          // A structure leaves the board (rule 701.5); a later rule's ctx no longer shows it. One placed earlier tonight has no row: its place op is dropped, so nothing is written for it.
+          const o = removeOp(e, S);
+          const at = o.fresh ? ops.findIndex((x) => x.op === "place" && x.tmp === o.structure) : -1;
+          if (at >= 0) ops.splice(at, 1); else ops.push(o);
           break;
         }
         case "step": {
@@ -154,11 +163,10 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
      * @rule 602.6
      */
     snapshot() {
-      let fresh = 0;
       return {
         players: [...P.values()].map((p) => ({ ...p, items: { ...p.items } })),
         creatures: C.filter((c) => !c.gone).map((c) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: !!c.resting, items: { ...(c.items ?? {}) } })),
-        structures: S.map((o) => ({ ...o, id: o.id ?? -1 - fresh++ })),
+        structures: S.map((o) => ({ ...o })),
         nextCreatureId: id,
       };
     },

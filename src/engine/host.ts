@@ -254,6 +254,25 @@ export function checkGiveCreature(game: any, ctx: any, giver: { ref: string }, c
   }
 }
 
+/**
+ * A structure leaves the board in an action's batch (rule 701.5; capability `structures`): one History line and `gone_day` set. The line is written first and is the guard: its text is NULL
+ * (a NOT NULL violation that rolls the whole batch back, as a move's guard does) unless the structure is still on the board, so two actions racing for one structure cannot both take it,
+ * and a grant the rule returns with the remove is never given twice. @rule 701.5
+ */
+export function removeStatements(env: Env, game: any, st: { id: number; entry: string; x: number; y: number; z: number }, o: { now?: string } = {}) {
+  const now = o.now ?? nowIso();
+  const name = catalogOf(game).find((e: any) => e.id === st.entry)?.name ?? st.entry;
+  const day = game.day || 0;
+  return [
+    env.DB.prepare(
+      `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args)
+       SELECT g.id, 'structure_removed', CASE WHEN EXISTS (SELECT 1 FROM structures s WHERE s.game_id = g.id AND s.id = ? AND s.gone_day IS NULL) THEN ? ELSE NULL END, ?, ?, ${game.day ? "'day'" : "NULL"}, 'removed', json_object('entry', ?, 'structure', ?)
+       FROM games g WHERE g.id = ?`,
+    ).bind(st.id, `${name} on ${tileLabel(st.x, st.y, st.z)} is gone.`, now, game.day || null, st.entry, st.id, game.id),
+    env.DB.prepare("UPDATE structures SET gone_day = ? WHERE game_id = ? AND id = ? AND gone_day IS NULL").bind(day, game.id, st.id),
+  ];
+}
+
 // Runs the game's afterAction hooks and turns the effects into D1 statements for the action's own batch.
 /** @rule 504, 701.1, 704.1 */
 export function afterActionStatements(env: Env, game: any, ctx: any, actor: { ref: string }, action: any, now = nowIso()) {
@@ -261,7 +280,7 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   const tileEntries = new Set<string>(catalogOf(game).filter((e: any) => e.kind === "tile").map((e: any) => e.id));
   // What the action's own effects have already taken from a creature in this list (an eat) and its hearts after each hurt (rules 601.3, 704.1): the holdings and hearts the effects see are the ctx's plus the give
   // the same batch makes, less what an earlier effect in the list took, so two eats of one Flower, or a hurt past 0, are refused rather than dropped.
-  const ate = new Map<string, number>(), hearts = new Map<number, number | null>();
+  const ate = new Map<string, number>(), hearts = new Map<number, number | null>(), removedNow = new Set<number>();
   const creatureCatalog = catalogOf(game);
   for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
@@ -289,6 +308,15 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
         hearts.set(c.id, left);
         stmts.push(...hurtStatements(env, game, creature, Math.min(e.hearts, now0), left, { now }));
       }
+      continue;
+    }
+    if (e.type === "remove") {
+      // A structure leaves the board (rule 701.5): the rule picked it from ctx.structures, so a mismatch is the rule's bug. Each structure once per action.
+      const st = (ctx.structures ?? []).find((o: any) => o.id === e.target.structure);
+      if (!st) throw new RuleError(0, "afterAction", new Error(`remove names structure ${e.target.structure}, which is not on the board`));
+      if (removedNow.has(st.id)) throw new RuleError(0, "afterAction", new Error(`remove names structure ${st.id} twice`));
+      removedNow.add(st.id);
+      stmts.push(...removeStatements(env, game, st, { now }));
       continue;
     }
     if (e.type === "grant") {
@@ -602,6 +630,10 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
     } else if (op.op === "place") {
       stmts.push(env.DB.prepare(`INSERT INTO structures (game_id, entry_id, x, y, z, w, h, placed_day) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${open}`).bind(game.id, op.entry, op.x, op.y, op.z, op.w, op.h, n, ...ob));
       ev("placed", `${entryName(op.entry)} was placed at ${tileOf(op.x, op.y, op.z)}.`, "placed", { entry: op.entry }, null);
+    } else if (op.op === "remove") {
+      // A rule took a structure off the board (rule 701.5): it is gone from the next day on, and History says where.
+      stmts.push(env.DB.prepare(`UPDATE structures SET gone_day = ? WHERE game_id = ? AND id = ? AND gone_day IS NULL AND ${open}`).bind(n, game.id, op.structure, ...ob));
+      ev("structure_removed", `${entryName(op.entry)} on ${tileOf(op.x, op.y, op.z)} is gone.`, "removed", { entry: op.entry, structure: op.structure }, null);
     } else if (op.op === "step") {
       stmts.push(env.DB.prepare(`UPDATE creatures SET x = ?, y = ?, z = ? WHERE game_id = ? AND id = ? AND ${open}`).bind(op.x, op.y, op.z, game.id, op.id, ...ob));
     } else if (op.op === "move") {
