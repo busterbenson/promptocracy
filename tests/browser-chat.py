@@ -205,9 +205,10 @@ with sync_playwright() as p:
         talking.append(1); page.click('[data-w="gremlin"]'); page.wait_for_timeout(500)
         check(f"{tag}: W1's conversation is still being read: the window is as it was, W2's chip and its empty log, no W1 chip over it (rule 801.6)", len(held_w1) == 1 and "W2" in text(page, ".ch-in .chip") and msgs(page) == 0, f"{len(held_w1)} held; {text(page, '.ch-in')}")
         # the older state read now lands, in the middle of the switch: it must not paint the new ticket's chip over the old conversation's log (the CI failure: chip W1, 0 of N lines)
-        held_w2[0].continue_(); page.wait_for_timeout(500)
+        for r in held_w2: r.continue_()
+        page.wait_for_timeout(500)
         check(f"{tag}: a state read from before the pick, landing mid-switch, leaves the window as it was: still W2's chip, still no W1 chip over W2's log (rule 801.6)", "W1" not in text(page, ".ch-in .chip") and msgs(page) == 0, f"{text(page, '.ch-in')} / {msgs(page)} lines")
-        held_w1[0].continue_()
+        for r in held_w1: r.continue_()   # whatever the checks above found, the held reads are let go
         page.wait_for_function("document.querySelector('#mroot') && document.querySelector('#mroot').hidden && document.querySelector('.ch-in .chip') && document.querySelector('.ch-in .chip').textContent.includes('W1')")
         page.unroute(re.compile(r"/shop/api/chat/gremlin\?.*ticket="), hold_reads)
         check(f"{tag}: Talk to Gremlin on the card closes the card and attaches the chat to that ticket (a W1 chip)", not vis(page, "#mroot .mcard") and "W1" in text(page, ".ch-in .chip"), text(page, ".ch-in"))
