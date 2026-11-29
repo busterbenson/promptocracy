@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyOne, auditOne, git, runModel } from "../../moderator/process-day.mjs";
 import { ROOT, assertScratch, entriesOf } from "./lib.mjs";
-import { assertNoRemote, cloneCase } from "./scratch.mjs";
+import { adopt10710, assertNoRemote, cloneCase } from "./scratch.mjs";
 
 const clip = (s, n) => { s = String(s ?? ""); return s.length > n ? `${s.slice(0, n)}\n... (cut at ${n} bytes)` : s; };
 
@@ -59,6 +59,7 @@ export async function runNight(c, res, i, x) {
   const skip = nightSkip(c, res);
   if (skip) return { status: "n/a", reason: skip };
   const dir = cloneCase(x.runTmp, x.bare, c.id);
+  if (c.expect?.adopt_107_10) adopt10710(dir);
   const p = proposalRow(res.draft, i);
   const before = git(["rev-parse", "HEAD"], dir).trim();
   const events = [];

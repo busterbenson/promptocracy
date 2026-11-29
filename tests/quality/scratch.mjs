@@ -1,7 +1,7 @@
 // The scratch game the night runs on: a fresh `git init` of a read-only copy of a game's rules, with NO remote, inside the
 // run's own temp dir (plan section 4). The live game, its checkout and its D1 are never read or written.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { git } from "../../moderator/process-day.mjs";
@@ -42,6 +42,25 @@ export function scratchGame(runTmp, ref = null, url = RICKSHAW_URL) {
   const g = scratchFromDir(runTmp, dl, tag);
   rmSync(dl, { recursive: true, force: true });   // dl was asserted above to be inside runTmp
   return { ...g, sha: sha.slice(0, 7) };
+}
+
+/**
+ * The game as it will be tonight: rule 107.10 (templates/RULES.md, the text the operator commit O1 puts in the live game) added after 107.9 and committed in the scratch
+ * clone, when the game lacks it. Without it the night's M1 gate refuses catalog appends and interpreted words, as it should for a game that has not adopted 107.10.
+ * A case asks for it with `adopt_107_10: true`. Returns true when it added the clause.
+ */
+export function adopt10710(dir) {
+  const rules = join(dir, "RULES.md"), md = readFileSync(rules, "utf8");
+  if (/^\*\*107\.10\*\*/m.test(md)) return false;
+  const clause = (readFileSync(join(ROOT, "templates", "RULES.md"), "utf8").match(/^\*\*107\.10\*\*.*$/m) ?? [])[0];
+  if (!clause) throw new Error("templates/RULES.md has no rule 107.10");
+  const at = md.search(/^\*\*107\.9\*\*/m);
+  if (at < 0) throw new Error("the scratch game has no rule 107.9 to put 107.10 after");
+  const end = md.indexOf("\n\n", at);
+  writeFileSync(rules, `${md.slice(0, end)}\n\n${clause}${md.slice(end)}`);
+  git(["add", "-A"], dir);
+  git(["commit", "-q", "--allow-empty", "-m", "the game as of the operator commit that adopts 107.10"], dir);
+  return true;
 }
 
 /** A fresh working clone of the scratch base for one case, with its remote removed. */

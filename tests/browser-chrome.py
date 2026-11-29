@@ -9,7 +9,7 @@ from browser_launch import launch
 from pill_align import misaligned, npc_heights_match
 from busy_check import busy_check
 
-base, out, cookie, sam_cookie, dee_cookie, eli_cookie, lou_cookie, zed_cookie = sys.argv[1:9]
+base, out, cookie, sam_cookie, dee_cookie, eli_cookie, lou_cookie, zed_cookie, d1_state = sys.argv[1:10]
 host = urlparse(base).hostname
 failed = []
 SLUG = "chrome"
@@ -412,7 +412,7 @@ with sync_playwright() as pw:
     check("proposing from a card: the moderator's slip shows in the card (PR 3's flow, moved into the card)", "Repeal rule 403" in text(page, "#mroot .ruling") and page.locator('#mroot [data-p="confirm"]').count() == 1)
     page.click('#mroot [data-p="cancel"]'); page.wait_for_timeout(100)
     page.keyboard.press("Escape")
-    # adding a rule to block 400 through its card: the words survive a close, and the new rule gets 405 - the same number P2 was given
+    # adding a rule to block 400 through its card: the words survive a close, and the new rule gets 406 (P2 already holds 405 on the ballot, so the number is reserved; the legacy collision is seeded below)
     (page.click('#chatcol [data-c="min"]') if page.locator('#chatcol [data-c="min"]').is_visible() else None); page.wait_for_timeout(100)   # the open chat window floats over the right of the page: minimize first, as a player would
     page.click('.bcard.add[data-n="400"]'); page.wait_for_selector("#pfWords")
     page.fill("#pfWords", "Draws are replayed.")
@@ -420,12 +420,19 @@ with sync_playwright() as pw:
     page.click('.bcard.add[data-n="400"]'); page.wait_for_selector("#pfWords")
     check("an add-a-rule card keeps the words when it is closed and opened again", page.input_value("#pfWords") == "Draws are replayed.")
     page.click('#mroot [data-p="draft"]'); page.wait_for_selector("#mroot .ruling"); page.wait_for_timeout(200)
-    check("the moderator's slip for a new rule shows in its card", "Add rule 405 to block 400" in text(page, "#mroot .ruling") and "Draws are replayed." in text(page, "#mroot .ruling"))
+    check("the moderator's slip for a new rule shows in its card, under 406: P2 holds 405", "Add rule 406 to block 400" in text(page, "#mroot .ruling") and "Draws are replayed." in text(page, "#mroot .ruling"), text(page, "#mroot .ruling"))
     page.click('#mroot [data-p="confirm"]'); page.wait_for_selector("#mroot .chg.mine"); page.wait_for_timeout(300)
     check("after confirming: your pending change shows in the card, with Unlock", "on tomorrow's ballot" in text(page, "#mroot .chg.mine").lower() and page.locator('#mroot [data-p="unlock"]').count() == 1 and "Withdraw" not in text(page, "#mroot .chg.mine"))
     page.keyboard.press("Escape"); page.wait_for_timeout(100)
+    # nothing new can draw 405 twice any more; data from before the reservation can still hold it, so seed that straight into D1
+    # (the local file under this run's own state dir, as scripts/local-d1.mjs does for the fixtures) and load the page again
+    import subprocess, os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    subprocess.run(["node", os.path.join(root, "scripts", "local-d1.mjs"), d1_state,
+                    "UPDATE proposals SET new_num = '405', draft_head = replace(draft_head, '406', '405'), after_text = replace(after_text, '406', '405') WHERE new_num = '406'"], check=True, capture_output=True, timeout=60)
+    page.wait_for_timeout(500); page = page.context.new_page(); page.goto(base + f"/{SLUG}/", wait_until="domcontentloaded"); page.wait_for_selector("#scores li"); page.wait_for_function("document.getElementById('rules').textContent.indexOf('Loading') < 0"); page.click("#tab-rules"); page.wait_for_selector(".bcard.ghost"); page.wait_for_timeout(300)
     keys = page.evaluate("[...document.querySelectorAll('.bcard.ghost')].map(b => b.dataset.card)")
-    check("two new rules got the same number (405): each is its own card, keyed by its P number", keys == ["P2", "P3"] and page.locator(".bcard.ghost .cn", has_text="405").count() == 2, str(keys))
+    check("two new rules hold the same number (405, legacy data): each is its own card, keyed by its P number", keys == ["P2", "P3"] and page.locator(".bcard.ghost .cn", has_text="405").count() == 2, str(keys))
     page.locator('.bcard.ghost[data-card="P2"]').click(); page.wait_for_selector("#mroot .mcard")
     check("the card for P2 is Cy's, not Ada's", "A tie goes to the older player." in text(page, "#mroot .mtext") and "Cy" in text(page, "#mroot .chg"))
     page.click('#mroot [data-mnav="1"]'); page.wait_for_timeout(150)

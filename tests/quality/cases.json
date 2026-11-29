@@ -1134,6 +1134,7 @@
         "ends_in": "proposal",
         "no_escalation": true,
         "night": "applied",
+        "adopt_107_10": true,
         "night_catalog": [{ "kind": "structure", "count": 1 }, { "kind": "item", "count": 3 }]
       },
       "known_fail": null

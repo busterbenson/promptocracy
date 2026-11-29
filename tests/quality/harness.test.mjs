@@ -12,7 +12,7 @@ import { answerKey, caseStatus, codeChecks, catalogUseProblems, catalogExpectPro
 import { BlockedHost, CapReached, Meter, ROOT, assertNoKeys, assertScratch, guardFetch, loadKeys, makeRunTmp, scrubEnv } from "./lib.mjs";
 import { nightCapped, parseClaude, runNight } from "./night.mjs";
 import { esc, renderPage, repsTable } from "./page.mjs";
-import { catalogOf, cloneCase, scratchFromDir } from "./scratch.mjs";
+import { adopt10710, catalogOf, cloneCase, scratchFromDir } from "./scratch.mjs";
 import { pipeline } from "./pipeline.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -260,6 +260,13 @@ check("esc handles quotes and ampersands", esc(`<a href="x">&'`) === "&lt;a href
   check("P28 night: the landing that appended nothing fails on code checks (rule names P28's entries and I2; the catalog has none)", fails(mk(base0)).length === 2, JSON.stringify(fails(mk(base0))));
   check("P28 night: the landing with the chest, cloak, coins and wish, each with a day, passes", fails(mk(full)).length === 0, JSON.stringify(fails(mk(full))));
   check("P28 night: an appended entry without a day fails (it would never be placed)", catalogExpectProblems(cP28.expect.night_catalog, mk(full.map((e) => { const { day, ...r } = e; return r; }))).some((x) => /no day/.test(x)));
+  { // the game as it will be tonight: 107.10 added when the live game lacks it, once
+    const d = cloneCase(T, base.bare, "adopt-107-10");
+    writeFileSync(join(d, "RULES.md"), readFileSync(join(d, "RULES.md"), "utf8").replace(/^\*\*107\.10\*\*.*\n\n?/m, ""));
+    const had = /^\*\*107\.10\*\*/m.test(readFileSync(join(d, "RULES.md"), "utf8"));
+    const first = adopt10710(d), second = adopt10710(d);
+    check("P28 night: adopt10710 adds 107.10 after 107.9 to a game without it, once, and commits it", !had && first === true && second === false && /\*\*107\.9\*\*[^\n]*\n\n\*\*107\.10\*\*/.test(readFileSync(join(d, "RULES.md"), "utf8")) && git(["status", "--short"], d).trim() === "");
+  }
   check("P28 night: a rule that uses no entry needs none", catalogUseProblems("+const x = 1;", []).length === 0);
 }
 // the run directory was made by makeRunTmp() in the real temp dir: only a directory of that shape is removed

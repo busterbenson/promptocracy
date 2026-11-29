@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
-import { ALLOWED, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
+import { ALLOWED, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
 import { checkRulebook, interpretedTags } from "../src/engine/rulesmd.js";
 
 let pass = 0, fail = 0;
@@ -1277,6 +1277,18 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
   const R = "# Rules\n\n## 100. A\n\n### 101 One [m]\n**101.1** Text [interpreted: P27] more [interpreted: W8].\n";
   check("M1 rulesmd: [interpreted: P27] and [interpreted: W8] parse and pass checkRulebook", J(interpretedTags(R)) === J(["P27", "W8"]) && checkRulebook({ rulesMd: R, settings: {}, moduleRules: [] }).every((x) => !/interpreted/.test(x)));
   check("M1 rulesmd: a tag that names no proposal or ticket fails checkRulebook", checkRulebook({ rulesMd: R.replace("P27", "rule 3"), settings: {}, moduleRules: [] }).some((x) => /\[interpreted: rule\]|names no proposal or ticket/.test(x)) || checkRulebook({ rulesMd: R.replace("[interpreted: P27]", "[interpreted: banana]"), settings: {}, moduleRules: [] }).some((x) => /names no proposal or ticket/.test(x)));
+}
+{
+  // Rule numbers (rule 107.9): a new rule's number is provisional. One that another proposal took first is renumbered by the night, never the reason for returning the proposal.
+  const pCol = P(4, "400", { kind: "add", scope: "block", new_num: "403", draft_head: "Add rule 403 to block 400:", after_text: "403.1 You get 1 more point when your proposal is applied." });
+  const unit = renumberAdd({ p: pCol, md });
+  check("renumberAdd: 403 is a rule already, so the add takes the next free number in its block (405), in the text and the head", unit?.p.new_num === "405" && unit.p.after_text === "405.1 You get 1 more point when your proposal is applied." && /rule 405 to block 400/.test(unit.p.draft_head), J(unit));
+  check("renumberAdd: it names the change as a repair", /405 instead of 403/.test(unit?.repair?.what ?? ""));
+  check("renumberAdd: a free number, a clause proposal and a full block are left alone", renumberAdd({ p: { ...pCol, new_num: "405" }, md }) === null && renumberAdd({ p: { ...pCol, kind: "amend" }, md }) === null && renumberAdd({ p: { ...pCol, new_num: "406" }, md }) === null);
+  check("renumberAdd: a module file counts as a taken number", renumberAdd({ p: { ...pCol, new_num: "405" }, md, modules: ["405"] })?.p.new_num === "406");
+  const tc = await night({ scenario: { apply: { 4: { action: "ops", ops: [{ replace: ["RULES.md", "## 500.", "### 405 Bonus [m]\n**405.1** You get 1 more point when your proposal is applied.\n\n## 500."] }] } } }, state: { job: job([pCol]) }, opts: { audit: false } });
+  const oc = tc.claims[0]?.outcomes[0];
+  check("night: an add whose number is taken lands renumbered (405), and the repair is in the night log", oc?.applied === true && J(nightLines(tc, "repairs")).includes("405 instead of 403") && nightLines(tc, "renumbered").some((e) => e.new_num === "405"), J([oc, nightLines(tc, "repairs")]));
 }
 
 // ---- M2: every passed item lands (rule 107.10): the landing ladder, the last-rung attempt, the owed finish ---------------------------------------------
