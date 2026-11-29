@@ -3,6 +3,7 @@
 // called, so what the stand-in proves is the cut, the storage, the routes and the redraw around it, NOT what Flux draws. What is real here: the Worker
 // bundle, D1 and R2 (local), the cutter, and Rickshaw's own saved drawings (tests/fixtures/drawings) cut inside the Worker by the operator's moderator
 // routes, with the CPU measured from the workerd process. Run: node tests/art-cuts.mjs
+import { CUT_VERSION } from "../public/js/cutout.js";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -70,7 +71,7 @@ try {
   const h1 = refs(w1)[0]?.hash;
   await until(() => h1 && cutRow(h1));
   const c1 = cutRow(h1);
-  check("the draw is done with nothing recorded against it; one art_cuts row says done, with a stance and the fractions", draws(w1)[0].state === "done" && draws(w1)[0].reason === null && c1?.state === "done" && c1.version === 1 && c1.w > 0 && c1.rx > 0 && c1.figure > 0.1 && c1.cleared > 0.5, J([draws(w1), c1]));
+  check("the draw is done with nothing recorded against it; one art_cuts row says done, with a stance and the fractions", draws(w1)[0].state === "done" && draws(w1)[0].reason === null && c1?.state === "done" && c1.version === CUT_VERSION && c1.w > 0 && c1.rx > 0 && c1.figure > 0.1 && c1.cleared > 0.5, J([draws(w1), c1]));
   const orig = r2Get(state, tmpKey(h1)), cutPng = r2Get(state, tmpCutKey(h1));
   check("the original is under tmp/<hash> untouched (its key is its own SHA-256); the cut is a PNG under tmp/cut/<hash> whose size is the row's w x h; nothing under art/ yet", sha(orig) === h1 && !!cutPng && decodeImage(cutPng)?.width === c1.w && decodeImage(cutPng)?.height === c1.h && r2Get(state, artCutKey(h1)) === null && r2Get(state, artKey(h1)) === null);
   const cr = await get(Ana, `${ART}/${h1}/cut`);
