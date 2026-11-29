@@ -23,6 +23,7 @@ import { commissionsFor } from "../lib/ticket-view";
 import { COMMISSION_SNAPSHOT_SQL } from "../lib/tickets.js";
 import { ACTION_DRAFT_INSERT_SQL, CONFIRMED_TODAY_SQL, CONFIRM_SQL, DRAFT_INSERT_SQL, NOT_WIRED_REASON, WITHDRAW_SQL, conflictSentence, draftOf, markFor, needsModel, normKind, notWiredConflictRefusal, notWiredRefusal, parseBook, proposalLimitMessage, readRequest } from "../lib/proposals.js";
 import { checkDraft, CHECKED_KINDS, refreshCheck } from "../lib/draft-check";
+import { newTextProblem } from "../lib/draft-shape.js";
 import { lockRefusalOf, checkConflictNums } from "../lib/rule-check.js";
 import { catalogFor } from "./api-catalog";
 import { openEntriesFor } from "../lib/pending-entries";
@@ -76,7 +77,7 @@ const conflictNote = (nums: string[], check: any) => {
 /** The entries a stored draft uses (rule 703.4). @rule 703.4 */
 const usesOf_ = (r: any) => { try { return r.uses ? JSON.parse(r.uses) : []; } catch { return []; } };
 /** The reason a draft can't be locked in yet, or null (rule 103.9): the check found something missing, or couldn't run; only where the rulebook has rule 103.9. @rule 103.9 */
-export const lockRefusal = (book: any, row: any): string | null => lockRefusalOf(book, checkOf(row));
+export const lockRefusal = (book: any, row: any): string | null => lockRefusalOf(book, checkOf(row)) ?? newTextProblem(row);
 
 /** @rule 103.5 */
 const actionView = (a: any) => ({ type: a.type, name: a.name, rule: a.rule, touches: a.touches, shown: a.shown });
