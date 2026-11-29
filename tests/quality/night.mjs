@@ -83,7 +83,7 @@ export async function runNight(c, res, i, x) {
       out.diff_text = clip(git(["diff", `${before}..HEAD`, "--", "RULES.md", "settings.json"], dir), 20_000);
       out.diff_code = clip(git(["diff", `${before}..HEAD`, "--", "rules/"], dir), 20_000);
       const readCat = (txt) => { try { const v = JSON.parse(txt); return Array.isArray(v) ? v : null; } catch { return null; } };
-      out.catalog_before = readCat(git(["show", `${before}:catalog.json`], dir)) ?? [];
+      out.catalog_before = readCat(git(["show", `${before}:catalog.json`], dir, { allowFail: true })) ?? [];
       try { out.catalog_after = readCat(readFileSync(join(dir, "catalog.json"), "utf8")) ?? []; } catch { out.catalog_after = []; }
       try { out.settings_after = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")); } catch { out.settings_after = null; }
     }
