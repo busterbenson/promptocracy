@@ -164,5 +164,38 @@ console.log("every way a cut fails records its state (negative controls), and ea
   check("a picture already under the size cap is not scaled up", big.cut.width <= W2);
 }
 
+console.log("the floor ellipse reaches every paw of a side-on four-legged figure (Charlie, C14), and moves nothing that stands on two feet");
+{
+  const cut = (f) => { const img = decodeImage(fix(f)); return { img, mask: alphaMask(img) }; };
+  const ch = cut("C14-charlie-cut.png"), W = ch.img.width, H = ch.img.height;
+  const near = floorEllipse(ch.mask, W, H, undefined, false), all = floorEllipse(ch.mask, W, H);
+  check("the version 1 fit covers his front paws only (x 206 to 380 of a 425 wide figure whose back paws stand at x 25 to 70)", near.left > 150 && near.right > 370, JSON.stringify(near));
+  check("the fit now spans back paws to front paws (left within 40 px of the back paw, right on the front one)", all.left <= 40 && all.right >= 370, JSON.stringify(all));
+  check("...its front stays on the near paw, its centre moves to the middle of the paws, and it is 0.669 as deep as wide", all.front === near.front && Math.abs(all.cx - 199) <= 6 && Math.abs(all.ry / all.rx - 0.669) < 0.01, JSON.stringify(all));
+  check("the tail and the head do not stretch it: its top edge stays below the shoulder line", all.cy - all.ry > 250, JSON.stringify(all));
+  const knee = cut("C-creaking-knee-cut.png"), k0 = floorEllipse(knee.mask, knee.img.width, knee.img.height, undefined, false), k1 = floorEllipse(knee.mask, knee.img.width, knee.img.height);
+  check("the Creaking Knee (a cane and four stumps) was a cane's width; it now spans its feet", k0.rx < 70 && k1.rx > 130, JSON.stringify([k0.rx, k1.rx]));
+  // Upright and compact figures must not move: each fixture drawing is cut, then fitted with and without the reach.
+  for (const f of ["C12-pancake.jpg", "C2-thermostat-of-doom.jpg", "C3-unread-inbox.jpg", "C8-doomscroll.jpg", "I1-flower.jpg", "S1-house.jpg"]) {
+    const img = decodeImage(fix(f)); cutPage(img);
+    const m = alphaMask(img), a = floorEllipse(m, img.width, img.height, undefined, false), b = floorEllipse(m, img.width, img.height);
+    check(`${f}: the reach moves nothing (same floor ellipse)`, JSON.stringify(a) === JSON.stringify(b), JSON.stringify([a, b]));
+  }
+  // A two-footed figure with an arm hanging well off the floor: still the feet only.
+  const w = 120, h = 200, m2 = new Uint8Array(w * h), rect = (x0, y0, x1, y1) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) m2[y * w + x] = 1; };
+  rect(40, 20, 80, 150); rect(42, 150, 54, 199); rect(66, 150, 78, 195); rect(15, 60, 40, 130);
+  const u0 = floorEllipse(m2, w, h, undefined, false), u1 = floorEllipse(m2, w, h);
+  check("a two-footed figure with an arm hanging well off the floor: the reach does not move the ellipse", JSON.stringify(u0) === JSON.stringify(u1), JSON.stringify([u0, u1]));
+  // The Helpful Robot stands on two wheels, the back one drawn higher: its ellipse now spans both (it was the front wheel's width).
+  const rb = decodeImage(fix("C11-helpful-robot.jpg")); cutPage(rb);
+  const r0 = floorEllipse(alphaMask(rb), rb.width, rb.height, undefined, false), r1 = floorEllipse(alphaMask(rb), rb.width, rb.height);
+  check("the Helpful Robot's ellipse grows from the front wheel to both wheels (left 502 -> 219; the same right edge and front)", r1.left < 250 && r1.right === r0.right && r1.front === r0.front, JSON.stringify([r0, r1]));
+  // Charlie on a white page (as the model draws him), through the cutter that stores the stance.
+  const P = 40, pw = W + 2 * P, ph = H + 2 * P, page = new Uint8ClampedArray(pw * ph * 4).fill(255);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = ch.img.data[(y * W + x) * 4 + 3] / 255, i = ((y + P) * pw + x + P) * 4, j = (y * W + x) * 4; for (let c = 0; c < 3; c++) page[i + c] = Math.round(ch.img.data[j + c] * a + 255 * (1 - a)); }
+  const r = cutDrawing({ data: page, width: pw, height: ph }, "creature");
+  check("the cutter stores the wide fit: Charlie's cut-out, put through cutDrawing, gets a stance spanning his paws", r.stance && r.stance.rx > 150, JSON.stringify(r.stance));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -216,7 +216,7 @@ FORMAT. Reply with JSON only, in exactly this shape, every key present every tim
 ${ANSWER_SHAPE}
 "say" is what you tell the player (at most ${SAY_MAX} characters, plain text, no links, no markup; rule numbers like 801.2 are fine). "ticket" holds the fields you are changing now: an empty value ("" for text, 0 for estimate and price points, [] for a list) leaves that field as it is. To empty the running cost or the tasks (the player cannot, they are yours), send "${CLEAR}" as the running cost, or as the only task: ["${CLEAR}"]. "makes" is the COMPLETE list when you send it, each item shaped like this ("kind" is "entry", "rule" or "uses"; an entry fills "name", "catalogKind", "attrs", "flavor", "needsBuild", "art"; a rule fills "num" or "draft"; an entry that is already in the catalog or that an open commission makes, and that this ticket needs but does not make, is a "uses" item: it fills "name", "catalogKind" and "num" (the entry's id like C1, or the ticket that makes it like W4), costs nothing and has no art; the rest stay empty):
 ${MAKES_SHAPE}
-"price" is {"points": ..., "reason": ...}: leave both empty (0 and "") when you are not setting a price. "escalate" has "category": "none" and an empty "reason" unless you are kicking something upstairs. "refusal" is empty unless you refuse. "move" is "${MOVE_NONE}" unless the player asked for a change to a rule or an action that is not part of this commission (MOVING above). "options" is [] unless you are offering two or three concrete choices to pick from (each short, and complete enough to send as the player's next message). Limits: title ${LIMITS.title} characters, brief ${LIMITS.brief}, ${LIMITS.makes} things made, ${LIMITS.tasks} tasks of ${LIMITS.task} characters, running cost ${LIMITS.running_cost}. If a field was rejected last turn, the reason is in the ticket notes: fix it and tell the player in your own words.`;
+"price" is {"points": ..., "reason": ...}: leave both empty (0 and "") when you are not setting a price. "escalate" has "category": "none" and an empty "reason" unless you are kicking something upstairs. "refusal" is empty unless you refuse. "move" is "${MOVE_NONE}" unless the player asked for a change to a rule or an action that is not part of this commission (MOVING above). "options" is [] unless you are offering two or three concrete choices to pick from (each short, and complete enough to send as the player's next message). Limits: title ${LIMITS.title} characters, brief ${LIMITS.brief}, ${LIMITS.makes} things made, ${LIMITS.tasks} tasks of ${LIMITS.task} characters, a rule item's draft ${LIMITS.ruleDraft} characters (one whole sentence, never cut off; a longer one is rejected, not shortened), running cost ${LIMITS.running_cost}. If a field was rejected last turn, the reason is in the ticket notes: fix it and tell the player in your own words.`;
 }
 
 /** Block 2 of the system prompt: the same for everyone in a game all day. @rule 106.3 */
@@ -378,7 +378,9 @@ export function readMakeItem(m, i, cat = {}, entries = null, stored = []) {
   }
   if (m.kind === "rule") {
     const num = oneLine(m.num);
-    const draft = oneLine(m.draft).slice(0, 200);
+    const draft = oneLine(m.draft);
+    // never cut: the players vote on these words (rule 801.2), so a draft that is too long is refused with the number, to be shortened
+    if (draft.length > LIMITS.ruleDraft) return { reason: `${at}: a rule's draft is at most ${LIMITS.ruleDraft} characters and this one is ${draft.length}. Shorten it to one whole sentence or two; the site never cuts it for you.` };
     if (num) return RULE_NUM.test(num) ? { item: { kind: "rule", num } } : { reason: `${at}: "${num.slice(0, 20)}" is not a rule number, like 801 or 801.2.` };
     return draft ? { item: { kind: "rule", num: null, draft } } : { reason: `${at}: a rule item needs a rule number, or a "draft" sentence of what the new rule does.` };
   }
