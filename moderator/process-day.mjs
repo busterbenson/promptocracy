@@ -291,6 +291,16 @@ export function catalogAppendProblems(before, after, id) {
   return out;
 }
 
+/**
+ * catalog.json with the night's `day` stamped on every entry a proposal appended (rule 701.5 places a built entry once, the night it is built, and finds it by `day`; an entry
+ * with none is never placed: #181). By code, not by the model, so it is the same for every proposal and overrides any day the model wrote. `after` that is not a list is returned as it is.
+ * @rule 701.5
+ */
+export function stampCatalogDay(before, after, day) {
+  if (!Array.isArray(before) || !Array.isArray(after)) return after;
+  return after.map((e, i) => (i >= before.length && isObj(e) ? { ...e, day } : e));
+}
+
 // The moderator's readings, from the result file: [{what, why, clause}], at most 5, each field at most 200 characters (rule 107.9).
 const INTERP_MAX = 5;
 /** @rule 107.9 */
@@ -733,6 +743,7 @@ export async function applyOne({ dir, job, p, tonight, budgetMs, model = runMode
         discard(dir);
         continue;
       }
+      if (Array.isArray(afterCatalog) && Array.isArray(beforeCatalog) && afterCatalog.length > beforeCatalog.length) writeFileSync(join(dir, "catalog.json"), `${JSON.stringify(stampCatalogDay(beforeCatalog, afterCatalog, job.day), null, 2)}\n`); // 701.5: placed the night it is built
       syncManifest(dir);
       const chk = checkGame(dir, `P${p.number}`);
       log?.({ event: "check", number: p.number, attempt, ok: chk.ok, out: chk.out.slice(-800) });

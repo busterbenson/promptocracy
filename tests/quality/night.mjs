@@ -81,6 +81,9 @@ export async function runNight(c, res, i, x) {
     if (r.applied) {
       out.diff_text = clip(git(["diff", `${before}..HEAD`, "--", "RULES.md", "settings.json"], dir), 20_000);
       out.diff_code = clip(git(["diff", `${before}..HEAD`, "--", "rules/"], dir), 20_000);
+      const readCat = (txt) => { try { const v = JSON.parse(txt); return Array.isArray(v) ? v : null; } catch { return null; } };
+      out.catalog_before = readCat(git(["show", `${before}:catalog.json`], dir)) ?? [];
+      try { out.catalog_after = readCat(readFileSync(join(dir, "catalog.json"), "utf8")) ?? []; } catch { out.catalog_after = []; }
       try { out.settings_after = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")); } catch { out.settings_after = null; }
     }
     // the drafter audit (106.6): the player's own words against the voted draft, no tools, in an empty dir of the run's own

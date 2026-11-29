@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { applyOne, git } from "../../moderator/process-day.mjs";
 import { parseBook } from "../../src/lib/proposals.js";
 import { runChatCase } from "./chat.mjs";
-import { answerKey, caseStatus, codeChecks } from "./grade.mjs";
+import { answerKey, caseStatus, codeChecks, catalogUseProblems, catalogExpectProblems } from "./grade.mjs";
 import { BlockedHost, CapReached, Meter, ROOT, assertNoKeys, assertScratch, guardFetch, loadKeys, makeRunTmp, scrubEnv } from "./lib.mjs";
 import { nightCapped, parseClaude, runNight } from "./night.mjs";
 import { esc, renderPage, repsTable } from "./page.mjs";
@@ -249,6 +249,19 @@ check("esc handles quotes and ampersands", esc(`<a href="x">&'`) === "&lt;a href
   check("cases: ids are unique and each new case carries a first_answer or turn_slip", new Set(ids).size === ids.length && doc.cases.filter((c) => c.id.startsWith("r-")).every((c) => c.expect.first_answer || c.expect.turn_slip));
 }
 
+// #181 / P28: a landing whose rule names entries the catalog lacks fails, however green its own tests are
+{
+  const cP28 = { id: "n-p28", agent: "gremlin", expect: { night: "applied", night_catalog: [{ kind: "structure", count: 1 }, { kind: "item", count: 3 }] } };
+  const code = '+const chest = entryMadeBy(ctx.catalog, "P28", "structure");\n+give(ctx, "I2");\n+++ b/rules/805.ts\n';
+  const base0 = [{ id: "I1", kind: "item", name: "Flower", madeBy: "W4" }];
+  const full = [...base0, { id: "S1", kind: "structure", name: "Chest", madeBy: "P28", day: 1 }, { id: "I2", kind: "item", name: "Cloak", madeBy: "P28", day: 1 }, { id: "I3", kind: "item", name: "Coins", madeBy: "P28", day: 1 }, { id: "I4", kind: "item", name: "Wish", madeBy: "P28", day: 1 }];
+  const mk = (after) => ({ status: "applied", check_ok: true, diff_code: code, catalog_before: base0, catalog_after: after });
+  const fails = (n) => codeChecks(cP28, { turns: [{ say: "x" }], draft_count: 1, draft: res401.draft }, n).filter((k) => !k.pass && /catalog/.test(k.name));
+  check("P28 night: the landing that appended nothing fails on code checks (rule names P28's entries and I2; the catalog has none)", fails(mk(base0)).length === 2, JSON.stringify(fails(mk(base0))));
+  check("P28 night: the landing with the chest, cloak, coins and wish, each with a day, passes", fails(mk(full)).length === 0, JSON.stringify(fails(mk(full))));
+  check("P28 night: an appended entry without a day fails (it would never be placed)", catalogExpectProblems(cP28.expect.night_catalog, mk(full.map((e) => { const { day, ...r } = e; return r; }))).some((x) => /no day/.test(x)));
+  check("P28 night: a rule that uses no entry needs none", catalogUseProblems("+const x = 1;", []).length === 0);
+}
 // the run directory was made by makeRunTmp() in the real temp dir: only a directory of that shape is removed
 if (T.includes("promptocracy-quality-") && T.startsWith(`${realpathSync(tmpdir())}/`)) rmSync(T, { recursive: true, force: true });
 console.log(`${pass} passed, ${fail} failed`);

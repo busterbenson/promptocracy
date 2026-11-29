@@ -20,7 +20,7 @@ Only the rule this proposal changes: its section of `RULES.md` (in the block it 
 `rules/rulebook.test.ts` pins them (a `flat.includes("...")` of the old words): change the lines that pin THIS rule, and no other line. A proposal may also
 **add** entries to `catalog.json` when its rule names something that does not exist yet (a chest, a cloak): only items and structures, each with the next free
 id of its kind (`I2`, `S1`: the letter and the next number after the highest there), a `name`, `attrs` (a structure's has `"size": "1x1"` or its footprint),
-and `"madeBy": "P<n>"` for this proposal. Never edit or remove an entry that is there. Never `rulings/`, never another rule, never
+and `"madeBy": "P<n>"` for this proposal (leave out `day`: the script stamps the night's day on every entry you add, and the entry is placed on the board that night). Never edit or remove an entry that is there. Never `rulings/`, never another rule, never
 the order of the rules. A mark proposal changes only the mark. Anything else makes the proposal fail. Don't change `game.json` (the moderator's script keeps its module list). You can't run commands or tests; the
 script runs them after you and tells you what failed.
 

@@ -51,6 +51,27 @@ function slipExpect(label, turn, x) {
 }
 
 /** Every code check for one case. Returns [{name, pass, detail, soft}]. A `soft` check is reported but never fails the case. */
+/**
+ * What a landing's new rule code uses from the catalog, against what the catalog holds after it: every entry id the new code names ("I2", "S1": a quoted id), and every
+ * proposal it looks up by madeBy (entryMadeBy(.., "P28", ..)) must be an entry in catalog.json. Returns the problems; none when the code uses no entry.
+ */
+export function catalogUseProblems(diffCode, catalogAfter) {
+  const added = String(diffCode || "").split("\n").filter((l) => /^\+(?!\+\+)/.test(l)).join("\n");
+  const have = Array.isArray(catalogAfter) ? catalogAfter : [];
+  const ids = new Set(have.map((e) => e?.id)), made = new Set(have.map((e) => e?.madeBy));
+  const out = [];
+  for (const m of added.matchAll(/["'`]([ICTSF][1-9]\d{0,3})["'`]/g)) if (!ids.has(m[1]) && !out.some((x) => x.includes(`"${m[1]}"`))) out.push(`the new rule code names the catalog entry "${m[1]}", which catalog.json does not have`);
+  for (const m of added.matchAll(/["'`](P[1-9]\d{0,5})["'`]/g)) if (!made.has(m[1]) && !out.some((x) => x.includes(`"${m[1]}"`))) out.push(`the new rule code looks up entries made by "${m[1]}", and catalog.json has none`);
+  return out;
+}
+/** The entries a case says its landing must append (expect.night_catalog: [{kind, count}]) and that each has the night's day (701.5), against the night's catalogs. */
+export function catalogExpectProblems(want, night) {
+  const before = night.catalog_before ?? [], added = (night.catalog_after ?? []).slice(before.length), out = [];
+  for (const w of want ?? []) { const n = added.filter((e) => e.kind === w.kind).length; if (n < (w.count ?? 1)) out.push(`needs ${w.count ?? 1} new ${w.kind} entr${(w.count ?? 1) === 1 ? "y" : "ies"} in catalog.json, got ${n}`); }
+  for (const e of added) if (!Number.isInteger(e.day)) out.push(`the new entry ${e.id} has no day, so it would never be placed (701.5)`);
+  return out;
+}
+
 export function codeChecks(c, res, night) {
   const e = c.expect || {}, out = [], turns = res.turns || [];
   if (res.notRun) return [chk("ran", false, `not run: ${res.notRun}`)];
@@ -141,6 +162,11 @@ export function codeChecks(c, res, night) {
     if (e.night === "applied") {
       out.push(chk("night: applied", night.status === "applied", `${night.status}${night.reason ? `: ${night.reason}` : ""}`));
       if (night.status === "applied") out.push(chk("night: the game's checks and tests pass", night.check_ok === true, night.check_tail?.slice(-160) || ""));
+      if (night.status === "applied" && night.catalog_after) {
+        const used = catalogUseProblems(night.diff_code, night.catalog_after);
+        out.push(chk("night: every catalog entry the new rule code uses is in catalog.json", !used.length, used.join("; ")));
+        if (e.night_catalog) { const w = catalogExpectProblems(e.night_catalog, night); out.push(chk("night: the entries the proposal's rule needs were appended to catalog.json, each with the night's day", !w.length, w.join("; "))); }
+      }
     } else if (e.night === "any") out.push(chk("night: ran clean (applied or not applied with a reason)", night.status === "applied" || (night.status === "not_applied" && !!night.reason), `${night.status}${night.reason ? `: ${night.reason}` : ""}`));
     if (e.night_settings && night.status === "applied") for (const [k, v] of Object.entries(e.night_settings)) out.push(chk(`night: settings.json ${k} = ${v}`, JSON.stringify(night.settings_after?.[k]) === JSON.stringify(v), `got ${JSON.stringify(night.settings_after?.[k])}`));
   }
