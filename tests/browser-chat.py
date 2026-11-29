@@ -9,7 +9,7 @@
 # right thing, and the window is on every page of the game (every tab, the account's Yours, light and dark, 1280 and 390).
 # Usage: browser-chat.py <...> <Gus's cookie>  (original usage follows)
 # Usage: browser-chat.py <base> <screenshot dir or -> <Ada's session cookie> <Bo's> <Cy's> <Dee's> <Fay's session cookie, for pre> <Eve's cookie> <two recorded messages Gremlin answers: the lines her two tickets are drafted with>
-import json, re, sys
+import json, os, re, sys, tempfile
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 from browser_launch import launch
@@ -23,9 +23,22 @@ ROW_H_PHONE = 40
 HEAD_MAX = 40   # the header on a phone: portrait, title and close (it was 65)
 SLUG = "shop"
 
+FAIL_DIR = [None]   # where a failure's screenshot goes: CHAT_FAIL_SHOTS (CI uploads it), else the shots dir, else a fresh temp dir
+ACTIVE = [None]     # the page the latest check was about: the one most recently opened
+
 def check(name, ok, detail=""):
     print(("ok    " if ok else "FAIL  ") + name + (f"  -> {detail}" if detail and not ok else ""))
-    if not ok: failed.append(name)
+    if not ok:
+        failed.append(name)
+        # a flake that cannot be seen cannot be fixed (browser-chat.py:186 was seen three times in CI with nothing but a count): keep what the page looked like
+        try:
+            if FAIL_DIR[0] is None:
+                FAIL_DIR[0] = os.environ.get("CHAT_FAIL_SHOTS") or (out if out != "-" else tempfile.mkdtemp(prefix="chat-fail-"))
+                os.makedirs(FAIL_DIR[0], exist_ok=True)
+            path = f"{FAIL_DIR[0]}/FAIL-{len(failed):02d}-{re.sub(r'[^a-z0-9]+', '-', name.lower())[:60].strip('-')}.png"
+            ACTIVE[0].screenshot(path=path); print(f"      screenshot: {path}", flush=True)
+        except Exception as e:
+            print(f"      (no screenshot: {e})", flush=True)
 
 def shot(page, name, **kw):
     if out != "-": page.screenshot(path=f"{out}/{name}.png", **kw)
@@ -34,7 +47,7 @@ def new_page(b, w, h, scheme, cookie=None, slug=None, pre=None):
     slug = slug or SLUG
     c = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=1, color_scheme=scheme, has_touch=w < 500)
     if cookie: c.add_cookies([{"name": "s", "value": cookie, "domain": host, "path": "/" + slug}])
-    page = c.new_page()
+    page = c.new_page(); ACTIVE[0] = page
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" and "401" not in m.text else None)
@@ -169,6 +182,17 @@ with sync_playwright() as p:
         # Commission something opens the chat on the new draft: the chat, not the card (the card would cover it)
         # the open window floats over the tab's right side, where Commission something is: minimize, then click it (it opens the window again)
         page.click('#chatcol [data-c="min"]'); page.wait_for_timeout(150)
+        # two reads are held (rule 801.6): the state read the Commission's refresh makes once the new draft is attached (the second read of W2), and the first read of W1's conversation
+        held_w2, held_w1, seen_w2, talking = [], [], [], []
+        def hold_reads(route):
+            u = route.request.url
+            if route.request.method != "GET": return route.continue_()
+            if "ticket=W2" in u:
+                seen_w2.append(u)
+                if len(seen_w2) == 2: return held_w2.append(route)
+            if "ticket=W1" in u and not held_w1 and talking: return held_w1.append(route)
+            route.continue_()
+        page.route(re.compile(r"/shop/api/chat/gremlin\?.*ticket="), hold_reads)
         page.click('[data-w="open"]'); page.wait_for_function("(document.querySelector('.ch-in .chip') || {textContent: ''}).textContent.includes('W2')")
         check(f"{tag}: Commission something opens the chat attached to the new draft (a W2 chip beside the box) and no card: the chat stays usable", "W2" in text(page, ".ch-in .chip") and not vis(page, "#mroot .mcard") and mode(page) == "open" and vis(page, "#chatText"), text(page, ".ch-in"))
         check(f"{tag}: the slip is the new draft's: W2, nothing made, a dash for nights and price until Gremlin drafts it, and the label says Nights (not Estimate)", "W2" in text(page, "#chatLog .slip") and "Nothing" in text(page, "#chatLog .slip") and "0 points" not in text(page, "#chatLog .slip") and re.search(r"NIGHTS\s*—|Nights\s*—", text(page, "#chatLog .slip"), re.I) and "estimate" not in text(page, "#chatLog .slip").lower(), text(page, "#chatLog .slip"))
@@ -177,7 +201,15 @@ with sync_playwright() as p:
         shot(page, f"desktop-commission-{tag}")
         # and from the ticket's card, Talk to Gremlin puts the card away and attaches the chat
         page.click('#p-workshop [data-ticket="W1"]'); page.wait_for_selector("#wfTitle")
-        page.click('[data-w="gremlin"]'); page.wait_for_function("document.querySelector('#mroot') && document.querySelector('#mroot').hidden && document.querySelector('.ch-in .chip') && document.querySelector('.ch-in .chip').textContent.includes('W1')")
+        check(f"{tag}: the Commission's own state read is out and held (the one the 3 CI failures had in flight)", len(held_w2) == 1, str(seen_w2))
+        talking.append(1); page.click('[data-w="gremlin"]'); page.wait_for_timeout(500)
+        check(f"{tag}: W1's conversation is still being read: the window is as it was, W2's chip and its empty log, no W1 chip over it (rule 801.6)", len(held_w1) == 1 and "W2" in text(page, ".ch-in .chip") and msgs(page) == 0, f"{len(held_w1)} held; {text(page, '.ch-in')}")
+        # the older state read now lands, in the middle of the switch: it must not paint the new ticket's chip over the old conversation's log (the CI failure: chip W1, 0 of N lines)
+        held_w2[0].continue_(); page.wait_for_timeout(500)
+        check(f"{tag}: a state read from before the pick, landing mid-switch, leaves the window as it was: still W2's chip, still no W1 chip over W2's log (rule 801.6)", "W1" not in text(page, ".ch-in .chip") and msgs(page) == 0, f"{text(page, '.ch-in')} / {msgs(page)} lines")
+        held_w1[0].continue_()
+        page.wait_for_function("document.querySelector('#mroot') && document.querySelector('#mroot').hidden && document.querySelector('.ch-in .chip') && document.querySelector('.ch-in .chip').textContent.includes('W1')")
+        page.unroute(re.compile(r"/shop/api/chat/gremlin\?.*ticket="), hold_reads)
         check(f"{tag}: Talk to Gremlin on the card closes the card and attaches the chat to that ticket (a W1 chip)", not vis(page, "#mroot .mcard") and "W1" in text(page, ".ch-in .chip"), text(page, ".ch-in"))
         check(f"{tag}: and the log is W1's own conversation again, all {n0 + 2} lines of it, with W2 nowhere (rule 801.6)", msgs(page) == n0 + 2 and "W1" in text(page, "#chatLog .slip"), f"{msgs(page)} vs {n0 + 2}")
         # a slow answer that lands after the window has moved on stays out of it (rule 801.6): hold the POST, detach the ticket, then let it through

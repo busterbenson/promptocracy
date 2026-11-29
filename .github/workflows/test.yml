@@ -73,3 +73,15 @@ jobs:
         run: python -m playwright install --with-deps chromium webkit
 
       - run: node scripts/ci-shard.mjs ${{ matrix.shard }} 3
+        env:
+          # tests/browser-chat.py saves a screenshot of the page at every FAIL here (a flake nobody could see for three sightings)
+          CHAT_FAIL_SHOTS: ${{ runner.temp }}/chat-fail
+
+      - name: Keep the chat failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-fail-shots-${{ matrix.shard }}
+          path: ${{ runner.temp }}/chat-fail
+          if-no-files-found: ignore
+          retention-days: 7

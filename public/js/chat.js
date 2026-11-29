@@ -317,6 +317,9 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
   /** The whole window. The log keeps its place; the draft keeps its text and its caret. @rule 106.3 */
   function draw(toEnd) {
     if (!col) return;
+    // mid-switch the box's ticket (S.ticket) and the slip are already the new ticket's while the log still holds the old conversation: a read that lands now (the state read of a
+    // refresh, say) would paint the new chip over the old log, and an Enter in that gap is ignored. The switch draws once, when its reads have landed (rule 801.6).
+    if (S.switching && S.loaded) return;
     const p = player();
     col.hidden = !p;
     if (!p) { drawBar(); return; }
