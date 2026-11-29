@@ -36,7 +36,7 @@ def check(name, ok, detail=""):
                 FAIL_DIR[0] = os.environ.get("CHAT_FAIL_SHOTS") or (out if out != "-" else tempfile.mkdtemp(prefix="chat-fail-"))
                 os.makedirs(FAIL_DIR[0], exist_ok=True)
             path = f"{FAIL_DIR[0]}/FAIL-{len(failed):02d}-{re.sub(r'[^a-z0-9]+', '-', name.lower())[:60].strip('-')}.png"
-            ACTIVE[0].screenshot(path=path); print(f"      screenshot: {path}", flush=True)
+            ACTIVE[0].screenshot(path=path, timeout=5000); print(f"      screenshot: {path}", flush=True)
         except Exception as e:
             print(f"      (no screenshot: {e})", flush=True)
 
@@ -187,10 +187,10 @@ with sync_playwright() as p:
         def hold_reads(route):
             u = route.request.url
             if route.request.method != "GET": return route.continue_()
-            if "ticket=W2" in u:
+            if re.search(r"ticket=W2(&|$)", u):
                 seen_w2.append(u)
                 if len(seen_w2) == 2: return held_w2.append(route)
-            if "ticket=W1" in u and not held_w1 and talking: return held_w1.append(route)
+            if re.search(r"ticket=W1(&|$)", u) and not held_w1 and talking: return held_w1.append(route)
             route.continue_()
         page.route(re.compile(r"/shop/api/chat/gremlin\?.*ticket="), hold_reads)
         page.click('[data-w="open"]'); page.wait_for_function("(document.querySelector('.ch-in .chip') || {textContent: ''}).textContent.includes('W2')")
@@ -202,11 +202,15 @@ with sync_playwright() as p:
         # and from the ticket's card, Talk to Gremlin puts the card away and attaches the chat
         page.click('#p-workshop [data-ticket="W1"]'); page.wait_for_selector("#wfTitle")
         check(f"{tag}: the Commission's own state read is out and held (the one the 3 CI failures had in flight)", len(held_w2) == 1, str(seen_w2))
-        talking.append(1); page.click('[data-w="gremlin"]'); page.wait_for_timeout(500)
+        talking.append(1); page.click('[data-w="gremlin"]')
+        for _ in range(200):   # W1's own read goes out once the slip is read: on a slow runner that is not within a fixed pause
+            if held_w1: break
+            page.wait_for_timeout(50)
         check(f"{tag}: W1's conversation is still being read: the window is as it was, W2's chip and its empty log, no W1 chip over it (rule 801.6)", len(held_w1) == 1 and "W2" in text(page, ".ch-in .chip") and msgs(page) == 0, f"{len(held_w1)} held; {text(page, '.ch-in')}")
         # the older state read now lands, in the middle of the switch: it must not paint the new ticket's chip over the old conversation's log (the CI failure: chip W1, 0 of N lines)
-        for r in held_w2: r.continue_()
-        page.wait_for_timeout(500)
+        with page.expect_response(re.compile(r"/shop/api/chat/gremlin\?.*ticket=W2")):
+            for r in held_w2: r.continue_()
+        page.wait_for_timeout(400)   # the page has its answer; what it does with it (the stale paint) is synchronous
         check(f"{tag}: a state read from before the pick, landing mid-switch, leaves the window as it was: still W2's chip, still no W1 chip over W2's log (rule 801.6)", "W1" not in text(page, ".ch-in .chip") and msgs(page) == 0, f"{text(page, '.ch-in')} / {msgs(page)} lines")
         for r in held_w1: r.continue_()   # whatever the checks above found, the held reads are let go
         page.wait_for_function("document.querySelector('#mroot') && document.querySelector('#mroot').hidden && document.querySelector('.ch-in .chip') && document.querySelector('.ch-in .chip').textContent.includes('W1')")
