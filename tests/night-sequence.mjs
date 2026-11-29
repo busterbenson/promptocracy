@@ -171,5 +171,25 @@ console.log("grant at night: a later rule sees the holdings; a once-grant reache
   check("a grant to a player who is not in the game, or of an entry that is not an item, throws: refused, never dropped", /no player z/.test(bad(effects.grant("z", "I1"))) && /not an item entry/.test(bad(effects.grant("a", "C1"))) && /not an item entry/.test(bad(effects.grant("a", "I9"))));
 }
 
+// ---- 5. a structure removed at night (rule 701.5, capability structures) ------------------------------------------------------------------
+console.log("remove at night: a later rule no longer sees the structure");
+{
+  const catalog = [{ id: "S1", kind: "structure", name: "Chest", attrs: { size: { w: 1, h: 1 } } }];
+  let seen = null;
+  const a = { rule: 610, night: (ctx) => ctx.structures.filter((s) => s.entry === "S1").map((s) => effects.remove({ structure: s.id })) };
+  const b = { rule: 611, night: (ctx) => { seen = ctx; return []; } };
+  const rules = assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, a, b]);
+  const structures = [{ id: 4, entry: "S1", x: 1, y: 1, z: 0, w: 1, h: 1 }, { id: 5, entry: "S1", x: 3, y: 3, z: 0, w: 1, h: 1 }];
+  const base = { day: 4, now: "x", settings: getSettings({}), catalog, tiles: grid, rng: () => 0 };
+  const ctx0 = makeContext({ ...base, players: [P("a", 0, 0)], creatures: [], structures });
+  const board = createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 1, players: [P("a", 0, 0)], creatures: [], structures });
+  const joined = runNight(rules, board, { ctx: ctx0, base, info: { applied: [] } });
+  const res = board.result();
+  check("rule 611 saw the board without the structures rule 610 removed (ctx.structures is empty)", seen.structures.length === 0 && ctx0.structures.length === 2, J(seen.structures));
+  check("the result has none left and one remove op per structure, in the order they were named, carrying the rule", res.structures.length === 0 && J(res.ops.map((o) => [o.op, o.structure, o.x, o.y])) === J([["remove", 4, 1, 1], ["remove", 5, 3, 3]]) && joined.every((e) => e.rule === 610));
+  const same = applyBoard({ n: 4, effects: joined, tiles: grid, catalog: ctx0.catalog, nextId: 1, players: [P("a", 0, 0)], creatures: [], structures });
+  check("applying the joined list once gives the same ops and structures as running the rules one at a time", J(same.ops) === J(res.ops) && J(same.structures) === J(res.structures));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

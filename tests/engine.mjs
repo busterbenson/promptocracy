@@ -686,6 +686,18 @@ console.log("built entries are placed, structures, a creature's drawing, protect
     /not charted/.test(err([effects.place("S1", t(3, 3))])) && /occupied/.test(err([effects.place("S1", t(0, 0))], { players: [P("a", 1, 1)] })) && /occupied/.test(err([effects.place("S1", t(0, 0))], { creatures: [{ id: 9, entry: "C2", x: 0, y: 1, z: 0, hearts: 3, restsNight: null }] }))
     && /under another structure/.test(err([effects.place("S1", t(0, 0)), effects.place("S1", t(1, 1))])) && /under another structure/.test(err([effects.place("S1", t(0, 0))], { structures: [{ entry: "S1", x: 1, y: 1, z: 0, w: 2, h: 2 }] }))
     && /not a structure/.test(err([effects.place("C2", t(0, 0))])) && /no size/.test(err([effects.place("S2", t(0, 0))])) && /no catalog entry/.test(err([effects.place("S9", t(0, 0))])));
+  // the remove effect (701.5): a structure leaves the board; its target is a typed ref
+  const lodge = { entry: "S1", x: 1, y: 1, z: 0, w: 2, h: 2 };
+  const rm = board([effects.remove({ structure: 7 })], { structures: [{ id: 7, ...lodge }] });
+  check("remove: validates a {structure: int} target only (no other key, no string id, no missing target); the constructor makes it; it is an afterAction and a night effect, and onEnacted refuses it",
+    validateEffect(effects.remove({ structure: 7 })) === null && validateEffect({ type: "remove" }) !== null && validateEffect({ type: "remove", target: { structure: "7" } }) !== null && validateEffect({ type: "remove", target: { thing: 7 } }) !== null
+    && validateEffect({ type: "remove", target: { structure: 7, thing: 1 } }) !== null && J(effects.remove({ structure: 7 })) === J({ type: "remove", target: { structure: 7 } }) && APPLIED_EFFECTS.includes("remove") && NIGHT_EFFECTS.includes("remove"));
+  check("applyBoard remove: the structure leaves the result, with the op the host writes (its entry and tile); a structure not on the board, or one removed twice, throws",
+    rm.structures.length === 0 && J(rm.ops) === J([{ op: "remove", structure: 7, entry: "S1", x: 1, y: 1, z: 0, w: 2, h: 2, fresh: false }])
+    && /no structure 9 on the board/.test(err([effects.remove({ structure: 9 })], { structures: [{ id: 7, ...lodge }] })) && /no structure 7 on the board/.test(err([effects.remove({ structure: 7 }), effects.remove({ structure: 7 })], { structures: [{ id: 7, ...lodge }] })));
+  const tonight = board([effects.place("S1", t(0, 0)), effects.remove({ structure: -1 })], { structures: [] });
+  check("applyBoard remove: a structure placed earlier the same night has no row, so its place op is dropped and nothing is written for it; the place is by id -1, and a later place gets the next id", tonight.ops.length === 0 && tonight.structures.length === 0
+    && board([effects.place("S1", t(0, 0)), effects.place("S1", t(2, 2)), effects.remove({ structure: -1 })]).structures.map((o) => o.id).join() === "-2");
   const mk = (rule, hooks) => defineRule({ rule, ...hooks });
   const rs = (...mods) => assembleRules([one, order, ...mods]);
   const c0 = makeContext({ now: "t", settings: DEFAULT_SETTINGS, tiles: grid, catalog: cat, rng: seededRng("p") });
