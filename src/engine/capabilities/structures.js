@@ -33,12 +33,33 @@ export function placeOp(e, catalog, tiles, occupied, S) {
   return { op: "place", entry: entry.id, x, y, z, w: size.w, h: size.h };
 }
 
+/**
+ * A structure leaves the board: its target is {structure: id}, an id of ctx.structures (a typed ref, so a later capability can take {thing: id} through the same effect). `S` is the structures
+ * on the board; the structure is taken out of it, so later night rules no longer see it (602.6). Anything else THROWS, as `place` does. Returns the op the host writes. A structure
+ * placed earlier tonight has no row yet (its id is negative): `fresh` says so, and the board then drops its place op instead of writing a removal. @rule 701.5
+ */
+export function removeOp(e, S) {
+  const id = e.target?.structure;
+  const i = S.findIndex((o) => o.id === id);
+  if (i < 0) throw new Error(`remove: no structure ${id} on the board`);
+  const [o] = S.splice(i, 1);
+  return { op: "remove", structure: id, entry: o.entry, x: o.x, y: o.y, z: o.z, w: o.w, h: o.h, fresh: id < 0 };
+}
+
 export default {
   name: "structures",
-  sentence: "Structures are on the board: ctx.structures lists each one (entry, x, y, z and its size w by h tiles from its lowest corner), structureAt(ctx, x, y, z) finds the structure on a tile, the place effect puts a structure entry onto the board (every tile of its footprint charted and clear of pieces, creatures and other structures), and a player is in a structure when standing on any tile of it (701.5, 704.1).",
+  sentence: "Structures are on the board: ctx.structures lists each one (id, entry, x, y, z and its size w by h tiles from its lowest corner), structureAt(ctx, x, y, z) finds the structure on a tile, the place effect puts a structure entry onto the board (every tile of its footprint charted and clear of pieces, creatures and other structures), the remove effect (after an action or at night, its target {structure: id} from ctx.structures) takes a structure off the board for good, and later night rules no longer see it, and a player is in a structure when standing on any tile of it (701.5, 704.1).",
   storage: { migration: "0028_structures.sql", table: "structures" },
   hooks: {},
   effects: {
+    remove: {
+      night: true,
+      afterAction: true,
+      /** @rule 701.5 */
+      validate: (e) => (e.target && typeof e.target === "object" && !Array.isArray(e.target) && Number.isSafeInteger(e.target.structure) && Object.keys(e.target).length === 1 ? null : "remove needs a target: {structure: id}, an id from ctx.structures"),
+      /** @rule 701.5 */
+      make: (target) => ({ type: "remove", target }),
+    },
     place: {
       night: true,
       /** @rule 701.5 */

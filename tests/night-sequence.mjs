@@ -144,5 +144,52 @@ console.log("603: a player who died tonight does not rise tonight; nothing else 
   check("death.ghost_days of 0 is refused by the settings, so 603.3 can never rise someone on the night they died", validateSettings({ ...DEFAULT_SETTINGS, "death.ghost_days": 0 }).length === 1 && validateSettings({ ...DEFAULT_SETTINGS, "death.ghost_days": 1 }).length === 0);
 }
 
+// ---- 4. grants at night (rule 704.1, capability item-grants) -------------------------------------------------------------------------------
+console.log("grant at night: a later rule sees the holdings; a once-grant reaches a player once");
+{
+  const catalog = [{ id: "I1", kind: "item", name: "Flower", attrs: {} }, { id: "C1", kind: "creature", name: "Blob", attrs: { hearts: 3 } }];
+  let seen = null;
+  const a = { rule: 610, night: () => [effects.grant("a", "I1", 2), effects.grant("b", "I1", 1, { once: "pack" }), effects.grant("a", "I1", 1, { once: "pack" })] };
+  const b = { rule: 611, night: (ctx) => { seen = ctx; return [effects.grant("b", "I1", 5, { once: "pack" }), effects.grant("b", "I1", 1)]; } };
+  const rules = assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, a, b]);
+  const players = () => [P("a", 0, 0, { items: { I1: 1 } }), P("b", 2, 2)];
+  const base = { day: 4, now: "x", settings: getSettings({}), catalog, tiles: grid, rng: () => 0 };
+  const ctx0 = makeContext({ ...base, players: players(), creatures: [] });
+  const board = createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 1, players: players(), creatures: [], granted: [] });
+  const joined = runNight(rules, board, { ctx: ctx0, base, info: { applied: [] } });
+  const res = board.result();
+  const held = (ref) => res.players.find((p) => p.ref === ref).items;
+  check("grant is a night effect: rule 610's grants are in the joined list, tagged with the rule", joined.filter((e) => e.rule === 610).length === 3 && joined.every((e) => e.type === "grant"));
+  check("rule 611 saw rule 610's grant in ctx.players[i].items: a holds 1 + 2 + 1 = 4, b holds 1", seen.players.find((p) => p.ref === "a").items.I1 === 4 && seen.players.find((p) => p.ref === "b").items.I1 === 1, J(seen.players.map((p) => p.items)));
+  check("a once-grant is given once per player tonight: b's second 'pack' (rule 611) is skipped, a's first 'pack' is given; a plain grant is given every time",
+    J(res.ops.filter((o) => o.op === "grant").map((o) => [o.player, o.count, o.once, o.rule])) === J([["a", 2, null, 610], ["b", 1, "pack", 610], ["a", 1, "pack", 610], ["b", 1, null, 611]]));
+  check("the final holdings: a 4 (1 held + 2 + 1), b 2; the input players were not changed", held("a").I1 === 4 && held("b").I1 === 2 && players()[0].items.I1 === 1);
+  const again = createBoard({ n: 5, tiles: grid, catalog: ctx0.catalog, nextId: 1, players: players(), creatures: [], granted: ["pack|b"] });
+  again.apply([effects.grant("b", "I1", 3, { once: "pack" }), effects.grant("a", "I1", 3, { once: "pack" })]);
+  check("a once-grant given on an earlier night (granted: ['pack|b']) is skipped for b and given to a", J(again.result().ops.map((o) => [o.player, o.count])) === J([["a", 3]]));
+  const bad = (eff) => { try { createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 1, players: players(), creatures: [] }).apply([eff]); return null; } catch (e) { return e.message; } };
+  check("a grant to a player who is not in the game, or of an entry that is not an item, throws: refused, never dropped", /no player z/.test(bad(effects.grant("z", "I1"))) && /not an item entry/.test(bad(effects.grant("a", "C1"))) && /not an item entry/.test(bad(effects.grant("a", "I9"))));
+}
+
+// ---- 5. a structure removed at night (rule 701.5, capability structures) ------------------------------------------------------------------
+console.log("remove at night: a later rule no longer sees the structure");
+{
+  const catalog = [{ id: "S1", kind: "structure", name: "Chest", attrs: { size: { w: 1, h: 1 } } }];
+  let seen = null;
+  const a = { rule: 610, night: (ctx) => ctx.structures.filter((s) => s.entry === "S1").map((s) => effects.remove({ structure: s.id })) };
+  const b = { rule: 611, night: (ctx) => { seen = ctx; return []; } };
+  const rules = assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, a, b]);
+  const structures = [{ id: 4, entry: "S1", x: 1, y: 1, z: 0, w: 1, h: 1 }, { id: 5, entry: "S1", x: 3, y: 3, z: 0, w: 1, h: 1 }];
+  const base = { day: 4, now: "x", settings: getSettings({}), catalog, tiles: grid, rng: () => 0 };
+  const ctx0 = makeContext({ ...base, players: [P("a", 0, 0)], creatures: [], structures });
+  const board = createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 1, players: [P("a", 0, 0)], creatures: [], structures });
+  const joined = runNight(rules, board, { ctx: ctx0, base, info: { applied: [] } });
+  const res = board.result();
+  check("rule 611 saw the board without the structures rule 610 removed (ctx.structures is empty)", seen.structures.length === 0 && ctx0.structures.length === 2, J(seen.structures));
+  check("the result has none left and one remove op per structure, in the order they were named, carrying the rule", res.structures.length === 0 && J(res.ops.map((o) => [o.op, o.structure, o.x, o.y])) === J([["remove", 4, 1, 1], ["remove", 5, 3, 3]]) && joined.every((e) => e.rule === 610));
+  const same = applyBoard({ n: 4, effects: joined, tiles: grid, catalog: ctx0.catalog, nextId: 1, players: [P("a", 0, 0)], creatures: [], structures });
+  check("applying the joined list once gives the same ops and structures as running the rules one at a time", J(same.ops) === J(res.ops) && J(same.structures) === J(res.structures));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
