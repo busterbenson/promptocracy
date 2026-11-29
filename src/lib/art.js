@@ -50,6 +50,9 @@ export function draftPrivate(row) { return row.state === "Draft" || (row.state =
 export function tmpKey(hash) { if (!HASH.test(hash)) throw new Error("not a drawing's hash"); return `tmp/${hash}`; }
 /** The key of a saved drawing. @rule 801.2 */
 export function artKey(hash) { if (!HASH.test(hash)) throw new Error("not a drawing's hash"); return `art/${hash}`; }
+/** The cut-out beside a drawing (src/lib/art-cuts.ts): tmp/cut/<hash> while the drawing is unsaved, art/cut/<hash> once saved. @rule 801.2 */
+export function tmpCutKey(hash) { if (!HASH.test(hash)) throw new Error("not a drawing's hash"); return `tmp/cut/${hash}`; }
+export function artCutKey(hash) { if (!HASH.test(hash)) throw new Error("not a drawing's hash"); return `art/cut/${hash}`; }
 
 /** The SHA-256 of some bytes, as 64 lowercase hex characters. @rule 801.2 */
 export async function sha256Hex(bytes) {
@@ -349,7 +352,7 @@ export async function runNano(env, { prompt, width, height }, ms = DRAW_TIMEOUT_
 
 // ---- the test stand-in for the model ----------------------------------------------------------------------------------------------
 // ART_STUB = "delay" (seeded, after 6 s: a drawing that is still out while the test changes the ticket), "fixed" (always the same bytes: the same prompt twice makes the same key), "seeded" (the bytes follow the seed, so a Redraw
-// makes a new key), "fail" (the model errors), "slow" (a drawing that never lands in time), "text" (an answer that is not a picture). Unset
+// makes a new key), "fail" (the model errors), "slow" (a drawing that never lands in time), "text" (an answer that is not a picture), "webp" (a WebP picture). Unset
 // in production: the Worker then uses the AI binding and nothing else.
 const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 const crc32 = (b) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -358,11 +361,13 @@ const chunk = (type, data) => { const t = new TextEncoder().encode(type); const 
 /** A small valid PNG whose colour follows `seed` and whose bytes differ for every seed (stored deflate blocks, no compression library), for the tests and the screenshots. @rule 801.2 */
 export function stubPng(seed = 0, size = 96) {
   const hue = (Math.abs(Number(seed) || 0) * 47) % 360;
-  const px = (x, y) => { const k = (hue + (x + y) * 0.9) % 360, a = k / 60, f = a - Math.floor(a), q = Math.round(255 * (1 - f)), t = Math.round(255 * f), v = 230; return [[v, t, 40], [q, v, 40], [40, v, t], [40, q, v], [t, 40, v], [v, 40, q]][Math.floor(a) % 6]; };
+  return stubPngWith(size, (x, y) => { const k = (hue + (x + y) * 0.9) % 360, a = k / 60, f = a - Math.floor(a), q = Math.round(255 * (1 - f)), t = Math.round(255 * f), v = 230; return [[v, t, 40], [q, v, 40], [40, v, t], [40, q, v], [t, 40, v], [v, 40, q]][Math.floor(a) % 6]; }, seed);
+}
+function stubPngWith(size, px, seed, at = 1) {
   const raw = new Uint8Array(size * (size * 3 + 1));
   for (let y = 0; y < size; y++) { raw[y * (size * 3 + 1)] = 0; for (let x = 0; x < size; x++) raw.set(px(x, y), y * (size * 3 + 1) + 1 + x * 3); }
   const n = Math.abs(Math.trunc(Number(seed) || 0)) >>> 0;
-  if (n >= 360) raw.set(u32(n), 1);   // the colour repeats every 360 seeds, so a Worker's random seed often drew a fixture's exact bytes (a flaky sweep test): a seed past 360 writes itself into the first pixels; seeds under 360 keep the bytes catalog.json's fixture hashes name
+  if (n >= 360) raw.set(u32(n), at);   // the colour repeats every 360 seeds, so a Worker's random seed often drew a fixture's exact bytes (a flaky sweep test): a seed past 360 writes itself into the first pixels; seeds under 360 keep the bytes catalog.json's fixture hashes name
   const blocks = [];
   for (let i = 0; i < raw.length; i += 65535) { const part = raw.subarray(i, Math.min(raw.length, i + 65535)); const last = i + 65535 >= raw.length ? 1 : 0; blocks.push(new Uint8Array([last, part.length & 255, part.length >>> 8, ~part.length & 255, (~part.length >>> 8) & 255]), part); }
   let a = 1, b = 0; for (const x of raw) { a = (a + x) % 65521; b = (b + a) % 65521; }
@@ -370,6 +375,13 @@ export function stubPng(seed = 0, size = 96) {
   const ihdr = new Uint8Array([...u32(size), ...u32(size), 8, 2, 0, 0, 0]);
   const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ...chunk("IHDR", ihdr), ...chunk("IDAT", concat(z)), ...chunk("IEND", new Uint8Array(0))];
   return concat(parts);
+}
+/** A stand-in for what the model really draws: a 97 px picture with a white page round a coloured figure (the colour follows `seed`), so the
+ * cutter has a page to take off. The other stand-ins are full bleed (no page). @rule 801.2 */
+export function stubPagePng(seed = 0, size = 97) {
+  const hue = (Math.abs(Number(seed) || 0) * 47) % 360, a = hue / 60, f = a - Math.floor(a), q = Math.round(200 * (1 - f)), t = Math.round(200 * f), c = [[200, t, 40], [q, 200, 40], [40, 200, t], [40, q, 200], [t, 40, 200], [200, 40, q]][Math.floor(a) % 6];
+  const lo = Math.round(size * 0.3), hi = Math.round(size * 0.7);
+  return stubPngWith(size, (x, y) => (x >= lo && x < hi && y >= lo && y < hi ? c : [255, 255, 255]), seed, lo * (size * 3 + 1) + 1 + lo * 3);   // a seed past 360 marks itself inside the figure, never on the page
 }
 const concat = (list) => { const n = list.reduce((s, x) => s + x.length, 0), out = new Uint8Array(n); let o = 0; for (const x of list) { out.set(x, o); o += x.length; } return out; };
 /** The stand-in model: what ART_STUB names. Returns {bytes, type} or throws, like runImage. @rule 801.2 */
@@ -380,5 +392,7 @@ export async function stubImage(mode, { seed }) {
   if (mode === "delay") await new Promise((r) => setTimeout(r, 6000));
   // A seeded draw is 97 px, not stubPng's default 96: the colour is only the seed's hue (360 of them), so at 96 a random seed drew the same bytes (the
   // same key) as a test fixture made with stubPng(n) about once in 360 draws (tests/art.mjs, "never has the bytes of a fixture picture").
+  if (mode === "webp") return { bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x1a, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20, 0x0e, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, (Number(seed) || 0) & 255]), type: "image/webp" };   // a WebP the cutter cannot read (unsupported)
+  if (mode === "page") return { bytes: stubPagePng(seed), type: "image/png" };   // a figure on a white page, like a real drawing: the cutter has a page to take off
   return mode === "seeded" || mode === "delay" ? { bytes: stubPng(seed, 97), type: "image/png" } : { bytes: stubPng(0), type: "image/png" };
 }

@@ -6,7 +6,7 @@
 // keeps that offset, so the shading survives. A shape's FIXED fills (an eye's highlight) never change. Ink fills follow
 // the page's --outline.
 import { TRACED, ROLES, FIXED, CANVAS, HEIGHT, FIT, HALF_WIDTH, MID } from "./pieces-data.js";
-import { cutPage, opaqueBottom } from "./cutout.js";
+import { alphaMask, cutPage, opaqueBottom } from "./cutout.js";
 import { floorEllipse } from "./floor-ellipse.js";
 
 export const HW = 28, HH = HW * Math.sin(42 * Math.PI / 180), DEPTH = 9;   // a tile: half width, half height, slab depth
@@ -166,9 +166,7 @@ function cutArt(addr) {
       cx.putImageData(img, 0, 0);
       let out = cv;
       const bottom = opaqueBottom(img);
-      const mask = new Uint8Array(w * h);
-      for (let i = 0; i < w * h; i++) mask[i] = img.data[i * 4 + 3] > 16 ? 1 : 0;
-      const fl = floorEllipse(mask, w, h);
+      const fl = floorEllipse(alphaMask(img), w, h);
       if (bottom >= 0 && bottom < h - 1) {
         out = Object.assign(document.createElement("canvas"), { width: w, height: bottom + 1 });
         out.getContext("2d").drawImage(cv, 0, 0);

@@ -198,6 +198,8 @@ async function route(request: Request, env: Env, execCtx: ExecutionContext): Pro
   if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "rulings") return run({ get: apiModerator.rulings }, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "unkept-drawings") return run({ get: apiModerator.unkeptDrawings }, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "keep-drawings") return run({ post: apiModerator.keepDrawings }, method, ctx);
+  if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "uncut-drawings") return run({ get: apiModerator.uncutDrawings, post: apiModerator.uncutDrawingsUndo }, method, ctx);
+  if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "cut-drawings") return run({ post: apiModerator.cutDrawings }, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "grant-items") return run({ get: apiModerator.grantItemsPlan, post: apiModerator.grantItems }, method, ctx);
   if (sub === "api" && segs.length === 6 && segs[2] === "moderator" && segs[3] === "escalations" && /^\d{1,9}$/.test(segs[4]) && (segs[5] === "answer" || segs[5] === "delivered" || segs[5] === "ruled")) {
     ctx.params.id = segs[4];
@@ -214,6 +216,8 @@ async function route(request: Request, env: Env, execCtx: ExecutionContext): Pro
   }
   // /<slug>/art/<sha256>: a drawing, from the bucket (rule 701.1)
   if (sub === "art" && segs.length === 3) { ctx.params.hash = segs[2]; return run(apiArt, method, ctx); }
+  // /<slug>/art/<sha256>/cut: the same drawing with its page taken off (rule 801.2); a cut-out can change (a new cutter version), so it is not immutable
+  if (sub === "art" && segs.length === 4 && segs[3] === "cut") { ctx.params.hash = segs[2]; return run({ get: apiArt.cut }, method, ctx); }
   // /api/catalog/<id>: one catalog entry (rule 701.1)
   if (sub === "api" && segs.length === 4 && segs[2] === "catalog") { ctx.params.id = segs[3]; return run({ get: apiCatalog.one }, method, ctx); }
   // /api/chat/<agent>: a player's private chat with Gremlin (rules 106.2, 106.3, 106.7). Starling is gone (one helper, 2026-11-24): a tab opened before the deploy

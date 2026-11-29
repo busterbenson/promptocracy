@@ -4,7 +4,7 @@
 // from the table, and it re-checks the references immediately before each delete (a save of the same bytes by another ticket writes its row
 // before it copies, so a row that lands after the check is for an object the save then writes again). tmp/ is the bucket's lifecycle rule's.
 import { catalogFor } from "../routes/api-catalog";
-import { HASH, artKey, tmpKey } from "./art.js";
+import { HASH, artCutKey, artKey, tmpCutKey, tmpKey } from "./art.js";
 import { Env, nowIso } from "./util";
 
 export const SHELVED_DAYS = 30;
@@ -32,12 +32,15 @@ export async function sweepArt(env: Env, nowMs: number): Promise<{ tickets: numb
     if (await wanted(h)) { kept.push(h); }
     else if (!(await wanted(h))) {   // the check again, immediately before the delete
       await env.ART.delete(artKey(h));
+      await env.ART.delete(artCutKey(h));   // its cut-out goes with it (rule 801.2); tmp/cut/ is the lifecycle rule's, like tmp/
       deleted.push(h);
       // A save of the same bytes by another ticket writes its row, then copies tmp/ to art/. If its row landed between the check above and
       // the delete, its copy may have come first and been deleted: look again, and put it back from tmp/ (the copy of a save that comes later is its own).
       if (await wanted(h)) {
         const src = await env.ART.get(tmpKey(h));
         if (src) await env.ART.put(artKey(h), await src.arrayBuffer(), { httpMetadata: { contentType: src.httpMetadata?.contentType } });
+        const cutSrc = await env.ART.get(tmpCutKey(h));   // and its cut-out, when tmp/ still has one (ensureCut makes it again otherwise)
+        if (cutSrc) await env.ART.put(artCutKey(h), await cutSrc.arrayBuffer(), { httpMetadata: { contentType: "image/png" } });
         deleted.pop(); kept.push(h);
       }
     }
@@ -46,6 +49,8 @@ export async function sweepArt(env: Env, nowMs: number): Promise<{ tickets: numb
     // the swept tickets' refs). Now an interrupted sweep has changed nothing in the database for this hash and the next one redoes it.
     await env.DB.batch([
       env.DB.prepare(`DELETE FROM art_refs WHERE hash = ? AND ticket_id IN (${swept})`).bind(h, cutoff),
+      // the cut row goes in the same transaction, only for a drawing whose picture was deleted (a catalog-named one keeps its picture and its cut)
+      ...(deleted[deleted.length - 1] === h ? [env.DB.prepare("DELETE FROM art_cuts WHERE hash = ? AND NOT EXISTS (SELECT 1 FROM art_refs WHERE hash = art_cuts.hash)").bind(h)] : []),
       env.DB.prepare("DELETE FROM art_objects WHERE hash = ? AND NOT EXISTS (SELECT 1 FROM art_refs WHERE hash = art_objects.hash)").bind(h),
     ]);
   }

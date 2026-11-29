@@ -249,7 +249,7 @@ try {
   check("the bytes are under tmp/<hash>, once, and the key is their SHA-256; nothing is under art/ yet", !!tmp && sha(tmp) === h1 && r2Get(state, artKey(h1)) === null);
   check("the drawing cost no message beyond the turn: one player message today", msgs().length === 1);
   const a1 = await entryArt(1);
-  check("the page shows the entry's drawing: ready, the hash shown, one unsaved drawing", a1.state === "ready" && a1.shown === h1 && J(a1.drawings) === J([{ hash: h1, saved: false, default: false }]) && a1.prompt === "a small green frog sitting on a lily pad", J(a1));
+  check("the page shows the entry's drawing: ready, the hash shown, one unsaved drawing", a1.state === "ready" && a1.shown === h1 && J(a1.drawings) === J([{ hash: h1, saved: false, default: false, cut: false }]) && a1.prompt === "a small green frog sitting on a lily pad", J(a1));
   const again = await Ana.post(CH, { ticket: "W1", body: "SYNTH-ART same frog, a bit more chat" });
   check("a turn that sends the same prompt again makes no new drawing", again.status === 200 && draws(1).length === 1 && refs(1).length === 1);
   // the cap is 6 NEW draws a turn, counted on the draws queued: a ticket of 8 entries gets 6 on its first turn and the other 2 on its second
@@ -357,10 +357,11 @@ try {
   d1(state, `UPDATE days SET ends_at = '2099-01-01T00:00:00.000Z' WHERE game_id = '${gid}' AND n = 1`);
   d1(state, "INSERT INTO dev_controls (key, value) VALUES ('clock', '2026-11-10T19:00:00.000Z') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
 
-  console.log("the look after a drawing, on a real Worker (rule 801.2; the model API is the recorded stub, the picture is the test's stand-in)");
+  // These sections run the look, so a picture is judged by its cut too (a creature whose cut fails is a failed look): the stand-in draws a figure on a white page.
+console.log("the look after a drawing, on a real Worker (rule 801.2; the model API is the recorded stub, the picture is the test's stand-in)");
   {
     await srv.stop();
-    srv = await startSrv("seeded", ["ART_CHECK_STUB=model"]);
+    srv = await startSrv("page", ["ART_CHECK_STUB=model"]);
     const looksOf = () => calls.filter((c) => c.model === "claude-haiku-5-5" && Array.isArray(c.body.messages[0].content) && c.body.messages[0].content.some((b) => b.type === "image"));
     const artCalls = (n) => d1(state, `SELECT * FROM agent_calls WHERE purpose = 'art' AND player_id = '${id.Bo}' ORDER BY id`);
     const lookRows = () => d1(state, `SELECT * FROM agent_calls WHERE purpose = 'art_check' ORDER BY id`);
@@ -432,7 +433,7 @@ try {
     await until(() => draws(n6.n).length === 1 && draws(n6.n)[0].state !== "pending");
     check("with the tests' stand-in picture and no check stub, no look is made and nothing is recorded (the other tests are unchanged)", n6.ok && draws(n6.n)[0].state === "done" && draws(n6.n)[0].reason === null && looksOf().length === L6);
     await srv.stop();
-    srv = await startSrv("seeded", ["ART_CHECK_STUB=once"]);
+    srv = await startSrv("page", ["ART_CHECK_STUB=once"]);
     const n7 = await commission("check once");
     await until(() => draws(n7.n).length === 1 && draws(n7.n)[0].state !== "pending");
     await get(n7.n);

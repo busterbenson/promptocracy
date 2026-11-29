@@ -2,6 +2,7 @@
 import { boardContext, bundleFor, creatureDrawings, gameSettings, itemEntriesOf, loadCreatureHeld, rulesFor, stateOf } from "../engine/host";
 import { ensureTiles, loadTiles } from "../lib/board";
 import { HASH } from "../lib/art.js";
+import { cutsFor } from "../lib/art-cuts";
 import { DIAGONAL_MOVES, SHARED_TILES } from "../lib/board-rules.js";
 import { tileLabel } from "../lib/geometry.js";
 import { Ctx, colorOf, json } from "../lib/util";
@@ -12,6 +13,12 @@ const tileArt = (slug: string, e: any): string | null => {
   const saved: any[] = e?.art?.saved ?? [];
   const key = saved.some((d) => d.key === e?.art?.default) ? e.art.default : saved[0]?.key;
   return typeof key === "string" && HASH.test(key) ? `/${slug}/art/${key}` : null;
+};
+
+/** A drawing's stored cut-out (rule 801.2): where to get it and the floor ellipse it stands by, in its own pixels; null when it has none (the page then cuts the drawing itself). */
+const cutOf = (cuts: Map<string, any>, addr: string | null) => {
+  const stance = addr ? cuts.get(addr.slice(addr.lastIndexOf("/") + 1)) : null;
+  return stance ? { art: `${addr}/cut`, stance } : null;
 };
 
 /** @rule 501, 601, 602, 603.1, 404, 701.1, 701.5, 704.1 */
@@ -36,6 +43,8 @@ export const get = async ({ env, data }: Ctx) => {
     return e && count > 0 ? [{ entry, name: e.name ?? entry, count, acquired: (e.attrs as any)?.acquired ?? null }] : [];
   });
   const S = gameSettings(g);
+  const addrOf = (id: string) => tileArt(g.slug, entries.get(id));
+  const cuts = await cutsFor(env, [...creatures.map((c) => addrOf(drawn[c.id] ?? c.entry_id)), ...structures.map((o) => addrOf(o.entry_id))].map((a) => a?.slice(a.lastIndexOf("/") + 1) ?? ""));
   return json({
     settings: S, // the board's rules as data: public, like the rules text
     // What a move may be, for the page to offer only legal ones (the server checks them all again).
@@ -61,11 +70,12 @@ export const get = async ({ env, data }: Ctx) => {
       temper: entries.get(c.entry_id)?.attrs?.temper ?? null, appeared_day: c.appeared_day ?? null,   // the catalog's temper (602.1) and the day it appeared (602.3), for its card
       max_hearts: entries.get(c.entry_id)?.attrs?.hearts ?? null,   // its catalog hearts (601): the full scale its card draws
       art: tileArt(g.slug, entries.get(drawn[c.id] ?? c.entry_id)), // the default drawing of the entry a rule answered, else its own entry's (701.1); null when it has none
+      cut: cutOf(cuts, addrOf(drawn[c.id] ?? c.entry_id)),
       items: itemsOf(c.id), resting: g.day > 0 && c.rests_night === g.day, at: { x: c.x, y: c.y, z: c.z, label: tileLabel(c.x, c.y, c.z) },
     })),
     // The structures on the board (701.5): `at` is the lowest corner of the footprint, w tiles along x and h along y.
     structures: structures.map((o) => ({
-      id: o.id, entry: o.entry_id, name: entries.get(o.entry_id)?.name ?? o.entry_id, kind: "structure", w: o.w, h: o.h, art: tileArt(g.slug, entries.get(o.entry_id)),
+      id: o.id, entry: o.entry_id, name: entries.get(o.entry_id)?.name ?? o.entry_id, kind: "structure", w: o.w, h: o.h, art: tileArt(g.slug, entries.get(o.entry_id)), cut: cutOf(cuts, addrOf(o.entry_id)),
       at: { x: o.x, y: o.y, z: o.z, label: tileLabel(o.x, o.y, o.z) },
     })),
   });

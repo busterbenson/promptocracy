@@ -27,6 +27,9 @@
 //                                                outcome per Building ticket, src/lib/builds.js readBuilds; none for a ticket that isn't.
 //   GET pending's job also lists `builds` there: every Building ticket in queue order (src/lib/builds.js pendingBuilds).
 import { KEEP_STATES, keepNewest, unkeptTickets } from "../lib/art";
+import { ensureCut, uncut } from "../lib/art-cuts";
+import { cutCandidates } from "../lib/cut-sweep";
+import { catalogFor } from "./api-catalog";
 import { publicEntriesFor } from "../lib/pending-entries";
 import { endGameStatements } from "../lib/end";
 import { logCall, monthSpend } from "../lib/agent";
@@ -294,6 +297,44 @@ export const keepDrawings = async (ctx: Ctx) => {
   const rows = ((await ctx.env.DB.prepare(`SELECT * FROM tickets WHERE game_id = ? AND state IN (${KEEP_STATES.map(() => "?").join(", ")}) ORDER BY number`).bind(game.id, ...KEEP_STATES).all()).results ?? []) as any[];
   for (const t of rows) for (const r of await keepNewest(ctx.env, game, t, nowMs)) results.push({ ticket: `W${t.number}`, ...r });
   return json({ kept: results });
+};
+
+/** The most drawings one cut-drawings call cuts: a cut is about 0.3 s of CPU in a Worker, so a request stays far inside its limit. */
+const CUT_BATCH = 10;
+
+/** Every drawing that should have a cut and its state (null: not cut), by kind, for the operator script. `?drafts=1` adds open Drafts. Reads only. @rule 801.5 */
+export const uncutDrawings = async (ctx: Ctx) => {
+  if (!(await authorized(ctx))) return unauthorized();
+  return json({ drawings: await cutCandidates(ctx.env, ctx.data.game!, new URL(ctx.request.url).searchParams.get("drafts") === "1") });
+};
+
+/** Cuts up to CUT_BATCH of the listed drawings (their kind is the server's, from the catalog or the ticket, never the caller's). Idempotent. @rule 801.5 */
+export const cutDrawings = async (ctx: Ctx) => {
+  if (!(await authorized(ctx))) return unauthorized();
+  const body = await readJson(ctx.request), hashes = Array.isArray(body?.hashes) ? body.hashes.map(String) : [];
+  if (!hashes.length || hashes.length > CUT_BATCH) return json({ error: `Send 1 to ${CUT_BATCH} hashes.` }, 400);
+  const known = new Map((await cutCandidates(ctx.env, ctx.data.game!, body?.drafts === true)).map((c) => [c.hash, c]));
+  const results = [];
+  for (const h of hashes) {
+    const c = known.get(h);
+    if (!c) { results.push({ hash: h, state: "unknown" }); continue; }
+    const r = await ensureCut(ctx.env, h, c.kind);
+    results.push({ hash: h, state: r.state, cleared: r.cleared ?? null, figure: r.figure ?? null });
+  }
+  return json({ cut: results });
+};
+
+/** Takes the cuts of the listed drawings away (the script's --undo): rows and pictures, never the originals. @rule 801.5 */
+export const uncutDrawingsUndo = async (ctx: Ctx) => {
+  if (!(await authorized(ctx))) return unauthorized();
+  const body = await readJson(ctx.request), hashes = Array.isArray(body?.hashes) ? body.hashes.map(String) : [];
+  if (!hashes.length || hashes.length > 50) return json({ error: "Send 1 to 50 hashes." }, 400);
+  const known = new Set((await cutCandidates(ctx.env, ctx.data.game!, true)).map((c) => c.hash));
+  // a drawing only another game's catalog.json names has no art_refs row there: it is kept too
+  const keep = new Set<string>();
+  for (const o of ((await ctx.env.DB.prepare("SELECT slug FROM games WHERE id != ?").bind(ctx.data.game!.id).all()).results ?? []) as any[])
+    for (const e of catalogFor(o).entries as any[]) for (const d of e.art?.saved ?? []) if (typeof d?.key === "string") keep.add(d.key);
+  return json({ removed: await uncut(ctx.env, hashes.filter((h: string) => known.has(h)), ctx.data.game!.id, keep) });
 };
 
 /** The usage the job reports for its model call, checked: known fields, whole non-negative numbers. @rule 106.7 */
