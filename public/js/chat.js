@@ -16,6 +16,7 @@
 // Nothing here decides what is allowed: the server's answers (the cap, the lock, a refusal) are shown as they come.
 
 import { diffOf } from "./propose.js";
+import { artSrc } from "./art-addr.js";
 import { hold } from "./busy.js";
 import { nightsOf, pointsOf } from "./commission.js";
 
@@ -109,7 +110,8 @@ export function createChat({ api, root, me, slug, agent = AGENTS.gremlin, rpill,
   const viewOf = (t, m) => (t.entry_views || []).find((v) => String(v.name || "").toLowerCase() === String(m.name || "").toLowerCase());
   function artHTML(t, m) {
     const a = (viewOf(t, m) || {}).art || {};
-    if (HASH.test(a.shown || "")) return `<button type="button" class="mkartbtn" data-ticket="${esc(t.n)}" aria-haspopup="dialog" aria-label="Open ${esc(t.n)} to see every drawing"><img class="mkart" src="${BASE}/art/${a.shown}" alt="${esc(m.name || "")}" loading="lazy"></button>`;
+    const cut = HASH.test(a.shown || "") && !!((a.drawings || []).find((d) => d.hash === a.shown) || {}).cut;
+    if (HASH.test(a.shown || "")) return `<button type="button" class="mkartbtn" data-ticket="${esc(t.n)}" aria-haspopup="dialog" aria-label="Open ${esc(t.n)} to see every drawing"><img class="mkart${cut ? " cut" : ""}" src="${artSrc(`${BASE}/art/${a.shown}`, cut)}" alt="${esc(m.name || "")}" loading="lazy"></button>`;
     if (a.state === "drawing") return `<span class="mkart drawing" aria-label="Drawing">Drawing…</span>`;
     return "";
   }
