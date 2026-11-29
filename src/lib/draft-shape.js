@@ -31,19 +31,20 @@ export const incompleteReason = (text) =>
 
 // The kinds whose after_text is new rule wording (the same three the rule check judges).
 const WRITTEN_KINDS = ["amend", "addclause", "add"];
-const lastParagraph = (s) => String(s ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).pop() ?? "";
 
 /**
- * The refusal for a general proposal whose NEW text stops mid-sentence, or null. Only the paragraph this change wrote is judged: text it left
- * as it was (an old clause with no full stop) is never held against it, and a repeal or a mark change (bracketed text) has no sentence. @rule 103.1
+ * The refusal for a general proposal whose NEW text stops mid-sentence, or null. Every paragraph this change wrote is judged (a whole-rule amendment
+ * can leave an early clause cut while the last one is whole): text it left as it was (an old clause with no full stop) is never held against it, and
+ * a repeal or a mark change (bracketed text) has no sentence. @rule 103.1
  */
 export function newTextProblem(row) {
   if (!WRITTEN_KINDS.includes(row?.kind)) return null;   // an action's lines ("To: Bo") and a move are not sentences the player voted as written
-  const after = lastParagraph(row?.after_text);
-  if (!after || /^\[.*\]$/.test(after)) return null;
   const was = new Set(String(row?.before_text ?? "").split(/\n\s*\n/).map((p) => p.trim()));
-  if (was.has(after)) return null;
-  // a clause carries its own number in front ("205.1 text"); the number is not part of the sentence
-  const text = after.replace(/^\d{3}(?:\.\d{1,3})?\s+/, "");
-  return incompleteReason(text);
+  for (const para of String(row?.after_text ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)) {
+    if (/^\[.*\]$/.test(para) || was.has(para)) continue;
+    // a clause carries its own number in front ("205.1 text"); the number is not part of the sentence
+    const why = incompleteReason(para.replace(/^\d{3}(?:\.\d{1,3})?\s+/, ""));
+    if (why) return why;
+  }
+  return null;
 }

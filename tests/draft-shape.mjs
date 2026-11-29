@@ -50,6 +50,7 @@ const row = (after, before = "") => ({ kind: "add", draft_head: "Add rule 205", 
 check("a general draft whose new text stops mid-sentence is refused", /stops mid-sentence/.test(newTextProblem(row(`205.1 ${W8}`)) || ""));
 check("a general draft with whole text is not refused", newTextProblem(row("205.1 A lantern lights its tile.")) === null);
 check("text this change did not touch is never judged (an old clause with no full stop)", newTextProblem({ kind: "amend", before_text: "402.1 Points\n\n402.2 Old clause without a stop", after_text: "402.1 Points\n\n402.2 Old clause without a stop", rule_check: null }) === null);
+check("a whole-rule amendment is judged paragraph by paragraph: an early clause cut short fails even when the last clause is whole and unchanged", /stops mid-sentence/.test(newTextProblem({ kind: "amend", before_text: "601.1 Each player starts with 5 points.\n\n601.2 Old clause.", after_text: "601.1 Each player starts with\n\n601.2 Old clause." }) || "") && newTextProblem({ kind: "amend", before_text: "601.1 A.\n\n601.2 B.", after_text: "601.1 Each player starts with 5 points.\n\n601.2 B." }) === null);
 check("an action's lines are not a sentence", newTextProblem({ kind: "action", before_text: "", after_text: "To: Bo\nPoints: 5" }) === null);
 check("a repeal or a mark change has no sentence to judge", newTextProblem({ kind: "repeal", before_text: "x", after_text: "[Repealed]", rule_check: null }) === null && newTextProblem({ kind: "mark", before_text: "[majority]", after_text: "[unanimous]", rule_check: null }) === null);
 
