@@ -234,7 +234,7 @@ check("a lint problem names the line of the printed code", /line \d+/.test(L(`ex
 
 console.log("RULES.md, settings and modules agree");
 const R = "# Rules\n\n## 100. A\n\n### 101 One [m]\nText [setting: max_players]\n\n### 102 Two [m]\nMore.\n<!-- ### 999 Hidden [setting: nope] -->\n";
-check("parseRulesMd reads rules and setting tags, ignoring HTML comments", J(parseRulesMd(R)) === J({ rules: [{ number: 101, title: "One", mark: "majority" }, { number: 102, title: "Two", mark: "majority" }], settingTags: ["max_players"] }), J(parseRulesMd(R)));
+check("parseRulesMd reads rules and setting tags, ignoring HTML comments", J(parseRulesMd(R)) === J({ rules: [{ number: 101, title: "One", mark: "majority" }, { number: 102, title: "Two", mark: "majority" }], settingTags: ["max_players"], interpretedTags: [] }), J(parseRulesMd(R)));
 check("the starter RULES.md, settings.json and modules agree", checkRulebook({ rulesMd: readFileSync(pjoin(ROOT, "templates/RULES.md"), "utf8"), settings: JSON.parse(readFileSync(pjoin(ROOT, "templates/settings.json"), "utf8")), moduleRules: [202, 504, 505] }).length === 0);
 check("templates/settings.json is exactly the default settings, and valid", J(JSON.parse(readFileSync(pjoin(ROOT, "templates/settings.json"), "utf8"))) === J(DEFAULT_SETTINGS) && validateSettings(DEFAULT_SETTINGS).length === 0);
 check("a [setting] with no key, a key with no [setting], a module for a missing rule, a repeated rule number and an empty rulebook are all reported", (() => {
