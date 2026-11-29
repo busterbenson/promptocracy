@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
-import { ALLOWED, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords } from "./process-day.mjs";
+import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords } from "./process-day.mjs";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${detail ? `\n     ${detail}` : ""}`); } };
@@ -1216,6 +1216,11 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
   const tc = await night({ scenario: { apply: { 4: { action: "ops", ops: [{ replace: ["RULES.md", "## 500.", "### 405 Bonus [m]\n**405.1** You get 1 more point when your proposal is applied.\n\n## 500."] }] } } }, state: { job: job([pCol]) }, opts: { audit: false } });
   const oc = tc.claims[0]?.outcomes[0];
   check("night: an add whose number is taken lands renumbered (405), and the repair is in the night log", oc?.applied === true && J(nightLines(tc, "repairs")).includes("405 instead of 403") && nightLines(tc, "renumbered").some((e) => e.new_num === "405"), J([oc, nightLines(tc, "repairs")]));
+  check("night: the claim carries the number it applied the add under (405), with its head and text, so the stored proposal gets it", oc?.new_num === "405" && /rule 405 to block 400/.test(oc.draft_head) && oc.after_text === "405.1 You get 1 more point when your proposal is applied.", J(oc));
+  const resumed = renumberedFromRepairs(pCol, [{ what: "numbered the new rule 405 instead of 403", why: "" }]);
+  const viaBody = repairsOfBody(repairsBlock([{ what: "set the clause number to 405.1", why: "the draft numbered it differently" }, unit.repair]) + "Proposal: P4\n");
+  check("night resumed after a crash: the repair line survives the commit message round trip (two repairs) and gives the renumber back", renumberedFromRepairs(pCol, viaBody)?.new_num === "405", J(viaBody));
+  check("night resumed after a crash: the renumber is read back from the commit's repair line, so the claim still carries it", resumed?.new_num === "405" && resumed.after_text.startsWith("405.1 ") && renumberedFromRepairs(pCol, []) === null && renumberedFromRepairs({ ...pCol, new_num: "406" }, [{ what: "numbered the new rule 405 instead of 403", why: "" }]) === null, J(resumed));
 }
 
 console.log(`${pass} passed, ${fail} failed`);

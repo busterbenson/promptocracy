@@ -9,6 +9,7 @@ import { chartTile, loadTiles } from "../lib/board";
 import { getSettings } from "../lib/settings.js";
 import { GONE_REASON } from "../lib/votes.js";
 import { parseBook } from "../lib/proposals.js";
+import { ENACTED_TONIGHT_SQL, nightDecidedBinds, nightPending } from "../lib/carry.js";
 import { Env, nowIso, who } from "../lib/util";
 import { createBoard, runNight } from "./board-night.js";
 import { choosePlacements } from "./capabilities/placement.js";
@@ -376,13 +377,21 @@ async function nightContext(env: Env, game: any, nowMs: number) {
 }
 
 // The order the passed proposals are applied in (rule 107.2), by the game's own rule for it (the applyOrder hook).
-// `passed` rows carry `number`; the answer is the same rows, reordered.
+// `passed` rows carry `number`; the answer is the same rows, reordered. A carried proposal (one that passed on an earlier ballot and is
+// applied tonight, src/lib/carry.js) goes before the night's own, the oldest ballot first: the game's order is applied inside each ballot,
+// so a night that runs out of time carries the newest, not the oldest. Rows with no `day_ballot` are one group.
 /** @rule 107.2 */
-export async function orderPassed<T extends { number: number }>(env: Env, game: any, passed: T[], nowMs: number): Promise<T[]> {
+export async function orderPassed<T extends { number: number; day_ballot?: number | null }>(env: Env, game: any, passed: T[], nowMs: number): Promise<T[]> {
   const ctx = await nightContext(env, game, nowMs);
-  const plain = passed.map((p: any) => ({ number: p.number, target: p.target ?? null, kind: p.kind ?? null }));
-  const order = rulesFor(game).applyOrder(ctx, plain).map((p: any) => p.number);
-  return order.map((n: number) => passed.find((p) => p.number === n)!);
+  const rules = rulesFor(game);
+  const out: T[] = [];
+  for (const ballot of [...new Set(passed.map((p) => p.day_ballot ?? 0))].sort((a, b) => a - b)) {
+    const group = passed.filter((p) => (p.day_ballot ?? 0) === ballot);
+    const plain = group.map((p: any) => ({ number: p.number, target: p.target ?? null, kind: p.kind ?? null }));
+    const order = rules.applyOrder(ctx, plain).map((p: any) => p.number);
+    out.push(...order.map((n: number) => group.find((p) => p.number === n)!));
+  }
+  return out;
 }
 
 // The next place in day n's night sequence (events.night_seq): 1 + the highest so far. Every event the night writes
@@ -426,7 +435,7 @@ async function eraEndStatements(env: Env, game: any, n: number, now: string, cha
 // so asking before enacting does not change what enacting gives.
 /** @rule 103.8, 107.7 */
 export async function refusedActions(env: Env, game: any, n: number, nowMs: number) {
-  const rows = (await env.DB.prepare("SELECT id, number, player_id, action FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'passed' AND kind = 'action' ORDER BY number").bind(game.id, n).all()).results as any[];
+  const rows = (await env.DB.prepare(`SELECT id, number, player_id, action FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind = 'action' ORDER BY number`).bind(game.id, n).all()).results as any[];
   if (!rows.length) return [];
   const ctx = await nightContext(env, game, nowMs), rules = rulesFor(game);
   const out: { id: string; number: number; player_id: string; reason: string }[] = [];
@@ -461,10 +470,10 @@ function actionRecord(env: Env, game: any, n: number, q: any, act: any, now: str
 /** @rule 107.2, 401, 402 */
 export async function enactStatements(env: Env, game: any, n: number, nowMs: number) {
   // A proposal claimed before apply_seq existed (NULL) goes in P-number order, after any that have one.
-  const changes = (await env.DB.prepare("SELECT id, number, player_id, target, kind, action FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'passed' AND commit_sha IS NOT NULL ORDER BY apply_seq IS NULL, apply_seq, number").bind(game.id, n).all()).results as any[];
+  const changes = (await env.DB.prepare(`SELECT id, number, player_id, target, kind, action, day_ballot FROM proposals WHERE game_id = ? AND ${nightPending()} AND commit_sha IS NOT NULL ORDER BY apply_seq IS NULL, apply_seq, number`).bind(game.id, n).all()).results as any[];
   // The night's passed actions (rule 103.8) are applied after the rule changes, so they act on the rules as they stand tonight, in the
   // order the game's rule for it gives (107.2). The moderator never sees them: they have no commit.
-  const actionRows = (await env.DB.prepare("SELECT id, number, player_id, target, kind, action FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'passed' AND kind = 'action'").bind(game.id, n).all()).results as any[];
+  const actionRows = (await env.DB.prepare(`SELECT id, number, player_id, target, kind, action, day_ballot FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind = 'action'`).bind(game.id, n).all()).results as any[];
   const ordered = [...changes, ...(actionRows.length ? await orderPassed(env, game, actionRows, nowMs) : [])];
   if (!ordered.length) return [];
   const now = nowIso(nowMs);
@@ -495,9 +504,9 @@ export async function enactStatements(env: Env, game: any, n: number, nowMs: num
     }
   }
   const champ = rules.dayEnd(ctx, { before, given: given.map(({ player, delta }) => ({ player, delta })), enacted: ordered.map((q) => q.number) }).find((e: any) => known.has(e.player)); // dayEnd can only return a champion
-  const anyPassed = `EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'passed')`;
+  const anyPassed = `EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND ${nightPending()})`;
   if (champ) stmts.push(...(await eraEndStatements(env, game, n, now, champ, before, given, anyPassed)));
-  stmts.push(env.DB.prepare(`UPDATE games SET rules_day = ? WHERE id = ? AND rules_day < ? AND EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'passed' AND kind != 'action')`).bind(n, game.id, n, game.id, n));
+  stmts.push(env.DB.prepare(`UPDATE games SET rules_day = ? WHERE id = ? AND rules_day < ? AND EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind != 'action')`).bind(n, game.id, n, game.id, n));
   // Each enacted proposal raises its rule's revision by one (rule 107.2): 1 + the proposals enacted on it before, counted
   // by the rule they change (a clause, 402.1, is rule 402; an added rule is its new number).
   for (const q of ordered) {
@@ -574,7 +583,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   if (!rules.implementers("night").length) return null;
   const done: any = await env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
   if (!done || done.board_at) return null;
-  const applied = ((await env.DB.prepare("SELECT number FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'enacted' ORDER BY number").bind(game.id, n).all()).results as any[]).map((r) => r.number as number);
+  const applied = ((await env.DB.prepare(ENACTED_TONIGHT_SQL).bind(game.id, ...nightDecidedBinds(n)).all()).results as any[]).map((r) => r.number as number);
   const ctx: any = await nightContext(env, game, nowMs);
   const maxId: any = await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM creatures").first(); // creatures.id is one key across every game in the database
   const nextId = (maxId?.m ?? 0) + 1;
