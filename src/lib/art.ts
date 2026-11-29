@@ -6,6 +6,7 @@
 // the player is typing can never be lost by, or lose, their edit.
 import { MAX_SAVED, artCostMicro, DRAWING_STALE_MS, DRAW_BUDGET_MS, DRAW_TIMEOUT_MS, DESCRIBE_TIMEOUT_MS, IMAGE_MODEL, NANO_MODEL, artKey, drawChecked, isNano, runImage, runNano, sha256Hex, sizeFor, stubImage, stylePrompt, tmpKey } from "./art.js";
 import { describeFor, lookAt } from "./art-check";
+import { CUT_FAILED, cutsFor, ensureCut, keepCut } from "./art-cuts";
 import { logCall, monthSpend } from "./agent";
 import { dayOpenBinds } from "./day";
 import { EDIT_GUARD } from "./tickets.js";
@@ -17,6 +18,9 @@ export type Draw = { game: any; player: any; ticket: any; name: string; prompt: 
  * that fails too says RECHECK_FAILED, so a drawing is redrawn once and never twice. */
 export const CHECK_FAILED = "check failed: ";
 export const RECHECK_FAILED = "check failed again: ";
+/** The kinds whose drawing is redrawn once when its cut fails (no white page, the figure touches the frame, a mostly white figure), as for a failed
+ * look: their picture is what the board stands on its floor. An item or a feature keeps its cut state and is shown as drawn. @rule 801.2 */
+export const REDRAW_ON_CUT = ["creature", "structure"];
 
 /** The entries of a ticket's `makes` that a drawing can be asked for. @rule 801.2 */
 export const entriesOf = (makes: any[]) =>
@@ -42,6 +46,7 @@ export async function overlay(env: Env, ticketId: string, makes: any[], views: a
   const entries = (Array.isArray(makes) ? makes : []).filter((m) => m && m.kind === "entry");
   const refs = ((await env.DB.prepare("SELECT hash, entry_name, prompt, saved, is_default, id FROM art_refs WHERE ticket_id = ? ORDER BY id").bind(ticketId).all()).results ?? []) as any[];
   const draws = ((await env.DB.prepare("SELECT entry_name, state, started_at, reason, id FROM art_draws WHERE ticket_id = ? ORDER BY id").bind(ticketId).all()).results ?? []) as any[];
+  const cuts = await cutsFor(env, refs.map((r) => r.hash));
   return views.map((v, i) => {
     const m = entries[i], name = String(m?.name ?? v.name ?? "").toLowerCase();
     const mine = refs.filter((r) => r.entry_name.toLowerCase() === name);
@@ -55,7 +60,7 @@ export async function overlay(env: Env, ticketId: string, makes: any[], views: a
     if (last?.state === "pending") state = nowMs - Date.parse(last.started_at) < DRAWING_STALE_MS ? "drawing" : "failed";
     else if (last?.state === "failed") state = "failed";
     if (!owner && shown) state = "ready";   // nobody but the requester can Redraw: a failed call is theirs to see
-    return { ...v, art: { prompt: String(m?.art?.prompt ?? mine[mine.length - 1]?.prompt ?? ""), shown, state: owner || shown ? state : "none", drawings: seen.map((r) => ({ hash: r.hash, saved: !!r.saved, default: !!r.is_default })) } };
+    return { ...v, art: { prompt: String(m?.art?.prompt ?? mine[mine.length - 1]?.prompt ?? ""), shown, state: owner || shown ? state : "none", drawings: seen.map((r) => ({ hash: r.hash, saved: !!r.saved, default: !!r.is_default, cut: cuts.has(r.hash) })) } };
   });
 }
 
@@ -143,6 +148,13 @@ export async function draw(env: Env, j: Draw): Promise<void> {
       env.DB.prepare("UPDATE art_draws SET state = CASE WHEN EXISTS (SELECT 1 FROM tickets WHERE id = ? AND state = 'Draft') THEN 'done' ELSE 'failed' END, reason = CASE WHEN EXISTS (SELECT 1 FROM tickets WHERE id = ? AND state = 'Draft') THEN ? ELSE 'ticket changed' END, ended_at = ? WHERE id = ? AND state = 'pending'").bind(j.ticket.id, j.ticket.id, note ? note.slice(0, 120) : null, now, j.drawId),
     ]);
     await logCall(env, j.game, j.tz, Date.now(), { player_id: j.player.id, agent: "gremlin", purpose: "art", model, outcome: "ok", ms: Date.now() - t0, cost_micro: artCostMicro(model), usage: (made as any).usage });
+    // The cut-out (rule 801.2), after the picture and its rows are safe: a slow or failed cut never loses the drawing. A drawing whose cut
+    // fails is a failed look: redrawn once (redrawFailed), when nothing else already failed it and a look judged it (a tests' stand-in model
+    // that is not looked at is not judged).
+    const cut = await ensureCut(env, hash, j.kind);
+    if (looked && !note && CUT_FAILED.includes(cut.state) && REDRAW_ON_CUT.includes(j.kind ?? "")) {
+      await env.DB.prepare("UPDATE art_draws SET reason = ? WHERE id = ? AND state = 'done' AND reason IS NULL").bind(`${j.mode === "recheck" ? RECHECK_FAILED : CHECK_FAILED}cut: ${cut.state}`, j.drawId).run().catch(() => {});
+    }
   } catch (e: any) {
     console.error("art: a drawing failed:", e?.message || "error");
     await fail(String(e?.message || "error"), e?.billed === true);
@@ -190,6 +202,11 @@ const gateOf = (game: any, player: any, ticket: any, nowMs: number, system = fal
 
 export type Done = { status: number; body: any };
 
+/** The catalog kind of a ticket's entry, by name (what the entry's cut-out is made for), or null. */
+function kindOfEntry(ticket: any, name: string): string | null {
+  try { return entriesOf(JSON.parse(ticket.makes || "[]")).find((e) => e.name.toLowerCase() === name.toLowerCase())?.kind ?? null; } catch { return null; }
+}
+
 /** Makes sure art/<hash> exists: copies tmp/<hash> there unless it is already there. Returns {here, copied}; here is false when neither exists. @rule 801.2 */
 async function ensureCopy(env: Env, hash: string, force: boolean): Promise<{ here: boolean; copied: boolean }> {
   if (!force && (await env.ART.head(artKey(hash)))) return { here: true, copied: false };
@@ -211,7 +228,7 @@ export async function save(env: Env, game: any, player: any, ticket: any, name: 
     // already kept: nothing changes, unless its copy in art/ is missing (a save that died between its row and its copy): then it is made now
     try {
       const c = await ensureCopy(env, hash, false);
-      if (c.here) return { status: 200, body: { ok: true, copied: c.copied } };
+      if (c.here) { await keepCut(env, hash, kindOfEntry(ticket, name)); return { status: 200, body: { ok: true, copied: c.copied } }; }
     } catch { return { status: 502, body: { error: "The drawing could not be kept just now. Try again." } }; }
     // neither copy exists any more (tmp/ expired before anything was copied): the row no longer names a picture, so it stops claiming one
     await env.DB.prepare("UPDATE art_refs SET saved = 0, is_default = 0 WHERE id = ?").bind(ref.id).run();
@@ -235,6 +252,7 @@ export async function save(env: Env, game: any, player: any, ticket: any, name: 
     await env.DB.prepare("UPDATE art_refs SET saved = 0, is_default = 0 WHERE id = ?").bind(ref.id).run();
     return threw ? { status: 502, body: { error: "The drawing could not be kept just now. Try again." } } : { status: 409, body: { error: "That drawing is gone. Draw it again." } };
   }
+  await keepCut(env, hash, kindOfEntry(ticket, name));
   return { status: 200, body: { ok: true, copied: c.copied } };
 }
 

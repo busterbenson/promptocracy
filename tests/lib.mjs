@@ -178,7 +178,7 @@ export async function startServer(state, port, bindings = []) {
     if (Date.now() > deadline) { child.kill(); throw new Error("wrangler did not start in 90s:\n" + log.slice(-2000)); }
     await new Promise((r) => setTimeout(r, 500));
   }
-  return { base, log: () => log, stop: () => new Promise((res) => { child.once("exit", res); child.kill("SIGTERM"); setTimeout(() => { child.kill("SIGKILL"); res(); }, 5000); }) };
+  return { base, pid: child.pid, log: () => log, stop: () => new Promise((res) => { child.once("exit", res); child.kill("SIGTERM"); setTimeout(() => { child.kill("SIGKILL"); res(); }, 5000); }) };
 }
 
 // A tiny cookie-aware client with a browser-like jar: a cookie is sent only to

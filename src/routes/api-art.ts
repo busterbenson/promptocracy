@@ -3,10 +3,11 @@
 //                                              game's catalog.json names the hash, or a ticket that is not a Draft uses it, or it is on the viewer's
 //                                              own Draft; anything else is a 404. A draft's picture is `private, no-store` until the ticket leaves
 //                                              Draft; the rest is `public, immutable` (a key names exactly one picture).
+//   GET  /<slug>/art/<sha256>/cut              the same drawing with its white page taken off (rule 801.2): the stored cut-out, same access and caching rules
 //   POST /<slug>/api/tickets/<W3>/art          {entry, action: "save" | "default" | "redraw", hash?}: your draft's drawings. Save keeps one; default
 //                                              picks which saved one the entry shows; redraw asks again, and counts as one of Gremlin's messages.
 import { getPlayer } from "../lib/auth";
-import { HASH, artKey, draftPrivate, tmpKey } from "../lib/art.js";
+import { HASH, artCutKey, artKey, draftPrivate, tmpCutKey, tmpKey } from "../lib/art.js";
 import { draw, entriesOf, overBudget, release, reserve, save, setDefault } from "../lib/art";
 import { PLAYER_MESSAGE_SQL, usedToday } from "../lib/chat.js";
 import { clockNow, isLocked, loadToday, lockMessage, settingsOf, timeZoneOf } from "../lib/day";
@@ -18,30 +19,52 @@ import { mine, pageOf } from "./api-tickets";
 
 const NO_STORE = "private, no-store", FOREVER = "public, max-age=31536000, immutable";
 
+/** Who may see this drawing, and how it is cached: the same gate for the drawing and for its cut-out. @rule 701.1, 801.2 */
+async function access(ctx: Ctx, hash: string): Promise<{ cache: string; saved: boolean } | null> {
+  const { env, request } = ctx;
+  const game = ctx.data.game!;
+  const named = catalogFor(game).entries.some((e: any) => (e.art?.saved ?? []).some((d: any) => d.key === hash));
+  let cache: string | null = named ? FOREVER : null, saved = named;
+  if (!named) {
+    const rows = ((await env.DB.prepare("SELECT t.state AS state, t.proposed_at AS proposed_at, t.player_id AS player_id, r.saved AS saved FROM art_refs r JOIN tickets t ON t.id = r.ticket_id WHERE r.hash = ? AND r.game_id = ?").bind(hash, game.id).all()).results ?? []) as any[];
+    if (rows.some((r) => !draftPrivate(r))) cache = FOREVER;
+    else if (rows.length) { const p = await getPlayer(env, request, game); if (p && rows.some((r) => r.player_id === p.id)) cache = NO_STORE; }
+    saved = rows.some((r) => r.saved);
+  }
+  return cache ? { cache, saved } : null;
+}
+
+/** The first of `keys` that is a stored picture, as a response. */
+async function serve(ctx: Ctx, keys: string[], hash: string, cache: string, only: string[]) {
+  for (const key of keys) {
+    const o = await ctx.env.ART.get(key);
+    if (!o) continue;
+    const type = o.httpMetadata?.contentType;
+    if (!type || !only.includes(type)) return new Response("Not found", { status: 404 });
+    return new Response(ctx.request.method === "HEAD" ? null : o.body, { headers: { "content-type": type, "cache-control": cache, etag: `"${hash}"`, "content-security-policy": "default-src 'none'; sandbox" } });
+  }
+  return new Response("Not found", { status: 404 });
+}
+
 // GET /<slug>/art/<sha256>
 /** @rule 701.1, 801.2 */
 export const get = async (ctx: Ctx) => {
-  const { env, request } = ctx;
-  const game = ctx.data.game!;
   const hash = String(ctx.params.hash ?? "");
   if (!HASH.test(hash)) return new Response("Not found", { status: 404 });
-  const named = catalogFor(game).entries.some((e: any) => (e.art?.saved ?? []).some((d: any) => d.key === hash));
-  let access: string | null = named ? FOREVER : null, savedAnywhere = named;
-  if (!named) {
-    const rows = ((await env.DB.prepare("SELECT t.state AS state, t.proposed_at AS proposed_at, t.player_id AS player_id, r.saved AS saved FROM art_refs r JOIN tickets t ON t.id = r.ticket_id WHERE r.hash = ? AND r.game_id = ?").bind(hash, game.id).all()).results ?? []) as any[];
-    if (rows.some((r) => !draftPrivate(r))) access = FOREVER;
-    else if (rows.length) { const p = await getPlayer(env, request, game); if (p && rows.some((r) => r.player_id === p.id)) access = NO_STORE; }
-    savedAnywhere = rows.some((r) => r.saved);
-  }
-  if (!access) return new Response("Not found", { status: 404 });
-  for (const key of savedAnywhere ? [artKey(hash), tmpKey(hash)] : [tmpKey(hash), artKey(hash)]) {
-    const o = await env.ART.get(key);
-    if (!o) continue;
-    const type = o.httpMetadata?.contentType;
-    if (type !== "image/png" && type !== "image/jpeg" && type !== "image/webp") return new Response("Not found", { status: 404 });
-    return new Response(request.method === "HEAD" ? null : o.body, { headers: { "content-type": type, "cache-control": access, etag: `"${hash}"`, "content-security-policy": "default-src 'none'; sandbox" } });
-  }
-  return new Response("Not found", { status: 404 });
+  const a = await access(ctx, hash);
+  if (!a) return new Response("Not found", { status: 404 });
+  return serve(ctx, a.saved ? [artKey(hash), tmpKey(hash)] : [tmpKey(hash), artKey(hash)], hash, a.cache, ["image/png", "image/jpeg", "image/webp"]);
+};
+
+// GET /<slug>/art/<sha256>/cut: the drawing without its page (rule 801.2), the same access and caching as the drawing; a 404 when it has none
+// (a tile, a drawing whose cut failed, one not cut yet): a view then shows the drawing itself.
+/** @rule 701.1, 801.2 */
+export const cut = async (ctx: Ctx) => {
+  const hash = String(ctx.params.hash ?? "");
+  if (!HASH.test(hash)) return new Response("Not found", { status: 404 });
+  const a = await access(ctx, hash);
+  if (!a) return new Response("Not found", { status: 404 });
+  return serve(ctx, a.saved ? [artCutKey(hash), tmpCutKey(hash)] : [tmpCutKey(hash), artCutKey(hash)], hash, a.cache === FOREVER ? "public, max-age=86400" : a.cache, ["image/png"]);
 };
 
 // POST /<slug>/api/tickets/<W3>/art

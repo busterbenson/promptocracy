@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-200 of 660 functions outside `src/engine/` are unclaimed.
+210 of 684 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -16,34 +16,45 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 91: `notFound`
 - line 97: `run`
 - line 102: `route`
-- line 235: `fetch`
+- line 239: `fetch`
+
+## src/lib/art-cut.js (1)
+
+- line 22: `at`
+
+## src/lib/art-cuts.ts (2)
+
+- line 19: `rowOf`
+- line 22: `stanceOf`
 
 ## src/lib/art-sweep.ts (1)
 
 - line 29: `wanted`
 
-## src/lib/art.js (12)
+## src/lib/art.js (13)
 
 - line 50: `tmpKey`
-- line 308: `nanoRequest`
-- line 329: `scrub`
-- line 331: `fail`
-- line 333: `timedOut`
-- line 344: `n`
-- line 354: `crcTable`
-- line 355: `crc32`
-- line 356: `u32`
-- line 357: `chunk`
-- line 361: `px`
-- line 374: `concat`
+- line 55: `artCutKey`
+- line 311: `nanoRequest`
+- line 332: `scrub`
+- line 334: `fail`
+- line 336: `timedOut`
+- line 347: `n`
+- line 357: `crcTable`
+- line 358: `crc32`
+- line 359: `u32`
+- line 360: `chunk`
+- line 366: `stubPngWith`
+- line 386: `concat`
 
-## src/lib/art.ts (5)
+## src/lib/art.ts (6)
 
-- line 87: `queueNew`
-- line 114: `fail`
-- line 124: `make`
-- line 162: `redrawFailed`
-- line 189: `gateOf`
+- line 92: `queueNew`
+- line 119: `fail`
+- line 129: `make`
+- line 174: `redrawFailed`
+- line 201: `gateOf`
+- line 206: `kindOfEntry`
 
 ## src/lib/auth.ts (6)
 
@@ -72,6 +83,11 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 ## src/lib/creature-items.ts (1)
 
 - line 31: `line`
+
+## src/lib/cut-sweep.ts (2)
+
+- line 20: `add`
+- line 23: `kindOf`
 
 ## src/lib/draft-check.ts (1)
 
@@ -253,13 +269,19 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 51: `nightClock`
 
-## src/routes/api-art.ts (1)
+## src/routes/api-art.ts (2)
 
-- line 64: `done`
+- line 38: `serve`
+- line 87: `done`
 
 ## src/routes/api-ballot.ts (1)
 
 - line 33: `pill`
+
+## src/routes/api-board.ts (2)
+
+- line 19: `cutOf`
+- line 46: `addrOf`
 
 ## src/routes/api-chat.ts (7)
 
@@ -290,8 +312,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-moderator.ts (2)
 
-- line 59: `unauthorized`
-- line 303: `num`
+- line 61: `unauthorized`
+- line 339: `num`
 
 ## src/routes/api-notifications-read.ts (1)
 
