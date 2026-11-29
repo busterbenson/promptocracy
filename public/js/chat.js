@@ -317,6 +317,9 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
   /** The whole window. The log keeps its place; the draft keeps its text and its caret. @rule 106.3 */
   function draw(toEnd) {
     if (!col) return;
+    // mid-switch the box's ticket (S.ticket) and the slip are already the new ticket's while the log still holds the old conversation: a read that lands now (the state read of a
+    // refresh, say) would paint the new chip over the old log, and an Enter in that gap is ignored. The switch draws once, when its reads have landed (rule 801.6).
+    if (S.switching && S.loaded) return;
     const p = player();
     col.hidden = !p;
     if (!p) { drawBar(); return; }
@@ -519,9 +522,11 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
     // He moved the message to the other conversation (rule 801.6): the window follows it, and that conversation's own history (the message is in it now) is read
     if (r.data.scope !== undefined && (r.data.scope || null) !== (S.ticket || null)) {
       S.ticket = r.data.scope || null; S.slip = null; S.switching = true;
-      if (r.data.state) S.state = r.data.state;
-      strip(r.data);
-      try { await showScope(S.ticket); if (S.ticket) await loadSlip(S.ticket); } finally { S.switching = false; }
+      try {   // the flag is cleared whatever throws: while it is set, draw() does nothing
+        if (r.data.state) S.state = r.data.state;
+        strip(r.data);
+        await showScope(S.ticket); if (S.ticket) await loadSlip(S.ticket);
+      } finally { S.switching = false; }
       if (S.ticket) watchArt();   // a commission opened from the general conversation: its picture may still be drawing (the ticket path below does the same)
       if (r.data.slips) S.slips = { ...S.slips, ...r.data.slips };
       if (r.data.live !== undefined && r.data.live) S.live = r.data.live;
