@@ -117,7 +117,7 @@ try {
   check("the move charted new tiles, each a tile entry of the catalog (T1 or T2, never the creature); the island's own tiles stayed blank", fresh.length > 0 && fresh.every((r) => r.entry_id === "T1" || r.entry_id === "T2") && after.filter((r) => r.y <= 3 && r.x <= 3).every((r) => r.entry_id === null), J(after.filter((r) => r.entry_id)));
   const api = (await client(A).get("/tiled/api/board")).data;
   const one = api.tiles.find((t) => t.entry === "T1"), blank = api.tiles.find((t) => t.entry === null);
-  d1(state, `UPDATE tiles SET entry_id = 'T1' WHERE game_id = '${gid}' AND x = 9 AND y = 9; INSERT OR IGNORE INTO tiles (game_id, x, y, z, charted_at, entry_id) VALUES ('${gid}', 8, 8, 0, 'x', 'T2')`);
+  d1(state, `INSERT OR REPLACE INTO tiles (game_id, x, y, z, charted_at, entry_id) VALUES ('${gid}', 9, 9, 0, 'x', 'T1'); INSERT OR IGNORE INTO tiles (game_id, x, y, z, charted_at, entry_id) VALUES ('${gid}', 8, 8, 0, 'x', 'T2')`);
   const api2 = (await client(A).get("/tiled/api/board")).data;
   const t1 = api2.tiles.find((t) => t.entry === "T1") || one, t2 = api2.tiles.find((t) => t.entry === "T2");
   check("a tile with an entry lists entry, name and art url; a blank tile lists nulls",
