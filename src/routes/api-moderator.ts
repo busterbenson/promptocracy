@@ -231,6 +231,7 @@ async function carryPlan(ctx: Ctx, numbersIn: unknown) {
       if (r.status !== "not_applied") return { number: n, ok: false, why: `P${n} is ${r.status}, not not_applied: only a proposal that passed and was sent back can be carried.` };
       if (r.kind === "commission") return { number: n, ok: false, why: `P${n} is a commission: it is approved, never applied.` };
       const again = renumbered(book, r, reserved);
+      if (!again && r.new_num && (reserved.has(String(r.new_num)) || book.byNum[r.new_num])) return { number: n, ok: false, why: `P${n}'s new rule number ${r.new_num} is taken and its block has no free number left.` };
       const final = again ? again.new_num : r.new_num;
       if (final) reserved.add(String(final));
       return {
@@ -263,11 +264,12 @@ export const carry = async (ctx: Ctx) => {
   const stmts: any[] = [];
   for (const i of plan.items as any[]) {
     // Back to passed with nothing left of the night it was sent back from: no commit and no place in that night's order (enacting reads commit_sha),
-    // no reason, no fixes. Its old "returned" notices are renamed (returned-<time>-<id>, so a second carry cannot collide), not deleted, so tonight's outcome notices (ids outcome-/not-applied-) can be written.
+    // no reason, no fixes. Its old "returned" notices are renamed (returned-<time>-<id>, so a second carry cannot collide, and marked read and emailed so a stale "returned" notice is never delivered now), not deleted, so tonight's outcome notices (ids outcome-/not-applied-) can be written.
     stmts.push(env.DB.prepare(
-      `UPDATE proposals SET status = 'passed', not_applied_reason = NULL, fixes = NULL, commit_sha = NULL, apply_seq = NULL${i.renumber ? ", new_num = ?, draft_head = ?, after_text = ?" : ""} WHERE id = ? AND game_id = ? AND status = 'not_applied'`,
-    ).bind(...(i.renumber ? [i.renumber.to, i.renumber.head, i.renumber.after_text] : []), i.id, game.id));
-    stmts.push(env.DB.prepare("UPDATE notifications SET id = 'returned-' || ? || '-' || id WHERE game_id = ? AND (id = 'not-applied-' || ? OR id LIKE 'outcome-' || ? || '-%') AND EXISTS (SELECT 1 FROM proposals WHERE id = ? AND status = 'passed')").bind(now, game.id, i.id, i.id, i.id));
+      `UPDATE proposals SET status = 'passed', not_applied_reason = NULL, fixes = NULL, commit_sha = NULL, apply_seq = NULL${i.renumber ? ", new_num = ?, draft_head = ?, after_text = ?" : ""} WHERE id = ? AND game_id = ? AND status = 'not_applied'
+         AND EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND status = 'open')`,
+    ).bind(...(i.renumber ? [i.renumber.to, i.renumber.head, i.renumber.after_text] : []), i.id, game.id, game.id, game.day));
+    stmts.push(env.DB.prepare("UPDATE notifications SET id = 'returned-' || ? || '-' || id, read_at = COALESCE(read_at, ?), emailed_at = COALESCE(emailed_at, ?) WHERE game_id = ? AND (id = 'not-applied-' || ? OR id LIKE 'outcome-' || ? || '-%') AND EXISTS (SELECT 1 FROM proposals WHERE id = ? AND status = 'passed')").bind(now, now, now, game.id, i.id, i.id, i.id));
     stmts.push(env.DB.prepare(
       `INSERT INTO events (game_id, kind, text, created_at, day, phase, player_id)
        SELECT q.game_id, 'proposal_carried', ?, ?, ?, 'day', q.player_id FROM proposals q WHERE q.id = ? AND q.status = 'passed'`,
@@ -366,8 +368,8 @@ export const rulings = async (ctx: Ctx) => {
   if (!(await authorized(ctx))) return unauthorized();
   const page = await escalationPage(ctx, "e.ruling_owed_at IS NOT NULL AND e.answered_at IS NULL", true);
   if (page instanceof Response) return page;
-  // Who drafted the rulebook's text: every enacted change to it, in the order applied (the last one on a clause is the text it has now).
-  const enacted = ((await ctx.env.DB.prepare("SELECT number, day_ballot AS day, kind, scope, target, new_num, drafted_by FROM proposals WHERE game_id = ? AND status = 'enacted' AND kind NOT IN ('commission', 'action') ORDER BY day_ballot, apply_seq, number").bind(ctx.data.game!.id).all()).results as any[])
+  // Who drafted the rulebook's text: every enacted change to it, in the order applied (the last one on a clause is the text it has now): by the night it was enacted (decided_at), not its ballot, since a carried proposal is enacted a night after the ballot it passed on.
+  const enacted = ((await ctx.env.DB.prepare("SELECT number, day_ballot AS day, kind, scope, target, new_num, drafted_by FROM proposals WHERE game_id = ? AND status = 'enacted' AND kind NOT IN ('commission', 'action') ORDER BY decided_at, apply_seq, number").bind(ctx.data.game!.id).all()).results as any[])
     .map((r) => ({ number: r.number, day: r.day, kind: r.kind, scope: r.scope, target: r.target, new_num: r.new_num ?? null, drafted_by: r.drafted_by }));
   return json({ rulings: page.items, next: page.next, enacted });
 };

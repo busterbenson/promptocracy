@@ -97,6 +97,7 @@ try {
   check("History: one line each, day phase, to the proposer, in plain words, with the renumber said for P1 and P3 only", lines.length === 4 && lines.every((l) => l.day === 3 && l.phase === "day" && /carries to tonight and is applied first, with no new vote\./.test(l.text))
     && /^P1 passed on day 2 but could not be applied\..*voted as new rule 401, which is already a rule; it takes rule 405 instead, and its words are exactly as voted\.$/.test(lines[0].text) && !/instead/.test(lines[1].text) && /takes rule 406 instead/.test(lines[2].text), J(lines));
   check("what the proposer and the others were told when it came back is kept under a new id (returned-<time>-<old id>), so tonight's notices can be written", returned(2).length === 3 && returned(2).every((x) => x.startsWith("returned-")) && returned(3).length === 1 && returned(3)[0].startsWith("returned-"), J([returned(2), returned(3)]));
+  check("the renamed notices are marked read and emailed, so the stale 'returned' text is never delivered now", d1(state, `SELECT COUNT(*) AS n FROM notifications WHERE game_id = '${gid}' AND id LIKE 'returned-%' AND (read_at IS NULL OR emailed_at IS NULL)`)[0].n === 0);
   const again = await modRaw("POST", "carry", { numbers: [1], apply: true });
   check("carrying one that is already passed is refused (409): a second run changes nothing", again.status === 409 && /is passed/.test(again.data.problems[0]) && events("proposal_carried").length === 4);
 

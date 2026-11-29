@@ -314,7 +314,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 ## src/routes/api-moderator.ts (2)
 
 - line 67: `unauthorized`
-- line 441: `num`
+- line 443: `num`
 
 ## src/routes/api-notifications-read.ts (1)
 

@@ -15,7 +15,9 @@ export const nightPending = (alias = "") => `${alias}status = 'passed' AND ${ali
 /**
  * What night n settled: a proposal of its own ballot, or a carried one decided at or after the night began (the day's end), whatever
  * status it has now. Binds three values, n three times. Carried items keep their ballot day, so "decided during night n" is the only
- * thing that says a carried item was part of it. @rule 107.2
+ * thing that says a carried item was part of it. It assumes a carried item's decided_at (when it was sent back) is before the day's end, which holds
+ * because carrying is allowed only while the day is open, and that the night's writes are stamped after it (the clock only moves forward). A day with
+ * no `days` row matches only its own ballot. @rule 107.2
  */
 export const nightDecided = (alias = "") =>
   `(${alias}day_ballot = ? OR (${alias}day_ballot < ? AND ${alias}decided_at >= (SELECT ends_at FROM days WHERE days.game_id = ${alias}game_id AND days.n = ?)))`;
