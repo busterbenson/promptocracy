@@ -149,6 +149,18 @@ export function cryptoRng() {
   return () => (crypto.getRandomValues(buf)[0]) / 4294967296;
 }
 
+/**
+ * The one place the host asks for the random source a rule's `ctx.rng` is (a night's spawns, placements and steps, a join's spawn tile). `pin` is the Worker's RNG_SEED, which only a
+ * local test sets (the host honours it only under DEV_MODE): unset, a real `cryptoRng`; "fixed:0.97", a generator that always answers that number (to force a draw a test
+ * is about); anything else, a `seededRng` of `<pin>:<label>`, where `label` names the draw (the game and the night), so each night differs and a rerun repeats. @rule 101
+ */
+export function rngFor(pin, label = "") {
+  if (!pin) return cryptoRng();
+  const fixed = /^fixed:(\d*\.?\d+)$/.exec(pin);
+  if (fixed) { const v = Math.min(Number(fixed[1]), 0.9999999); return () => v; }
+  return seededRng(`${pin}:${label}`);
+}
+
 // ctx: everything a hook may read, as deep-frozen plain data (the tiles view and rng are functions).
 //   day        the day number (rule 203.1), or null before the game's first day
 //   now        ISO time of the request

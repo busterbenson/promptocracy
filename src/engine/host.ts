@@ -16,7 +16,7 @@ import { endGameStatements } from "../lib/end";
 import { grantStatements } from "../lib/items";
 import { eatStatements, hurtStatements } from "../lib/creature-items";
 import { tileLabel } from "../lib/geometry.js";
-import { APPLIED_EFFECTS, NO_RULE_GIVES, RuleError, assembleRules, cryptoRng, makeContext, makeTiles } from "./hooks.js";
+import { APPLIED_EFFECTS, NO_RULE_GIVES, RuleError, assembleRules, makeContext, makeTiles, rngFor } from "./hooks.js";
 
 export { RuleError, NO_RULE_GIVES };
 type Bundle = { slug?: string; day?: number; sha?: string; rulesMd: string; settings: any; modules: any[] };
@@ -126,6 +126,9 @@ export async function loadGiven(env: Env, gameId: string, giverId: string, day: 
   return ((await env.DB.prepare("SELECT entry_id, player_id FROM item_moves WHERE game_id = ? AND kind = 'give' AND from_player_id = ? AND day = ? ORDER BY id").bind(gameId, giverId, day).all()).results as any[]).map((r) => ({ entry: r.entry_id, to: r.player_id }));
 }
 
+/** The random source for one draw of a game's rules: the real one, or the test's pin (RNG_SEED, honoured only under DEV_MODE). @rule 101 */
+const rngOf = (env: Env, game: any, what: string) => rngFor(env.DEV_MODE === "1" ? env.RNG_SEED : undefined, `${game.slug ?? game.id}:${what}`);
+
 // A context with no board in it: enough for the questions the turn guard asks (may this player move at all?).
 /** `me` is the acting player's row, so a rule can see their state (rule 603.1). @rule 202.2, 603.1 */
 export function lightContext(game: any, today?: Today, me?: PlayerRow) {
@@ -148,7 +151,7 @@ export async function boardContext(env: Env, game: any, today?: Today) {
   return makeContext({
     day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
-    tiles: makeTiles(tiles), turn: turnOf(game, today), rng: cryptoRng(), biteRules: biteRulesOf(game),
+    tiles: makeTiles(tiles), turn: turnOf(game, today), rng: rngOf(env, game, "board"), biteRules: biteRulesOf(game),
   });
 }
 
@@ -524,7 +527,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const maxId: any = await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM creatures").first(); // creatures.id is one key across every game in the database
   const nextId = (maxId?.m ?? 0) + 1;
   const tiles = makeTiles(await loadTiles(env, game.id));
-  const rng = cryptoRng(), biteRules = biteRulesOf(game);
+  const rng = rngOf(env, game, `night ${n}`), biteRules = biteRulesOf(game);
   // What was built tonight is placed first (rule 701.5), and the night's own rules see it on the board (the creature ids it takes come before theirs).
   const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules };
   const placed = await placeBuilt(env, game, n, makeContext({ ...base, players: ctx.players.map((p: any) => ({ ...p })), creatures: ctx.creatures, structures: ctx.structures }), nextId);
@@ -602,7 +605,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
     }
   }
   if (res.died.length) {
-    const after = makeContext({ day: game.day || null, now, settings: ctx.settings, tiles, rng: cryptoRng(), catalog: ctx.catalog,
+    const after = makeContext({ day: game.day || null, now, settings: ctx.settings, tiles, rng: rngOf(env, game, `night ${n} ending`), catalog: ctx.catalog,
       players: res.players.map((p: any) => ({ ...p })), creatures: res.creatures.map((c: any) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: false })), structures: res.structures.map((o: any, i: number) => ({ id: i + 1, ...o })), biteRules });
     const end = rules.ending(after, { died: res.died });
     if (end) stmts.push(...endGameStatements(env, game, n, { ending: end.ending, player: end.player, reason: end.reason }, end.player ? names.get(end.player)?.name ?? null : null, now, open, ob));

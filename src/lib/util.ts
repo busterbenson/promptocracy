@@ -8,6 +8,8 @@ export type Env = {
   EMAIL?: { send(msg: any): Promise<any> };
   RESEND_API_KEY?: string;
   DEV_MODE?: string;
+  // The tests' pin on every random choice a rule makes (src/engine/hooks.js rngFor): a seed, or "fixed:0.5". Honoured only under DEV_MODE; unset in production.
+  RNG_SEED?: string;
   MAIL_FROM?: string;
   SITE_URL?: string;
   // The deploy's id (wrangler.toml [version_metadata]); BUILD_ID overrides it (the tests). src/lib/build.js.

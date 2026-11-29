@@ -52,9 +52,9 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 92: `queueNew`
 - line 119: `fail`
 - line 129: `make`
-- line 173: `redrawFailed`
-- line 200: `gateOf`
-- line 205: `kindOfEntry`
+- line 174: `redrawFailed`
+- line 201: `gateOf`
+- line 206: `kindOfEntry`
 
 ## src/lib/auth.ts (6)
 
@@ -238,33 +238,33 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/util.ts (27)
 
-- line 68: `validShape`
-- line 80: `mixHex`
-- line 82: `legacyInfo`
-- line 86: `colorInfo`
-- line 87: `isOfferedColor`
-- line 90: `colorOf`
-- line 96: `who`
-- line 105: `json`
-- line 115: `readJson`
-- line 124: `base64url`
-- line 130: `randomToken`
-- line 132: `sha256Hex`
-- line 139: `normCode`
-- line 141: `validEmail`
-- line 144: `normEmail`
-- line 148: `cleanName`
-- line 155: `esc`
-- line 160: `siteUrl`
-- line 170: `validSlug`
-- line 176: `plain`
-- line 177: `validRepo`
-- line 179: `validRulesPath`
-- line 181: `validRef`
-- line 184: `gameBase`
-- line 186: `seatsTaken`
-- line 193: `playersLine`
-- line 199: `seatLimit`
+- line 70: `validShape`
+- line 82: `mixHex`
+- line 84: `legacyInfo`
+- line 88: `colorInfo`
+- line 89: `isOfferedColor`
+- line 92: `colorOf`
+- line 98: `who`
+- line 107: `json`
+- line 117: `readJson`
+- line 126: `base64url`
+- line 132: `randomToken`
+- line 134: `sha256Hex`
+- line 141: `normCode`
+- line 143: `validEmail`
+- line 146: `normEmail`
+- line 150: `cleanName`
+- line 157: `esc`
+- line 162: `siteUrl`
+- line 172: `validSlug`
+- line 178: `plain`
+- line 179: `validRepo`
+- line 181: `validRulesPath`
+- line 183: `validRef`
+- line 186: `gameBase`
+- line 188: `seatsTaken`
+- line 195: `playersLine`
+- line 201: `seatLimit`
 
 ## src/lib/votes.js (1)
 

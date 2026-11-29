@@ -15,7 +15,7 @@ try {
   d1(state, "CREATE TABLE IF NOT EXISTS dev_controls (key TEXT PRIMARY KEY, value TEXT)");
   const setClock = (iso) => d1(state, `INSERT INTO dev_controls (key, value) VALUES ('clock', '${iso}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
   setClock("2026-03-08T19:00:00.000Z");
-  srv = await startServer(state, await freePort(), ["DEV_MODE=1", "SITE_URL=http://mover.test", `RULES_BASE_URL=${stub.base}`]);
+  srv = await startServer(state, await freePort(), ["DEV_MODE=1", "SITE_URL=http://mover.test", `RULES_BASE_URL=${stub.base}`, "RNG_SEED=move-test"]);
   const A = srv.base;
   await join(A, "mover", g.code, { email: "ana@example.com", name: "Ana", color: "teal" });
   await join(A, "mover", g.code, { email: "bo@example.com", name: "Bo", color: "cobalt" });
@@ -26,6 +26,10 @@ try {
   const place = (n, x, y) => d1(state, `UPDATE players SET x = ${x}, y = ${y}, z = 0 WHERE game_id = '${gid}' AND display_name = '${n}'`);
   const events = (kind) => d1(state, `SELECT text, day, phase FROM events WHERE game_id = '${gid}' AND kind = '${kind}' ORDER BY id`);
   const cron = async () => { const r = await fetch(`${A}/__scheduled?cron=*/5+*+*+*+*`, { signal: AbortSignal.timeout(30000) }); await r.text(); };
+  // Every quiet night spawns a hostile creature (602.3) that then hunts the living and bites. This test is about the night's moves, not the hostiles, and a Blob that has chased the
+  // second player for four nights bites them dead (the first is dead from night 3), which ends the game ("Everyone is dead") and night 5 never runs (CI, e68fdde: 5 of 30 seeds do it).
+  // So the creatures a night leaves are taken off the board before the next one; a creature spawns 3 or more tiles from every living player and steps once, so it cannot bite the night it appears.
+  const clearCreatures = () => d1(state, `UPDATE creatures SET gone_day = 0 WHERE game_id = '${gid}' AND gone_day IS NULL`);
   d1(state, `UPDATE games SET status = 'playing' WHERE id = '${gid}'`);
   await client(A).get("/mover/api/day");
 
@@ -39,6 +43,7 @@ try {
 
   console.log("night 2: an uncharted tile is skipped and logged; the night still completes");
   setClock("2026-03-10T07:00:05.000Z");
+  clearCreatures();
   await cron();
   check("the piece stays at the edge (4,0 is uncharted); the refusal is a History line; the next day opened", at(first).x === 3 && events("move_refused").length === 1 && /not charted/.test(events("move_refused")[0].text)
     && d1(state, `SELECT status FROM days WHERE game_id = '${gid}' AND n = 3`)[0]?.status === "open", JSON.stringify([at(first), events("move_refused")]));
@@ -46,11 +51,13 @@ try {
   console.log("night 3: an occupied tile, and a dead player, are skipped and logged");
   place(first, 0, 0); place(second, 1, 0);
   setClock("2026-03-11T07:00:05.000Z");
+  clearCreatures();
   await cron();
   check("the tile east of the first player has a piece on it: not moved, logged as occupied", at(first).x === 0 && events("move_refused").length === 2 && /occupied/.test(events("move_refused")[1].text), JSON.stringify([at(first), events("move_refused")]));
   d1(state, `UPDATE players SET hearts = 0, dead_day = 3 WHERE game_id = '${gid}' AND display_name = '${first}'`);
   place(second, -3, -3);
   setClock("2026-03-12T07:00:05.000Z");
+  clearCreatures();
   await cron();
   check("a dead player's piece lies where it fell: not moved, logged as not living", at(first).x === 0 && events("move_refused").length === 3 && /not living/.test(events("move_refused")[2].text), JSON.stringify([at(first), events("move_refused")]));
 
@@ -59,7 +66,7 @@ try {
   // Given the board as 605 left it, 606 puts the second player on the tile the first just left; given the board the night started with, one tile short of it.
   d1(state, `UPDATE players SET hearts = 3, dead_day = NULL WHERE game_id = '${gid}' AND display_name = '${first}'`);
   // The quiet nights before this one spawned hostile creatures (602.3) that chase the players; clear them so none stands on the tile the check is about.
-  d1(state, `UPDATE creatures SET gone_day = 4 WHERE game_id = '${gid}'`);
+  clearCreatures();
   place(first, 1, 3); place(second, -3, -3);
   setClock("2026-03-13T07:00:05.000Z");
   await cron();
