@@ -1,0 +1,24 @@
+[
+ {
+  "id": "I1",
+  "name": "Pinecone",
+  "kind": "item",
+  "attrs": {
+   "acquired": "708"
+  },
+  "flavor": {},
+  "madeBy": "W11",
+  "day": 0
+ },
+ {
+  "id": "I2",
+  "name": "Flower",
+  "kind": "item",
+  "attrs": {
+   "acquired": "708"
+  },
+  "flavor": {},
+  "madeBy": "W4",
+  "day": 0
+ }
+]
