@@ -752,6 +752,9 @@ button.pill[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 16%,
 .artstrip li{display:flex;flex-direction:column;gap:4px;align-items:flex-start;padding:6px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface)}
 .artstrip li.is-default{border-color:var(--ink-muted)}
 .artthumb{width:64px;height:64px;border-radius:8px;object-fit:cover;display:block;background:var(--surface-2)}
+/* a stored cut-out (rule 801.2, src/lib/art-cuts.ts) is trimmed to its figure: contain it with room round it so it is never cropped; the plate behind it stays */
+.artimg.cut,.artthumb.cut,.chat .slip .mkart.cut{object-fit:contain;padding:6px;box-sizing:border-box}   /* px, not %: a percentage is of the parent's width, not the picture's */
+.artthumb.cut,.hold .artimg.cut{padding:3px}
 
 /* the turn checklist: above the tabs, on every tab, not sticky (rules 103.1, 103.2, 107.1, 202.4) */
 .pzone{padding:16px 24px 0}

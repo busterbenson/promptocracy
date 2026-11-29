@@ -77,6 +77,7 @@
   // player-today, bar-action. They are empty containers here; the CSS hides them while empty. ballot-count and ballot-vote
   // are filled by ballot.js (the Yes / No boxes, drawn in each ballot row and in a rule's card).
   import { ensureDefs } from "/js/pieces.js";
+  import { artSrc, isCut, ART_ADDR } from "/js/art-addr.js";
   import { mountRulebook } from "/js/rulebook.js";
   import { createProposer, diffOf } from "/js/propose.js";
   import { createCards } from "/js/cards.js";
@@ -574,7 +575,7 @@ import { hold } from "/js/busy.js";
     if (!c) return null;
     const chip = (num) => `<button type="button" class="rref" data-seecard="${num}" data-clause="${num}" aria-haspopup="dialog" aria-label="Preview rule ${num}">${num}</button>`;
     const row = (k, v, refs) => `<div class="cs"><dt>${k}</dt><dd>${v}</dd><span class="rr">${refs}</span></div>`;
-    const art = (c.art && /^\/[A-Za-z0-9_-]+\/art\/[0-9a-f]{64}$/.test(c.art) && `<img class="artimg big" src="${esc(c.art)}" alt="${esc(c.name)}">`) || (WS && c.entry && WS.entryArt(c.entry)) || `<span class="arttile" aria-hidden="true">${esc(String(c.name || "?").charAt(0))}</span>`;
+    const art = (c.art && ART_ADDR.test(c.art) && `<img class="artimg big${isCut(c.art, c.cut) ? " cut" : ""}" src="${esc(artSrc(c.art, c.cut))}" alt="${esc(c.name)}">`) || (WS && c.entry && WS.entryArt(c.entry)) || `<span class="arttile" aria-hidden="true">${esc(String(c.name || "?").charAt(0))}</span>`;
     const link = c.entry && WS && WS.entryArt(c.entry) ? `<div class="cs"><dt>Entry</dt><dd><button type="button" class="linkbtn" data-entry="${esc(c.entry)}">${esc(c.entry)} ${esc(c.name)}</button></dd></div>` : "";
     return { cls: "crit", label: c.name, backLabel: c.name,
       html: `<div class="mtop"><div class="cart">${art}</div><h2>${esc(c.name)}</h2><span class="mmeta">${esc(c.kind || spec.kind)}${c.temper ? " · " + esc(c.temper) : ""}</span>${c.resting ? '<span class="mpill">Resting</span>' : ""}</div><dl class="cstats">${T.rows(c, chip, row).join("")}${link}</dl>` };
