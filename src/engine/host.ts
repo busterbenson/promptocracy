@@ -68,6 +68,12 @@ export async function loadHeld(env: Env, gameId: string): Promise<Held> {
   return held;
 }
 
+/** The once-grants already given, "<once id>|<player id>" (rule 704.1; capability `item-grants`): a grant with `once` is recorded in item_moves as `rule:<id>`. @rule 704.1 */
+export async function loadOnceGrants(env: Env, gameId: string): Promise<string[]> {
+  const rows = (await env.DB.prepare("SELECT grant_id, player_id FROM item_moves WHERE game_id = ? AND grant_id LIKE 'rule:%'").bind(gameId).all()).results as any[];
+  return rows.map((r) => `${String(r.grant_id).slice(5)}|${r.player_id}`);
+}
+
 /** The items each creature on the board holds, by creature id (rule 704.1; capability `creature-items`). @rule 704.1 */
 export async function loadCreatureHeld(env: Env, gameId: string): Promise<Record<number, Record<string, number>>> {
   const held: Record<number, Record<string, number>> = {};
@@ -248,6 +254,25 @@ export function checkGiveCreature(game: any, ctx: any, giver: { ref: string }, c
   }
 }
 
+/**
+ * A structure leaves the board in an action's batch (rule 701.5; capability `structures`): one History line and `gone_day` set. The line is written first and is the guard: its text is NULL
+ * (a NOT NULL violation that rolls the whole batch back, as a move's guard does) unless the structure is still on the board, so two actions racing for one structure cannot both take it,
+ * and a grant the rule returns with the remove is never given twice. @rule 701.5
+ */
+export function removeStatements(env: Env, game: any, st: { id: number; entry: string; x: number; y: number; z: number }, o: { now?: string } = {}) {
+  const now = o.now ?? nowIso();
+  const name = catalogOf(game).find((e: any) => e.id === st.entry)?.name ?? st.entry;
+  const day = game.day || 0;
+  return [
+    env.DB.prepare(
+      `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args)
+       SELECT g.id, 'structure_removed', CASE WHEN EXISTS (SELECT 1 FROM structures s WHERE s.game_id = g.id AND s.id = ? AND s.gone_day IS NULL) THEN ? ELSE NULL END, ?, ?, ${game.day ? "'day'" : "NULL"}, 'removed', json_object('entry', ?, 'structure', ?)
+       FROM games g WHERE g.id = ?`,
+    ).bind(st.id, `${name} on ${tileLabel(st.x, st.y, st.z)} is gone.`, now, game.day || null, st.entry, st.id, game.id),
+    env.DB.prepare("UPDATE structures SET gone_day = ? WHERE game_id = ? AND id = ? AND gone_day IS NULL").bind(day, game.id, st.id),
+  ];
+}
+
 // Runs the game's afterAction hooks and turns the effects into D1 statements for the action's own batch.
 /** @rule 504, 701.1, 704.1 */
 export function afterActionStatements(env: Env, game: any, ctx: any, actor: { ref: string }, action: any, now = nowIso()) {
@@ -255,7 +280,7 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   const tileEntries = new Set<string>(catalogOf(game).filter((e: any) => e.kind === "tile").map((e: any) => e.id));
   // What the action's own effects have already taken from a creature in this list (an eat) and its hearts after each hurt (rules 601.3, 704.1): the holdings and hearts the effects see are the ctx's plus the give
   // the same batch makes, less what an earlier effect in the list took, so two eats of one Flower, or a hurt past 0, are refused rather than dropped.
-  const ate = new Map<string, number>(), hearts = new Map<number, number | null>();
+  const ate = new Map<string, number>(), hearts = new Map<number, number | null>(), removedNow = new Set<number>();
   const creatureCatalog = catalogOf(game);
   for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
@@ -285,12 +310,22 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
       }
       continue;
     }
+    if (e.type === "remove") {
+      // A structure leaves the board (rule 701.5): the rule picked it from ctx.structures, so a mismatch is the rule's bug. Each structure once per action.
+      const st = (ctx.structures ?? []).find((o: any) => o.id === e.target.structure);
+      if (!st) throw new RuleError(0, "afterAction", new Error(`remove names structure ${e.target.structure}, which is not on the board`));
+      if (removedNow.has(st.id)) throw new RuleError(0, "afterAction", new Error(`remove names structure ${st.id} twice`));
+      removedNow.add(st.id);
+      stmts.push(...removeStatements(env, game, st, { now }));
+      continue;
+    }
     if (e.type === "grant") {
       // A grant names a player of the game and an item entry of the catalog (rule 704.1): the rule picked both from ctx, so a mismatch is the rule's bug.
       const item = itemEntriesOf(game).find((i) => i.id === e.entry);
       if (!item) throw new RuleError(0, "afterAction", new Error(`grant names ${e.entry}, which is not an item entry of the catalog`));
       if (!ctx.players.some((p: any) => p.ref === e.player)) throw new RuleError(0, "afterAction", new Error(`grant names ${e.player}, who is not a player of the game`));
-      stmts.push(...grantStatements(env, game, e.player, item, e.count, { now }));
+      // A once-grant is skipped for a player who already has it, by the statements' own guard (rule 704.1).
+      stmts.push(...grantStatements(env, game, e.player, item, e.count, e.once ? { now, grantId: `rule:${e.once}`, skipIfGiven: true } : { now }));
       continue;
     }
     for (const t of e.tiles) {
@@ -298,6 +333,23 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
       if (t.entry != null && !tileEntries.has(t.entry)) throw new RuleError(0, "afterAction", new Error(`chart names ${t.entry}, which is not a tile entry of the catalog`));
       stmts.push(chartTile(env, game.id, t.x, t.y, t.z, now, t.entry ?? null));
     }
+  }
+  return stmts;
+}
+
+/**
+ * The statements for what the game's onJoin rules give a player who has just joined (rule 704.1; capability `item-grants`): the grants, written in ONE batch by the caller after the
+ * join's own History line. `ctx` is the board with the joiner on it. A once-grant the player already has is skipped by the statements' guard. A bad grant (an unknown item, a player
+ * who is not in the game) is the rule's error, thrown for the caller to log: a join is never undone by it.
+ * @rule 704.1
+ */
+export function joinStatements(env: Env, game: any, ctx: any, playerId: string, now = nowIso()) {
+  const stmts: any[] = [];
+  for (const e of rulesFor(game).onJoin(ctx, { ref: playerId })) {
+    const item = itemEntriesOf(game).find((i) => i.id === e.entry);
+    if (!item) throw new RuleError(e.rule ?? 0, "onJoin", new Error(`grant names ${e.entry}, which is not an item entry of the catalog`));
+    if (!ctx.players.some((p: any) => p.ref === e.player)) throw new RuleError(e.rule ?? 0, "onJoin", new Error(`grant names ${e.player}, who is not a player of the game`));
+    stmts.push(...grantStatements(env, game, e.player, item, e.count, { now, rule: e.rule, grantId: e.once ? `rule:${e.once}` : null, skipIfGiven: !!e.once }));
   }
   return stmts;
 }
@@ -539,7 +591,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const rows = await loadCreatures(env, game.id);
   const resting = new Map<number, boolean>(ctx.creatures.map((c: any) => [c.id, c.resting]));
   const board = createBoard({
-    n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures,
+    n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures, granted: await loadOnceGrants(env, game.id),
     players: ctx.players.map((p: any) => ({ ...p })),
     creatures: rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, restsNight: c.rests_night, resting: !!resting.get(c.id), items: ctx.creatures.find((k: any) => k.id === c.id)?.items ?? {} })),
   });
@@ -570,9 +622,18 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
       byId.set(op.id, op);
       stmts.push(env.DB.prepare(`INSERT INTO creatures (id, game_id, entry_id, x, y, z, hearts, appeared_day) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${open}`).bind(op.id, game.id, op.entry, op.x, op.y, op.z, op.hearts, n, ...ob));
       ev("appeared", `${entryName(op.entry)} appeared at ${tileOf(op.x, op.y, op.z)}.`, "appeared", { creature: op.id, entry: op.entry }, null);
+    } else if (op.op === "grant") {
+      // A rule gave a player items at night (rule 704.1): they hold them when the next day opens. A once-grant is recorded as `rule:<id>` and skipped for a player who has it.
+      const item = itemEntriesOf(game).find((i) => i.id === op.entry);
+      if (!item) throw new RuleError(op.rule ?? 0, "night", new Error(`grant names ${op.entry}, which is not an item entry of the catalog`));
+      stmts.push(...grantStatements(env, game, op.player, item, op.count, { now, rule: op.rule, grantId: op.once ? `rule:${op.once}` : null, skipIfGiven: !!op.once, night: { n, open, ob, seq: NEXT_NIGHT_SEQ } }));
     } else if (op.op === "place") {
       stmts.push(env.DB.prepare(`INSERT INTO structures (game_id, entry_id, x, y, z, w, h, placed_day) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${open}`).bind(game.id, op.entry, op.x, op.y, op.z, op.w, op.h, n, ...ob));
       ev("placed", `${entryName(op.entry)} was placed at ${tileOf(op.x, op.y, op.z)}.`, "placed", { entry: op.entry }, null);
+    } else if (op.op === "remove") {
+      // A rule took a structure off the board (rule 701.5): it is gone from the next day on, and History says where.
+      stmts.push(env.DB.prepare(`UPDATE structures SET gone_day = ? WHERE game_id = ? AND id = ? AND gone_day IS NULL AND ${open}`).bind(n, game.id, op.structure, ...ob));
+      ev("structure_removed", `${entryName(op.entry)} on ${tileOf(op.x, op.y, op.z)} is gone.`, "removed", { entry: op.entry, structure: op.structure }, null);
     } else if (op.op === "step") {
       stmts.push(env.DB.prepare(`UPDATE creatures SET x = ?, y = ?, z = ? WHERE game_id = ? AND id = ? AND ${open}`).bind(op.x, op.y, op.z, game.id, op.id, ...ob));
     } else if (op.op === "move") {
