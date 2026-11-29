@@ -18,6 +18,7 @@
 //      the game unlocked, in one batch
 import { NEXT_NIGHT_SEQ, bundleFor, enactStatements, nightBoardStatements, refusedActions } from "../engine/host";
 import { getSettings, validTimeZone } from "./settings.js";
+import { nightDecided, nightDecidedBinds, nightPending } from "./carry.js";
 import { Env, nowIso } from "./util";
 
 export type DayRow = { game_id: string; n: number; starts_at: string; ends_at: string; status: string; electorate?: number | null; locked_at: string | null; deadline_at?: string | null; last_error: string | null };
@@ -213,7 +214,7 @@ export async function countBallot(env: Env, game: any, day: DayRow, nowMs: numbe
     ...(builder ? startStatements(env.DB, game, day.n, now) : []),
     env.DB.prepare(
       `UPDATE days SET status = 'processing', deadline_at = ? WHERE game_id = ? AND n = ? AND status = 'locked'
-         AND (EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'passed')${builder ? " OR EXISTS (SELECT 1 FROM tickets WHERE game_id = ? AND state = 'Building')" : ""})`,
+         AND (EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND ${nightPending()})${builder ? " OR EXISTS (SELECT 1 FROM tickets WHERE game_id = ? AND state = 'Building')" : ""})`,
     ).bind(deadline, game.id, day.n, game.id, day.n, ...(builder ? [game.id] : [])),
   ]);
   // Read back what is stored, not what this run computed: an overlapping run may have counted the ballot first.
@@ -259,10 +260,10 @@ export async function announceCount(env: Env, game: any, n: number, nowMs: numbe
 export async function announceOutcomes(env: Env, game: any, n: number, nowMs: number) {
   const rows = (await env.DB.prepare(
     `SELECT q.*, p.display_name AS name FROM proposals q JOIN players p ON p.game_id = q.game_id AND p.id = q.player_id
-     WHERE q.game_id = ? AND q.day_ballot = ? AND q.status IN ('enacted', 'not_applied')
+     WHERE q.game_id = ? AND ${nightDecided("q.")} AND q.status IN ('enacted', 'not_applied')
        AND NOT EXISTS (SELECT 1 FROM notifications x WHERE x.game_id = q.game_id AND x.kind = 'proposal_outcome' AND x.id LIKE 'outcome-' || q.id || '-%')
      ORDER BY q.number`,
-  ).bind(game.id, n).all()).results as any[];
+  ).bind(game.id, ...nightDecidedBinds(n)).all()).results as any[];
   if (!rows.length) return;
   const book = rows.some((r) => r.kind === "mark") ? parseBook(bundleFor(game).bundle.rulesMd) : null;
   const now = nowIso(nowMs);
@@ -304,12 +305,12 @@ async function readyNotices(env: Env, game: any, ids: string[]) {
 // refuses to close a day that still has a passed proposal or a build waiting.
 /** @rule 106.5, 107.1, 107.6, 107.7, 107.8, 803.2, 803.3, 803.4 */
 export async function awaitModerator(env: Env, game: any, day: DayRow, nowMs: number): Promise<StepResult> {
-  const left: any = await env.DB.prepare("SELECT COUNT(*) AS n FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'passed' AND kind != 'action'").bind(game.id, day.n).first();
-  const timedOut: any = await env.DB.prepare("SELECT COUNT(*) AS n FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'not_applied' AND not_applied_reason IN (?, ?, ?)").bind(game.id, day.n, DEADLINE_REASON, DEPLOY_REASON, ENACT_REASON).first();
+  const left: any = await env.DB.prepare(`SELECT COUNT(*) AS n FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind != 'action'`).bind(game.id, day.n).first();
+  const timedOut: any = await env.DB.prepare(`SELECT COUNT(*) AS n FROM proposals q WHERE q.game_id = ? AND ${nightDecided("q.")} AND q.status = 'not_applied' AND q.not_applied_reason IN (?, ?, ?)`).bind(game.id, ...nightDecidedBinds(day.n), DEADLINE_REASON, DEPLOY_REASON, ENACT_REASON).first();
   const builds = builderOn(game) ? await owedCount(env.DB, game.id, day.n) : 0;
   if (!(left?.n > 0) && !(builds > 0)) {
     // Nothing for the moderator tonight: the passed actions (rule 103.8) are applied now, by the site, from the rules as they stand.
-    const acts: any = await env.DB.prepare("SELECT COUNT(*) AS n FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'passed' AND kind = 'action'").bind(game.id, day.n).first();
+    const acts: any = await env.DB.prepare(`SELECT COUNT(*) AS n FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind = 'action'`).bind(game.id, day.n).first();
     if (acts?.n > 0) await enactActions(env, game, day, nowMs);
     return timedOut?.n > 0 ? "timed_out" : "done";
   }
@@ -357,7 +358,7 @@ export async function awaitModerator(env: Env, game: any, day: DayRow, nowMs: nu
 /** @rule 107.7, 803.4 */
 async function notApplyRemaining(env: Env, game: any, day: DayRow, nowMs: number, reason: string) {
   const now = nowIso(nowMs);
-  const passed = (await env.DB.prepare("SELECT id, number, player_id FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'passed' AND kind != 'action' ORDER BY number").bind(game.id, day.n).all()).results as any[];
+  const passed = (await env.DB.prepare(`SELECT id, number, player_id FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind != 'action' ORDER BY number`).bind(game.id, day.n).all()).results as any[];
   if (passed.length) await env.DB.batch(passed.flatMap((q) => notAppliedStatements(env, game, q, reason, now)));
   // The night's builds still owed are not built tonight, which is not a failure (rule 803.4): at the deadline, with its reason; after a claim
   // whose deploy never went live (or whose unlock failed), because the night's changes are not live.
@@ -383,7 +384,7 @@ async function enactActions(env: Env, game: any, day: DayRow, nowMs: number) {
     const deadline = Date.parse(fresh?.deadline_at || "") || deadlineAfter(timeZoneOf(game), Date.parse(day.ends_at));
     if (nowMs < deployDeadline(deadline)) throw e;
     console.error(`midnight ${game.slug} day ${day.n}: the actions could not be applied past the deadline:`, (e as any)?.message || e);
-    const left = (await env.DB.prepare("SELECT id, number, player_id FROM proposals WHERE game_id = ? AND day_ballot = ? AND status = 'passed' AND kind = 'action' ORDER BY number").bind(game.id, day.n).all()).results as any[];
+    const left = (await env.DB.prepare(`SELECT id, number, player_id FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind = 'action' ORDER BY number`).bind(game.id, day.n).all()).results as any[];
     await env.DB.batch(left.flatMap((q) => notAppliedStatements(env, game, q, ENACT_REASON, nowIso(nowMs))));
   }
 }
@@ -510,8 +511,8 @@ export async function finalizeDay(env: Env, game: any, day: DayRow, nowMs: numbe
   await env.DB.batch([
     env.DB.prepare(
       `UPDATE days SET status = ?, processed_at = ?, last_error = NULL WHERE game_id = ? AND n = ? AND status IN ('locked', 'processing', 'deploying')
-         AND NOT EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND day_ballot = ? AND status IN ('on_ballot', 'passed'))${builder ? ` AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.game_id = ? AND ${OWES_SQL})` : ""}`,
-    ).bind(end, now, game.id, day.n, game.id, day.n, ...(builder ? [game.id, day.n] : [])),
+         AND NOT EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND ((day_ballot = ? AND status = 'on_ballot') OR (${nightPending()})))${builder ? ` AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.game_id = ? AND ${OWES_SQL})` : ""}`,
+    ).bind(end, now, game.id, day.n, game.id, day.n, day.n, ...(builder ? [game.id, day.n] : [])),
     env.DB.prepare(
       `INSERT OR IGNORE INTO days (game_id, n, starts_at, ends_at, status, electorate)
        SELECT ?, ?, ?, ?, 'open', (SELECT COUNT(*) FROM players p WHERE p.game_id = ? AND p.dead_day IS NULL)

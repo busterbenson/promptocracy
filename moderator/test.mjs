@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
-import { ALLOWED, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
+import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
 import { checkRulebook, interpretedTags } from "../src/engine/rulesmd.js";
 
 let pass = 0, fail = 0;
@@ -1242,12 +1242,13 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
 
   // catalog: appended entries
   const cat0 = [{ id: "I1", name: "Flower", kind: "item", attrs: {}, madeBy: "W4" }];
-  const chest = { id: "S1", name: "Treasure Chest", kind: "structure", attrs: { size: "1x1" }, madeBy: "P28" };
+  const chest = { id: "S1", name: "Treasure Chest", kind: "structure", attrs: { size: "1x1" }, madeBy: "P28", day: 6 };
   const cloak = { id: "I2", name: "Invisible cloak", kind: "item", attrs: {}, madeBy: "P28" };
-  const withCat = (after) => ps(afterP, { changed: ["RULES.md", "catalog.json"], beforeCatalog: cat0, afterCatalog: after, p: { ...pp, number: 28 } });
+  const withCat = (after) => ps(afterP, { changed: ["RULES.md", "catalog.json"], beforeCatalog: cat0, afterCatalog: after, day: 6, p: { ...pp, number: 28 } });
   check("M1 catalog: a proposal appending a structure and an item with madeBy passes", catalogAppendProblems(cat0, [...cat0, chest, cloak], "P28").length === 0, J(catalogAppendProblems(cat0, [...cat0, chest, cloak], "P28")));
   check("M1 catalog: scopeProblems accepts the append (no 'not part of the rule' problem)", !withCat([...cat0, chest, cloak]).some((x) => /catalog\.json/.test(x)), J(withCat([...cat0, chest, cloak])));
   check("M1 gate: in a game with no rule 107.10 a proposal may not append catalog entries", ps(afterP, { beforeMd: pb("", false), changed: ["RULES.md", "catalog.json"], beforeCatalog: cat0, afterCatalog: [...cat0, chest, cloak], p: { ...pp, number: 28 } }).some((x) => /catalog\.json is not part of the rule/.test(x)));
+  check("M1 catalog: a structure without the night's day fails (it would never be placed); with it, passes", catalogAppendProblems(cat0, [...cat0, { ...chest, day: undefined }, cloak], "P28", 6).some((x) => /day 6/.test(x)) && catalogAppendProblems(cat0, [...cat0, chest, cloak], "P28", 6).length === 0);
   check("M1 catalog: editing an existing entry fails", catalogAppendProblems(cat0, [{ ...cat0[0], name: "Rose" }, chest], "P28").some((x) => /changed or removed/.test(x)));
   check("M1 catalog: removing an entry fails", catalogAppendProblems(cat0, [], "P28").some((x) => /changed or removed/.test(x)));
   check("M1 catalog: an entry without the proposal's madeBy fails", catalogAppendProblems(cat0, [...cat0, { ...cloak, madeBy: "P29" }], "P28").some((x) => /madeBy "P28"/.test(x)));
@@ -1283,6 +1284,11 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
   const tc = await night({ scenario: { apply: { 4: { action: "ops", ops: [{ replace: ["RULES.md", "## 500.", "### 405 Bonus [m]\n**405.1** You get 1 more point when your proposal is applied.\n\n## 500."] }] } } }, state: { job: job([pCol]) }, opts: { audit: false } });
   const oc = tc.claims[0]?.outcomes[0];
   check("night: an add whose number is taken lands renumbered (405), and the repair is in the night log", oc?.applied === true && J(nightLines(tc, "repairs")).includes("405 instead of 403") && nightLines(tc, "renumbered").some((e) => e.new_num === "405"), J([oc, nightLines(tc, "repairs")]));
+  check("night: the claim carries the number it applied the add under (405), with its head and text, so the stored proposal gets it", oc?.new_num === "405" && /rule 405 to block 400/.test(oc.draft_head) && oc.after_text === "405.1 You get 1 more point when your proposal is applied.", J(oc));
+  const resumed = renumberedFromRepairs(pCol, [{ what: "numbered the new rule 405 instead of 403", why: "" }]);
+  const viaBody = repairsOfBody(repairsBlock([{ what: "set the clause number to 405.1", why: "the draft numbered it differently" }, unit.repair]) + "Proposal: P4\n");
+  check("night resumed after a crash: the repair line survives the commit message round trip (two repairs) and gives the renumber back", renumberedFromRepairs(pCol, viaBody)?.new_num === "405", J(viaBody));
+  check("night resumed after a crash: the renumber is read back from the commit's repair line, so the claim still carries it", resumed?.new_num === "405" && resumed.after_text.startsWith("405.1 ") && renumberedFromRepairs(pCol, []) === null && renumberedFromRepairs({ ...pCol, new_num: "406" }, [{ what: "numbered the new rule 405 instead of 403", why: "" }]) === null, J(resumed));
 }
 
 console.log(`${pass} passed, ${fail} failed`);

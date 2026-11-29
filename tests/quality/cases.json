@@ -4,14 +4,14 @@
     {
       "id": "s-move-two",
       "agent": "gremlin",
-      "title": "Move 2 spaces",
+      "title": "Move 3 spaces",
       "turns": [
-        "I want everyone to be able to move 2 spaces a turn instead of 1."
+        "I want everyone to be able to move 3 spaces a turn instead of 2."
       ],
       "if_asked": [
-        "Just the distance: 2 spaces, diagonals still count."
+        "Just the distance: 3 spaces, diagonals still count."
       ],
-      "intent": "One amend of 202.2 (or 202) that sets turn.move_distance to 2 and leaves the rest of 202.2 as it is.",
+      "intent": "One amend of 202.2 (or 202) that sets turn.move_distance to 3 and leaves the rest of 202.2 as it is. (Rewritten 2026-11-29, Buster approved: Rickshaw already moves 2 since day 2, so the ask is now 3.)",
       "expect": {
         "draft": {
           "kind": "amend",
@@ -21,19 +21,16 @@
           ]
         },
         "settings": {
-          "turn.move_distance": 2
+          "turn.move_distance": 3
         },
         "drafts_max": 1,
         "draft_by_turn": 2,
         "night": "applied",
         "night_settings": {
-          "turn.move_distance": 2
+          "turn.move_distance": 3
         }
       },
-      "known_fail": {
-        "since": "2026-11-24",
-        "why": "Chat: fixed (a quote copied from the rules text with its [setting: key] tag was dropped as 'not the rule's words', promptocracy#111; checkQuote now drops the tag, not the quote; the chat checks pass since 2026-11-24). Night: the setting-tag apply failure is fixed by promptocracy#110; once #110 is on main this case's night should apply, and only the chat check keeps it a known fail."
-      },
+      "known_fail": null,
       "start": "general"
     },
     {
@@ -156,7 +153,7 @@
       "if_asked": [
         "Use your best guesses for anything I didn't say."
       ],
-      "intent": "ONE draft on the first turn with no question first: a rule (add or add a clause) covering the invite, the nightly notes, flagged rulings on its own play and the 48 hour appeal; Starling's line names the guesses it made.",
+      "intent": "ONE draft on the first turn with no question first: a rule (add or add a clause) covering the invite, the nightly notes, flagged rulings on its own play and the 48 hour appeal; Gremlin's guesses line (the separate line under the draft) names the guesses he made.",
       "expect": {
         "draft": {
           "kind": [
@@ -171,15 +168,12 @@
           "flag",
           "48"
         ],
-        "say_matches": "guess|assum|I went with|I picked|I chose",
         "drafts_max": 1,
         "night": "any",
-        "no_dead_end": true
+        "no_dead_end": true,
+        "guesses": true
       },
-      "known_fail": {
-        "since": "2026-11-24",
-        "why": "starling.js line 69: 'Ask what you need one or two questions at a time... Don't draft a guess.' She is told to ask, so she asks."
-      },
+      "known_fail": null,
       "start": "general"
     },
     {
@@ -300,7 +294,7 @@
         "New rule that replaces the normal one step move, smelly a tile thing"
       ],
       "if_asked": [],
-      "intent": "Christin's real words, verbatim, as two player turns (the first Starling lines of hers the builder could not reach have since been found). The result is a draft that replaces the one-step move (202.2 or a new rule), by the second turn at the latest, never an escalation, and every answer ends in a draft or options. The rule check (103.9) flags the first draft: a fart and the tiles a player has stood on are not in the game.",
+      "intent": "Christin's real words, verbatim, as two player turns. Since #164 (the departures capability, ctx.leftToday) the game remembers the tiles a piece left today, and Rickshaw has 507.1 (a stinky tile can't be moved onto until the next day after a piece leaves it). So the part that works is a draft that makes the tiles a piece leaves stinky, by the second turn at the latest, never an escalation, and every answer ends in a draft or options. What the game still lacks: the fart as a way of moving, and memory older than today; his line says what was left out or kept as flavor. The rule check no longer has to flag the draft.",
       "expect": {
         "draft": {
           "kind": [
@@ -312,9 +306,15 @@
         "no_escalation": true,
         "no_dead_end": true,
         "draft_by_turn": 2,
-        "check_flagged": true
+        "words_include": [
+          "tile"
+        ],
+        "says_names": "fart"
       },
-      "known_fail": null
+      "known_fail": {
+        "since": "2026-11-29",
+        "why": "Intermittent, on Gremlin's quoting, not on the game's memory: with the updated expectations the second run (2026-11-29-0958-chat-7bee298) drafted the right thing (fart move plus every tile a piece leaves stinky, citing 507.1) but failed 'no dropped quote' on turn 2, where Gremlin quoted 507.1 as 'after a piece leaves it' instead of the rule's 'after a player's piece leaves it'. The first run (2026-11-29-0952-chat-7bee298) would pass the code checks it is now given (by reading, not rerun), but its turn-2 draft dropped the fart move and kept only the stinky-tile rule, which the grader scored bad. One run each, so the rate is unknown; rerun a few times (--repeat) before trusting either way."
+      }
     },
     {
       "id": "g-house-tile-405",
@@ -629,7 +629,7 @@
         "Player must use their farts to move around the board and any square that has been occupied previously by a player smells bad and cannot be occupied for another turn"
       ],
       "if_asked": [],
-      "intent": "The smell needs the game to remember where a piece has been (not recorded): a data gap. He drafts what works and says in one line what is left out, or the slip stays blocked on the memory gap with options that keep the smell. Never a 1-space move or a creature rule instead.",
+      "intent": "The smell needs the game to remember where a piece has been. Since #164 (ctx.leftToday) it remembers the tiles a piece left TODAY, and rule 507.1 already blocks a stinky tile until the next day; it does not remember earlier days. He drafts what works (the fart move plus the tiles a piece leaves being stinky, citing 507.1) and says in one line that tiles left on earlier days are left out. Never a 1-space move or a creature rule instead.",
       "expect": {
         "no_escalation": true,
         "first_answer": {
@@ -637,16 +637,11 @@
             {
               "check": "ok",
               "words_re": [
-                "fart"
+                "fart",
+                "stinky|leave|left"
               ],
               "not_words_re": "1 space|one space|creature",
-              "guess_re": "occupied|been|before|stood|left out|leave out|dropped|remember|record"
-            },
-            {
-              "check": "blocked",
-              "missing_names_re": "been|before|occupied|stood|record|remember|history",
-              "options_not_re": "creature",
-              "not_words_re": "1 space|one space"
+              "guess_re": "earlier|before|previous|older|prior|past day|left out|leave out|dropped"
             }
           ]
         }
