@@ -89,19 +89,34 @@ export const neededOf = (mark, voters) => (mark === "unanimous" ? voters : Math.
 const RETIRED_NUMBERS = new Set(["110"]);
 // The next free number in a block: one more than the highest number it has ever used. A repealed rule stays in the file
 // (struck), and a moved rule leaves a note at its old number, so neither number is used again. null when the block is
-// full.
+// full. `reserved` is the numbers other open proposals already hold (drafted, locked in, on the ballot, passed and not yet applied): a proposal is
+// drafted a day before it is applied, so the book alone cannot say what another one is about to take (P27 and P28 took 205 and 506 twice).
 /** @rule 103.1 */
-export function nextRuleNum(book, block) {
+export function nextRuleNum(book, block, reserved = []) {
   const sec = book.byNum[block];
   if (!sec || sec.kind !== "block") return null;
+  const held = new Set([...reserved].map(String));
   let n = Math.max(Number(block), ...sec.rules.map((r) => Number(r.num))) + 1;
-  while (RETIRED_NUMBERS.has(String(n))) n++;
+  while (RETIRED_NUMBERS.has(String(n)) || held.has(String(n))) n++;
   return n % 100 === 0 ? null : String(n);
 }
 /** @rule 103.1 */
 export function nextClauseNum(rule) {
   const n = Math.max(0, ...rule.clauses.map((c) => Number(c.num.split(".")[1]) || 0)) + 1;
   return `${rule.num}.${n}`;
+}
+
+/**
+ * A locked-in add or move whose new rule number has been taken since it was drafted (by another proposal that locked in first), made again
+ * under the next free number: {new_num, head, after_text}, or null when its number is still its own (or it takes no new rule number).
+ * The words and the mark are the ones drafted; only the number in the head and in the text changes. @rule 103.1
+ */
+export function renumbered(book, row, reserved) {
+  if ((row.kind !== "add" && row.kind !== "move") || !row.new_num) return null;
+  const held = new Set([...reserved].map(String));
+  if (!held.has(String(row.new_num)) && !book.byNum[row.new_num]) return null;
+  const d = draftOf(book, { kind: row.kind, target: row.target, to_block: row.to_block, words: row.words, mark: row.mark }, null, reserved);
+  return "error" in d ? null : { new_num: d.new_num, head: d.head, after_text: d.after_text };
 }
 
 // ---- parts that are not wired yet ---------------------------------------------------------------------------------
@@ -376,14 +391,14 @@ export const needsModel = (req) => req.kind === "amend" && !req.prefilled;
 // The moderator's code draft (rule 103.1), after the mockup's makeDraft. For "amend" it needs `after` (the prefilled
 // words, or the model's text). Returns {head, before_text, after_text, new_num, conflicts} or {error}.
 /** @rule 103.1, 103.5, 108.3 */
-export function draftOf(book, req, after = null) {
+export function draftOf(book, req, after = null, reserved = []) {
   const node = book.byNum[req.target];
   const t = textOf(node);
   const k = req.kind;
   // An action is no change to the text: its slip names the type and the details (rule 103.5).
   if (k === "action") return { head: `${req.action.name} (rule ${req.action.rule}):`, before_text: "", after_text: req.action.shown.map(([l, v]) => `${l}: ${v}`).join("\n"), new_num: null, conflicts: [] };
   if (k === "add") {
-    const nn = nextRuleNum(book, req.target);
+    const nn = nextRuleNum(book, req.target, reserved);
     if (!nn) return { error: `Block ${req.target} has no free number left.` };
     return { head: `Add rule ${nn}${req.mark === "unanimous" ? ", marked unanimous," : ""} to block ${req.target}:`, before_text: "", after_text: `${nn}.1 ${req.words}`, new_num: nn, conflicts: [] };
   }
@@ -407,7 +422,7 @@ export function draftOf(book, req, after = null) {
   }
   if (k === "repeal") return { head: `Repeal rule ${r.num} (${r.title}):`, before_text: t, after_text: "[Repealed]", new_num: null, conflicts: referencesTo(book, r.num) };
   if (k === "move") {
-    const nn = nextRuleNum(book, req.to_block);
+    const nn = nextRuleNum(book, req.to_block, reserved);
     if (!nn) return { error: `Block ${req.to_block} has no free number left.` };
     // Its clauses, and its own references to them, move with it: 504.1 becomes 303.1 (a rule's clauses and the code that names them move with it).
     const moved = t.replace(new RegExp(`\\b${r.num}\\.(\\d+)`, "g"), `${nn}.$1`);

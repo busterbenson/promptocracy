@@ -33,7 +33,8 @@ script runs them after you and tells you what failed.
    restating: don't add a fact another clause already states.
 3. A new rule's text goes in clause N.1 (N.2 and on for more), never under the title (rule 109.1). Its heading carries its
    mark, `### N Title [m]` or `[u]`: `[u]` only when the proposal's `mark` is `unanimous` (rule 105.2). A moved rule keeps
-   its own mark. Repealing a clause
+   its own mark. The number N in `new_num` is already free: the site gives the next free number when the one drafted was taken
+   by another proposal, and says so in its report. Use `new_num` as given. Never return a proposal because a number is taken. Repealing a clause
    leaves its number empty once the game has started: renumber nothing. A repealed clause's number cites nothing: if
    the draft leaves a citation of it standing, the check fails and the proposal goes back (the proposer should have
    changed the clauses that cite it too, rule 108.3).

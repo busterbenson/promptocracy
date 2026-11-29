@@ -21,7 +21,7 @@ import { DrafterError, draftRewording, drafterReady } from "../lib/drafter";
 import { notify } from "../lib/notify";
 import { commissionsFor } from "../lib/ticket-view";
 import { COMMISSION_SNAPSHOT_SQL } from "../lib/tickets.js";
-import { ACTION_DRAFT_INSERT_SQL, CONFIRMED_TODAY_SQL, CONFIRM_SQL, DRAFT_INSERT_SQL, NOT_WIRED_REASON, WITHDRAW_SQL, conflictSentence, draftOf, markFor, needsModel, normKind, notWiredConflictRefusal, notWiredRefusal, parseBook, proposalLimitMessage, readRequest } from "../lib/proposals.js";
+import { ACTION_DRAFT_INSERT_SQL, CONFIRMED_TODAY_SQL, CONFIRM_SQL, DRAFT_INSERT_SQL, NOT_WIRED_REASON, WITHDRAW_SQL, conflictSentence, draftOf, markFor, needsModel, normKind, notWiredConflictRefusal, notWiredRefusal, parseBook, proposalLimitMessage, readRequest, renumbered } from "../lib/proposals.js";
 import { checkDraft, CHECKED_KINDS, refreshCheck } from "../lib/draft-check";
 import { lockRefusalOf, checkConflictNums } from "../lib/rule-check.js";
 import { catalogFor } from "./api-catalog";
@@ -56,6 +56,19 @@ const limitOf = (game: { slug: string; settings: string }): number => settingsOf
 /** @rule 103.2 */
 const confirmedToday = async (env: any, gameId: string, playerId: string, day: number): Promise<number> =>
   ((await env.DB.prepare(CONFIRMED_TODAY_SQL).bind(gameId, playerId, day).first()) as any)?.n ?? 0;
+
+/**
+ * The new rule numbers other proposals of the game hold (rule 103.1): a proposal is drafted a day before it is applied, so two adds to one block
+ * must not both take the next number in the book. Held: every one locked in, on the ballot, or passed and not yet applied; with `drafts`, also
+ * today's drafts of other players (the same player's own earlier drafts are superseded by the new one, so they hold nothing). `exceptId` is the
+ * proposal asking.
+ * @rule 103.1
+ */
+const reservedNumbers = async (env: any, gameId: string, day: number, playerId: string, exceptId: string | null, drafts: boolean): Promise<string[]> =>
+  (((await env.DB.prepare(
+    `SELECT new_num FROM proposals WHERE game_id = ? AND kind IN ('add', 'move') AND new_num IS NOT NULL AND id != ?
+       AND (status IN ('confirmed', 'on_ballot', 'passed') OR (? = 1 AND status = 'draft' AND day_proposed = ? AND player_id != ?))`,
+  ).bind(gameId, exceptId ?? "", drafts ? 1 : 0, day, playerId).all()).results ?? []) as any[]).map((r) => String(r.new_num));
 
 // The statuses a proposal has once its ballot is counted: only then are its totals shown (rule 104.4).
 export const COUNTED = ["passed", "failed", "enacted", "not_applied", "approved"];
@@ -158,7 +171,7 @@ export async function prepareDraft(env: any, game: any, day: any, turn: any, pla
     const late = turnBlock(game, day, turn, player, "propose", nowMs);
     if (late) return { fail: out(refusalBody(late), late.status) };
   }
-  const d = draftOf(book, req, after);
+  const d = draftOf(book, req, after, await reservedNumbers(env, game.id, game.day, player.id, null, true));
   if ("error" in d) return { fail: out({ error: d.error }, 400) };
   const refused = notWiredRefusal(book, { ...req, ...d, settings });
   if (refused) return { fail: out({ error: refused, drafting: "refused", reason: NOT_WIRED_REASON }, 422) };
@@ -285,6 +298,11 @@ export async function confirm(ctx: Ctx, player: any, id: string, nowMs: number):
   const why = lockRefusal(book, row);
   if (why) return out({ error: why, check: row.rule_check ? JSON.parse(row.rule_check) : null }, 409);
   const mark = markFor(book, row);
+  // Its new rule number may have been taken since it was drafted, by a proposal locked in first (rule 103.1): it takes the next free one, and the slip shows it.
+  const again = renumbered(book, row, await reservedNumbers(env, game.id, game.day, player.id, id, false));
+  if (again) {
+    await env.DB.prepare("UPDATE proposals SET new_num = ?, draft_head = ?, after_text = ? WHERE id = ? AND status = 'draft'").bind(again.new_num, again.head, again.after_text, id).run();
+  }
   const now = nowIso(nowMs), limit = limitOf(game);
   const res = await env.DB.batch([
     env.DB.prepare(
