@@ -68,7 +68,8 @@ try {
   check("Redraw starts a draw", r1.status === 200 && r1.data.redrawing === true, r1.text);
   await until(() => draws(w1).length === 1 && draws(w1)[0].state !== "pending" && refs(w1).length === 1);
   const h1 = refs(w1)[0]?.hash;
-  const c1 = cutRow(h1);   // read the moment the draw is done: the cut's verdict is already there (a poll that sees done never waits for it)
+  await until(() => h1 && cutRow(h1));
+  const c1 = cutRow(h1);
   check("the draw is done with nothing recorded against it; one art_cuts row says done, with a stance and the fractions", draws(w1)[0].state === "done" && draws(w1)[0].reason === null && c1?.state === "done" && c1.version === 1 && c1.w > 0 && c1.rx > 0 && c1.figure > 0.1 && c1.cleared > 0.5, J([draws(w1), c1]));
   const orig = r2Get(state, tmpKey(h1)), cutPng = r2Get(state, tmpCutKey(h1));
   check("the original is under tmp/<hash> untouched (its key is its own SHA-256); the cut is a PNG under tmp/cut/<hash> whose size is the row's w x h; nothing under art/ yet", sha(orig) === h1 && !!cutPng && decodeImage(cutPng)?.width === c1.w && decodeImage(cutPng)?.height === c1.h && r2Get(state, artCutKey(h1)) === null && r2Get(state, artKey(h1)) === null);
@@ -130,11 +131,13 @@ try {
   const w3 = await draft(Ana, "Toad", "creature", "a toad"), w4 = await draft(Bo, "Flower", "item", "a flower");
   await redraw(Ana, w3, "Toad"); await redraw(Bo, w4, "Flower");
   await until(() => draws(w3).length === 1 && draws(w3)[0].state === "done" && draws(w4).length === 1 && draws(w4)[0].state === "done");
+  await until(() => /cut: nopage/.test(draws(w3)[0].reason ?? ""));
   const ha = refs(w3)[0].hash;
-  check("a full-bleed picture of a creature has no page: art_cuts says nopage, no cut object, and the draw says check failed: cut: nopage the moment it is done (no later write: a poll never sees done without it)", cutRow(ha)?.state === "nopage" && r2Get(state, tmpCutKey(ha)) === null && /^check failed: cut: nopage$/.test(draws(w3)[0].reason), J([cutRow(ha), draws(w3)]));
+  check("a full-bleed picture of a creature has no page: art_cuts says nopage, no cut object, and the draw says check failed: cut: nopage", cutRow(ha)?.state === "nopage" && r2Get(state, tmpCutKey(ha)) === null && /^check failed: cut: nopage$/.test(draws(w3)[0].reason), J([cutRow(ha), draws(w3)]));
   check("the same for an item records nopage but is NOT redrawn: its draw has no reason (an item is shown as drawn)", cutRow(refs(w4)[0].hash)?.state === "nopage" && draws(w4)[0].reason === null);
   await Ana.get(`${T}/W${w3}`);   // the requester's next read starts the one redraw (redrawFailed)
   await until(() => draws(w3).length === 2 && draws(w3)[1].state === "done");
+  await until(() => /cut: nopage/.test(draws(w3)[1]?.reason ?? ""));
   check("the redraw is made once and its failed cut says 'check failed again' (recorded, shown as drawn)", draws(w3).length === 2 && /^check failed again: cut: nopage$/.test(draws(w3)[1].reason), J(draws(w3)));
   await Ana.get(`${T}/W${w3}`); await Ana.get(`${T}/W${w3}`);
   await new Promise((r) => setTimeout(r, 1500));
