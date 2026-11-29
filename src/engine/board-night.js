@@ -144,7 +144,7 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
       let fresh = 0;
       return {
         players: [...P.values()].map((p) => ({ ...p })),
-        creatures: C.filter((c) => !c.gone).map((c) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: !!c.resting })),
+        creatures: C.filter((c) => !c.gone).map((c) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: !!c.resting, items: { ...(c.items ?? {}) } })),
         structures: S.map((o) => ({ ...o, id: o.id ?? -1 - fresh++ })),
         nextCreatureId: id,
       };

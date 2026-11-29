@@ -1,5 +1,5 @@
 // GET /<slug>/api/board: the charted tiles and the pieces on them. PUBLIC: no emails, no ids.
-import { boardContext, bundleFor, creatureDrawings, gameSettings, rulesFor, stateOf } from "../engine/host";
+import { boardContext, bundleFor, creatureDrawings, gameSettings, itemEntriesOf, loadCreatureHeld, rulesFor, stateOf } from "../engine/host";
 import { ensureTiles, loadTiles } from "../lib/board";
 import { HASH } from "../lib/art.js";
 import { DIAGONAL_MOVES, SHARED_TILES } from "../lib/board-rules.js";
@@ -14,7 +14,7 @@ const tileArt = (slug: string, e: any): string | null => {
   return typeof key === "string" && HASH.test(key) ? `/${slug}/art/${key}` : null;
 };
 
-/** @rule 501, 601, 602, 603.1, 404, 701.1, 701.5 */
+/** @rule 501, 601, 602, 603.1, 404, 701.1, 701.5, 704.1 */
 export const get = async ({ env, data }: Ctx) => {
   const g = data.game!;
   await ensureTiles(env, g);
@@ -28,6 +28,13 @@ export const get = async ({ env, data }: Ctx) => {
   // The drawing a rule shows for a creature (701.1): the entry its creatureDrawing hook answers, else its own. Asked only when the game has such a rule.
   let drawn: Record<number, string> = {};
   if (rulesFor(g).implementers("creatureDrawing").length) { try { drawn = creatureDrawings(g, await boardContext(env, g)); } catch (e: any) { console.error(e?.message || e); } }   // the public board still answers without the rules' drawings
+  // What each creature holds (rule 704.1; capability `creature-items`): public, like players' holdings. [{entry, name, count}], [] when it holds nothing.
+  const held = await loadCreatureHeld(env, g.id), itemCatalog = itemEntriesOf(g);
+  /** @rule 704.1 */
+  const itemsOf = (id: number) => Object.entries(held[id] ?? {}).flatMap(([entry, count]) => {
+    const e = itemCatalog.find((c) => c.id === entry);
+    return e && count > 0 ? [{ entry, name: e.name ?? entry, count, acquired: (e.attrs as any)?.acquired ?? null }] : [];
+  });
   const S = gameSettings(g);
   return json({
     settings: S, // the board's rules as data: public, like the rules text
@@ -54,7 +61,7 @@ export const get = async ({ env, data }: Ctx) => {
       temper: entries.get(c.entry_id)?.attrs?.temper ?? null, appeared_day: c.appeared_day ?? null,   // the catalog's temper (602.1) and the day it appeared (602.3), for its card
       max_hearts: entries.get(c.entry_id)?.attrs?.hearts ?? null,   // its catalog hearts (601): the full scale its card draws
       art: tileArt(g.slug, entries.get(drawn[c.id] ?? c.entry_id)), // the default drawing of the entry a rule answered, else its own entry's (701.1); null when it has none
-      resting: g.day > 0 && c.rests_night === g.day, at: { x: c.x, y: c.y, z: c.z, label: tileLabel(c.x, c.y, c.z) },
+      items: itemsOf(c.id), resting: g.day > 0 && c.rests_night === g.day, at: { x: c.x, y: c.y, z: c.z, label: tileLabel(c.x, c.y, c.z) },
     })),
     // The structures on the board (701.5): `at` is the lowest corner of the footprint, w tiles along x and h along y.
     structures: structures.map((o) => ({

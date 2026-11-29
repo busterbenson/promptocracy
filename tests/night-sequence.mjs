@@ -73,6 +73,23 @@ console.log("the engine: a later rule sees what the earlier ones did");
   check("the backstop stays: a step onto a tile already taken is skipped and logged (step_refused)", back.ops[1].op === "step_refused" && back.creatures.find((c) => c.id === 2).x === 1 && back.creatures.find((c) => c.id === 2).y === 3);
 }
 
+// ---- 1b. holdings travel through the night's snapshots (creature-items, rule 704.1) ------------------------------------------------------
+console.log("creature-items: a creature's holdings are in the ctx of every night rule, and a creature that appears tonight holds nothing");
+{
+  const catalog = [{ id: "C1", kind: "creature", name: "Blob", attrs: { temper: "hostile", hearts: 3 } }, { id: "I1", kind: "item", name: "Flower", attrs: {} }];
+  let seen = null;
+  const a = { rule: 610, night: () => [effects.step(1, t(1, 1)), effects.appear("C1", t(3, 3))] };
+  const b = { rule: 611, night: (ctx) => { seen = ctx; return []; } };
+  const rules = assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, a, b]);
+  const creatures = [{ id: 1, entry: "C1", x: 0, y: 2, z: 0, hearts: 3, resting: false, restsNight: null, items: { I1: 1 } }];
+  const base = { day: 4, now: "x", settings: getSettings({}), catalog, tiles: grid, rng: () => 0 };
+  const ctx0 = makeContext({ ...base, players: [P("a", 0, 0)], creatures });
+  const board = createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 2, players: [P("a", 0, 0)], creatures });
+  runNight(rules, board, { ctx: ctx0, base, info: { applied: [] } });
+  check("rule 611 sees creature 1 (stepped by rule 610) still holding its Flower: items.I1 === 1", seen.creatures.find((c) => c.id === 1).items.I1 === 1 && seen.creatures.find((c) => c.id === 1).x === 1, J(seen.creatures));
+  check("the creature that appeared tonight holds nothing ({}), and the first ctx had the holding too", J(seen.creatures.find((c) => c.id === 2).items) === "{}" && ctx0.creatures[0].items.I1 === 1);
+}
+
 // ---- 2. the fixture game housed -----------------------------------------------------------------------------------------------------
 console.log("housed: the Blob (602) and Pancake (606) can no longer pick one tile");
 const HOUSED = join(ROOT, "tests/fixtures/games/housed");

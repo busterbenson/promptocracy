@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT } from "./lib.mjs";
-import { ACTION_KINDS, APPLIED_EFFECTS, HOOKS, NO_RULE_GIVES, RuleError, RuleSetError, assembleRules, deepFreeze, defineRule, effects, makeContext, makeTiles, refuse, seededRng, validateActionType, validateEffect } from "../src/engine/hooks.js";
+import { ACTION_KINDS, APPLIED_EFFECTS, HOOKS, NIGHT_EFFECTS, NO_RULE_GIVES, RuleError, RuleSetError, assembleRules, deepFreeze, defineRule, effects, makeContext, makeTiles, refuse, seededRng, validateActionType, validateEffect } from "../src/engine/hooks.js";
 import { lintModule } from "../src/engine/lint.js";
 import { applyBoard } from "../src/engine/board-night.js";
 import { makeCtx } from "../src/engine/testing.js";
@@ -172,7 +172,7 @@ check("seededRng: same seed, same numbers; different seed, different numbers", (
   const x = [a(), a(), a()], y = [b(), b(), b()], z = [c(), c(), c()];
   return J(x) === J(y) && J(x) !== J(z);
 })());
-check("the action kinds are move, propose, vote, end_turn, give_heart, give_item; and deepFreeze is idempotent", J(ACTION_KINDS) === '["move","propose","vote","end_turn","give_heart","give_item"]' && deepFreeze(deepFreeze({ a: { b: 1 } })).a.b === 1);
+check("the action kinds are move, propose, vote, end_turn, give_heart, give_item, give_creature; and deepFreeze is idempotent", J(ACTION_KINDS) === '["move","propose","vote","end_turn","give_heart","give_item","give_creature"]' && deepFreeze(deepFreeze({ a: { b: 1 } })).a.b === 1);
 
 console.log("effects");
 check("a chart effect needs integer tiles inside the world, at most 500", validateEffect({ type: "chart", tiles: [{ x: 1, y: 2, z: 0 }] }) === null && validateEffect({ type: "chart", tiles: [{ x: 1.5, y: 0 }] }) !== null && validateEffect({ type: "chart", tiles: [{ x: 2e6, y: 0 }] }) !== null && validateEffect({ type: "chart", tiles: Array.from({ length: 501 }, () => ({ x: 0, y: 0 })) }) !== null && validateEffect({ type: "chart" }) !== null);
@@ -378,7 +378,7 @@ check("hookClaimProblems: every hook the LOADED module has must be a tagged func
 }
 
 console.log("how rules share a hook");
-check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
+check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
 check("championChange (402.4): a game with no module for it has no Champion's change (a refusal); with one it is allowed; any module may refuse, with its rule named; a bad answer is a RuleError", (() => {
   const none = assembleRules([one, order]).championChange(ctx, A);
   const yes = assembleRules([one, order, m(402, { championChange: () => null })]).championChange(ctx, A);
@@ -713,6 +713,51 @@ console.log("built entries are placed, structures, a creature's drawing, protect
   check("negative control: the same ctx with no module about it allows the move onto the left tile (recording changes nothing until a rule uses it)",
     mv([m(511, {})], left, { x: 1, y: 2, z: 0 }) === null && mv([], left, { x: 1, y: 2, z: 0 }) === null);
   check("negative control: the rule allows the same move when nothing was left today", mv([stink], none, { x: 1, y: 2, z: 0 }) === null);
+}
+
+{
+  console.log("creature-items: creatures hold items, a player can give one, a rule's afterAction can eat and hurt (rules 704.1, 601.3, 603.2)");
+  const cat = [{ id: "I1", kind: "item", name: "Flower", madeBy: "W4", attrs: {} }, { id: "C1", kind: "creature", name: "Blob", attrs: { temper: "hostile", hearts: 3 } }];
+  const world = (n = 1, creatureItems = {}) => makeContext({ now: "t", settings: DEFAULT_SETTINGS, catalog: cat, tiles: makeTiles([]), rng: seededRng("k"),
+    players: [{ ref: "a", x: 0, y: 0, items: n ? { I1: n } : {} }], creatures: [{ id: 1, entry: "C1", x: 1, y: 0, hearts: 3, items: creatureItems }, { id: 2, entry: "C1", x: 5, y: 5, hearts: null }] });
+  const giveTo = (mods, c = world(), id = 1) => assembleRules([one, order, ...mods]).giveCreature(c, A, id, "I1");
+  const c1 = world(1, { I1: 1 });
+  check("ctx.creatures[i].items is {entryId: count}, deep-frozen; a creature given no items has {}", J(c1.creatures[0].items) === '{"I1":1}' && J(c1.creatures[1].items) === "{}" && Object.isFrozen(c1.creatures[0].items));
+  check("giveCreature: no module → 'The game's rules have no giving to creatures.' (409, rule 0); null allows with its rule; undefined from every module → NO_RULE_GIVES", (() => {
+    const none = giveTo([]), yes = giveTo([m(707, { giveCreature: () => null })]), silent = giveTo([m(707, { giveCreature: () => undefined })]);
+    return none.status === 409 && none.rule === 0 && /no giving to creatures/.test(none.error) && yes.ok === true && yes.rule === 707 && silent.error === NO_RULE_GIVES && silent.rule === 0;
+  })());
+  check("giveCreature: a refusal wins over an earlier allow; a creature not on the board is refused; a giver holding none gets 'You have no Flower.'; a bad answer is a RuleError naming the rule", (() => {
+    const wins = giveTo([m(707, { giveCreature: () => null }), m(708, { giveCreature: () => refuse("not today", 409) })]);
+    const gone = giveTo([m(707, { giveCreature: () => null })], world(), 99), empty = giveTo([m(707, { giveCreature: () => null })], world(0));
+    const bad = throws(() => giveTo([m(707, { giveCreature: () => ({ status: 409 }) })])), bad2 = throws(() => giveTo([m(707, { giveCreature: () => true })]));
+    return wins.error === "not today" && wins.rule === 708 && gone.status === 409 && gone.error === "That creature isn't on the board." && empty.status === 409 && empty.error === "You have no Flower." && empty.rule === 707
+      && bad instanceof RuleError && bad.rule === 707 && bad2 instanceof RuleError;
+  })());
+  check("giveCreature passes the creature's id and the item to the rule; the engine itself asks nothing about adjacency or temper", (() => {
+    let got = null;
+    const r = giveTo([m(707, { giveCreature: (c, g, id, e) => { got = [g.ref, id, e]; return null; } })], world(1), 2);
+    return J(got) === '["a",2,"I1"]' && r.ok === true;   // creature 2 is five tiles away and has no hearts: still allowed, that is the rule's to say
+  })());
+  check("negative control: a game whose only giveItem module refuses non-player targets (706's shape) still gives player to player as before, and giveCreature is untouched by it", (() => {
+    const mod706 = m(706, { giveItem: (c, g, t, e) => (c.players.find((p) => p.ref === t) ? null : refuse("Say who to give it to.", 400)) });
+    const c = makeContext({ now: "t", settings: DEFAULT_SETTINGS, catalog: cat, tiles: makeTiles([]), rng: seededRng("k"), players: [{ ref: "a", x: 0, y: 0, items: { I1: 1 } }, { ref: "t", x: 1, y: 1 }], creatures: [{ id: 1, entry: "C1", x: 1, y: 0, hearts: 3 }] });
+    const rules = assembleRules([one, order, mod706]);
+    const toPlayer = rules.giveItem(c, A, "t", "I1"), toCreature = rules.giveCreature(c, A, 1, "I1");
+    return toPlayer.ok === true && toPlayer.rule === 706 && toCreature.status === 409 && /no giving to creatures/.test(toCreature.error)
+      && assembleRules([one, order, mod706, m(707, { giveCreature: () => null })]).giveItem(c, A, "t", "I1").ok === true;
+  })());
+  check("eat and hurt: good and bad shapes; both are afterAction effects (APPLIED_EFFECTS) and neither is a night effect", validateEffect(effects.eat(1, "I1")) === null && validateEffect(effects.hurt(1, 1)) === null && validateEffect(effects.hurt(1, 99)) === null
+    && validateEffect({ type: "eat", creature: 1 }) !== null && validateEffect({ type: "eat", creature: "1", entry: "I1" }) !== null && validateEffect({ type: "eat", creature: 1, entry: "" }) !== null
+    && validateEffect({ type: "hurt", creature: 1, hearts: 0 }) !== null && validateEffect({ type: "hurt", creature: 1, hearts: 100 }) !== null && validateEffect({ type: "hurt", creature: 1, hearts: 1.5 }) !== null && validateEffect({ type: "hurt", hearts: 1 }) !== null
+    && APPLIED_EFFECTS.includes("eat") && APPLIED_EFFECTS.includes("hurt") && !NIGHT_EFFECTS.includes("eat") && !NIGHT_EFFECTS.includes("hurt") && APPLIED_EFFECTS.includes("grant") && APPLIED_EFFECTS.includes("chart"));
+  check("a night rule that returns hurt (or eat) is refused: 'can't be used at night'; afterAction may return them", (() => {
+    const night = throws(() => assembleRules([one, order, m(707, { night: () => [effects.hurt(1, 1)] })]).night(world(), { applied: [] }));
+    const nightEat = throws(() => assembleRules([one, order, m(707, { night: () => [effects.eat(1, "I1")] })]).night(world(), { applied: [] }));
+    const after = assembleRules([one, order, m(707, { afterAction: (c, a, act) => (act.kind === "give_creature" ? [effects.eat(act.creature, act.entry), effects.hurt(act.creature, 1)] : []) })]).afterAction(world(), A, { kind: "give_creature", creature: 1, entry: "I1" });
+    return night instanceof RuleError && /can't be used at night/.test(night.message) && nightEat instanceof RuleError && /can't be used at night/.test(nightEat.message) && J(after) === J([effects.eat(1, "I1"), effects.hurt(1, 1)]);
+  })());
+  check("an afterAction rule with no give_creature in it sees nothing new: a move still gets only its own effects", J(assembleRules([one, order, m(504, { afterAction: (c, a, act) => (act.kind === "move" ? [effects.chart([{ x: 0, y: 0 }])] : []) })]).afterAction(world(), A, { kind: "give_creature", creature: 1, entry: "I1" })) === "[]");
 }
 
 check("the real manifest lists Rickshaw Game 1 at busterbenson/promptocracy-rickshaw", (() => {
