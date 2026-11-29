@@ -39,6 +39,8 @@ const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** @rule 702.1 */
 export const kindOf = (id) => KINDS.find((k) => k.id === id) ?? null;
+/** The ticket number an entry's madeBy names, for a ticket owner lookup: "W27" is 27. A proposal ("P27") is a different counter and has no ticket, so it gives null: never read it as ticket 27. @rule 703.4 */
+export const ticketNumberOf = (madeBy) => { const m = /^W([1-9]\d{0,5})$/.exec(String(madeBy ?? "")); return m ? Number(m[1]) : null; };
 /** The kind an item names: a makes item's catalogKind, a catalog entry's kind; null when none is set. @rule 702.1 */
 export const entryKind = (e) => { const k = e?.catalogKind ?? (e && KIND_IDS.includes(e.kind) ? e.kind : null); return KIND_IDS.includes(k) ? k : null; };
 /** An attribute's key as a label: "shows_in" -> "Shows in". @rule 703.1 */
