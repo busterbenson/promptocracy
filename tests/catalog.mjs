@@ -8,7 +8,7 @@ import { ROOT } from "./lib.mjs";
 import { attr } from "../src/engine/api.js";
 import { attrCalls, catalogClaimProblems } from "../src/engine/catalog-claims.js";
 import { knownNumbers } from "../src/engine/claims.js";
-import { KINDS, KIND_IDS, VALUE_TYPES, buildRegistry, classifyAttr, entryView, readCatalog, readEntryDraft, readValue, showValue } from "../src/lib/catalog.js";
+import { KINDS, KIND_IDS, VALUE_TYPES, buildRegistry, classifyAttr, entryView, readCatalog, readEntryDraft, readValue, showValue, ticketNumberOf } from "../src/lib/catalog.js";
 import { readFields, readMakes } from "../src/lib/tickets.js";
 import { BundleError, bundleGames } from "../scripts/bundle-games.mjs";
 
@@ -88,6 +88,7 @@ console.log("catalog.json (rule 701.1) and the read-time rule (703.1)");
 const entry = (o) => ({ id: "C1", name: "Blob", kind: "creature", attrs: { hearts: 3 }, ...o });
 check("no file is no entries; an empty list is no entries", readCatalog([], ctx).entries.length === 0);
 check("an entry is cleaned and keeps its art slot (no saved drawings, no default), who made it and when", (() => { const e = readCatalog([entry({ madeBy: "W4", day: 2, flavor: { colour: "green" } })], ctx).entries[0]; return e.id === "C1" && e.art.saved.length === 0 && e.art.default === null && e.madeBy === "W4" && e.day === 2 && e.flavor.colour === "green" && e.attrs.hearts === 3; })());
+check("an entry may be made by a proposal (P27) as well as a ticket (W4); anything else is refused", readCatalog([entry({ madeBy: "P27" })], ctx).entries[0]?.madeBy === "P27" && readCatalog([entry({ madeBy: "X9" })], ctx).errors.length > 0);
 check("an entry keeps several saved drawings with one default; the default must be one of them", (() => { const art = { saved: [{ key: "a.png" }, { key: "b.png", prompt: "p" }], default: "b.png" }; return readCatalog([entry({ art })], ctx).entries[0].art.default === "b.png" && /default drawing/.test(readCatalog([entry({ art: { ...art, default: "z.png" } })], ctx).errors[0]); })());
 check("refused: a list that is not a list; an unknown kind; an id with the wrong letter; a duplicate id; the same name twice in a kind; a bad value for a required key", [
   readCatalog({}, ctx).errors, readCatalog([entry({ kind: "dragon" })], ctx).errors, readCatalog([entry({ id: "I1" })], ctx).errors,
@@ -184,6 +185,7 @@ check("(b) a regex literal holding a quote, or an attr() inside a template's ${}
 check("(b) an attr import renamed with as is a problem: the renamed call could not be read", attrCalls('import { attr as a } from "promptocracy/engine";\na(e, "x");').some((c) => c.problem));
 check("a draft's art key must read as a saved drawing's key does (letters, digits and . _ / -, no ..): one pattern for the draft and for catalog.json", /art key/.test(bad({ kind: "entry", name: "x", catalogKind: "tile", art: { key: "my pic:1.png" } })) && /art key/.test(bad({ kind: "entry", name: "x", catalogKind: "tile", art: { key: "../x.png" } })) && ok({ kind: "entry", name: "x", catalogKind: "tile", art: { key: "tiles/bog-1.png" } }).art.key === "tiles/bog-1.png");
 
+check("ticketNumberOf: W27 is ticket 27 (its requester is looked up); P27 is a proposal and is NOT ticket 27, so it has no ticket owner; junk and null have none", ticketNumberOf("W27") === 27 && ticketNumberOf("P27") === null && ticketNumberOf(null) === null && ticketNumberOf("27") === null && ticketNumberOf("Wx") === null);
 check("a size a rule stopped requiring is kept as flavor text, not refused: catalog.json and a draft read the {w, h} an entry holds as 2x1", (() => { const none = { registry: {}, required: {} }; const c = readCatalog([{ id: "S1", name: "Wall", kind: "structure", attrs: { size: { w: 2, h: 1 } } }], none); const d = readEntryDraft({ kind: "entry", name: "Wall", catalogKind: "structure", attrs: { size: { w: 2, h: 1 } } }, none); return !c.error && c.entries?.[0]?.flavor?.size === "2x1" && !d.error && d.entry?.flavor?.size === "2x1"; })(), JSON.stringify([readCatalog([{ id: "S1", name: "Wall", kind: "structure", attrs: { size: { w: 2, h: 1 } } }], { registry: {}, required: {} }).error]));
 
 console.log(`\n${pass} passed, ${fail} failed`);

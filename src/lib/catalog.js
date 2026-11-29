@@ -39,6 +39,8 @@ const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** @rule 702.1 */
 export const kindOf = (id) => KINDS.find((k) => k.id === id) ?? null;
+/** The ticket number an entry's madeBy names, for a ticket owner lookup: "W27" is 27. A proposal ("P27") is a different counter and has no ticket, so it gives null: never read it as ticket 27. @rule 703.4 */
+export const ticketNumberOf = (madeBy) => { const m = /^W([1-9]\d{0,5})$/.exec(String(madeBy ?? "")); return m ? Number(m[1]) : null; };
 /** The kind an item names: a makes item's catalogKind, a catalog entry's kind; null when none is set. @rule 702.1 */
 export const entryKind = (e) => { const k = e?.catalogKind ?? (e && KIND_IDS.includes(e.kind) ? e.kind : null); return KIND_IDS.includes(k) ? k : null; };
 /** An attribute's key as a label: "shows_in" -> "Shows in". @rule 703.1 */
@@ -289,7 +291,7 @@ export function readCatalog(raw, ctx = {}) {
     const s = sortAttrs(kind, e.attrs ?? {}, e.flavor ?? {}, [], ctx, false);
     if (s.error) return bad(s.error);
     const out = { id: e.id, name, kind, attrs: s.attrs, flavor: s.flavor };
-    if (e.madeBy !== undefined) { if (!/^W[1-9]\d{0,5}$/.test(String(e.madeBy))) return bad("madeBy must be a ticket, like W42"); out.madeBy = e.madeBy; }
+    if (e.madeBy !== undefined) { if (!/^[PW][1-9]\d{0,5}$/.test(String(e.madeBy))) return bad("madeBy must be a ticket or a proposal, like W42 or P27"); out.madeBy = e.madeBy; }
     if (e.day !== undefined) { if (!Number.isInteger(e.day) || e.day < 0) return bad("day must be a whole number"); out.day = e.day; }
     if (e.copiedFrom !== undefined && e.copiedFrom !== null) { if (!ENTRY_ID.test(String(e.copiedFrom))) return bad("copiedFrom must be an entry's id, like C4"); out.copiedFrom = e.copiedFrom; }
     // The drawings an entry keeps (docs/catalog.md section 1): a list, one of them the default. The drawings themselves come with art.

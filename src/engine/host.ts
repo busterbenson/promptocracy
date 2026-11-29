@@ -6,6 +6,7 @@
 // starter pack from templates/rules/.
 import { GAMES, STARTER } from "../generated/games";
 import { chartTile, loadTiles } from "../lib/board";
+import { ticketNumberOf } from "../lib/catalog.js";
 import { getSettings } from "../lib/settings.js";
 import { GONE_REASON } from "../lib/votes.js";
 import { parseBook } from "../lib/proposals.js";
@@ -94,7 +95,7 @@ const creaturesOf = (rows: CreatureRow[], tonight: number | null, held: Record<n
 function catalogOf(game: { slug: string }, requesters: Map<number, string> = new Map()) {
   const { bundle } = bundleFor(game);
   return ((bundle as any).catalog ?? []).map((e: any) => ({ id: e.id, kind: e.kind, name: e.name ?? null, madeBy: e.madeBy ?? null,
-    requester: (e.madeBy ? requesters.get(Number(String(e.madeBy).slice(1))) : null) ?? null, attrs: e.attrs ?? {} }));
+    requester: (ticketNumberOf(e.madeBy) !== null ? requesters.get(ticketNumberOf(e.madeBy)!) : null) ?? null, attrs: e.attrs ?? {} }));
 }
 /**
  * The catalog with each entry's requester: the player (ref) whose commission made it, found from the ticket number in its madeBy, one SELECT. Never put in the bundle or

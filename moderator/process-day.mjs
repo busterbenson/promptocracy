@@ -25,7 +25,8 @@ import { checkTree } from "../scripts/bundle-games.mjs";
 import { knownNumbers } from "../src/engine/claims.js";
 import { SUGGESTION, saysWhatNext } from "../src/lib/votes.js";
 import { CHECK_CRITERIA, ENGINE_FACTS, markOf, prevailing } from "../src/lib/rule-check.js";
-import { ART_KEY, KIND_IDS, LIMITS as CATALOG_LIMITS, kindOf } from "../src/lib/catalog.js";
+import { ART_KEY, ENTRY_ID, KIND_IDS, LIMITS as CATALOG_LIMITS, kindOf, readValue } from "../src/lib/catalog.js";
+import { interpretedTags } from "../src/engine/rulesmd.js";
 export { markOf, prevailing };   // the precedence logic lives in src/lib/rule-check.js (the site's draft check reads it too); kept exported here
 import { isMainRun } from "./schedule.mjs";
 
@@ -233,6 +234,110 @@ export function votedWords({ afterText, own, before = "", known = new Set(), set
   return { ok: true, repairs, rest: norm(stripTags(rest)) };
 }
 
+// ---- interpreted words and catalog entries a proposal adds (rule 107.9) ----------------------------------------------------------------
+// An item that passed may need words the vote did not carry (a sentence the draft was cut in, a tie-break, a target). The moderator writes them
+// in the item's OWN rule and closes each added sentence with [interpreted: P27] (or W8 for a ticket); the voted words stay verbatim (votedWords).
+// The tag names only the item being applied: a tag for another item, or an added sentence with no tag, is out of scope.
+/**
+ * Does this game's RULES.md carry rule 107.10, the rule that lets the moderator add marked words and catalog entries so that an item which passed
+ * lands? Read from the rulebook BEFORE the change, so a proposal cannot authorize itself. A game without it keeps the old limit: nothing is
+ * added to the voted words, and catalog.json is not touched. @rule 107.9
+ */
+export const interpretationAdopted = (md) => /^\*\*107\.10\*\*/m.test(String(md ?? ""));
+/**
+ * What is left of a rule's text once the voted words are taken out (`rest`, from votedWords) is allowed only when it is empty, or when every
+ * sentence of it ends in the tag for `id` (the clause labels apart). Returns a problem or null.
+ * @rule 107.9
+ */
+export function extraWordsProblem(rest, id) {
+  const t = norm(String(rest ?? "").replace(/\b\d{3}\.\d+\b/g, ""));
+  if (!t) return null;
+  const parts = t.split(/\s*\[interpreted:\s*([^\]\s]*)\s*\]\s*/);   // chunk, tag, chunk, tag, ..., chunk
+  for (let i = 1; i < parts.length; i += 2) if (parts[i] !== id) return `an added sentence is marked [interpreted: ${parts[i]}], not [interpreted: ${id}]`;
+  if (parts.length === 1 || parts[parts.length - 1]) return `words that are not a draft of ${id} must end in [interpreted: ${id}]`;
+  for (let i = 0; i < parts.length - 1; i += 2) if (parts[i] && parts[i].split(/(?<=[.!?])\s+(?=\S)/).length > 1) return `each added sentence must end in its own [interpreted: ${id}]`;
+  return null;
+}
+/** The [interpreted: X] tags of `after` that `before` did not have and that name another item than `id`. @rule 107.9 */
+export function foreignInterpretedTags(before, after, id) {
+  const had = countBy(interpretedTags(before));
+  return interpretedTags(after).filter((x) => { const n = had.get(x) ?? 0; if (n > 0) { had.set(x, n - 1); return false; } return x !== id; });
+}
+/** How many [interpreted: id] tags `after` has beyond `before`'s. @rule 107.9 */
+export const newInterpreted = (before, after, id) => Math.max(0, interpretedTags(after).filter((x) => x === id).length - interpretedTags(before).filter((x) => x === id).length);
+
+/**
+ * A proposal may APPEND entries to catalog.json (an item or a structure the rule names), never edit or remove one. Each new entry: the next free id
+ * of its kind letter, in order; a name; kind item or structure (a structure has attrs.size and `day`, the night's day); madeBy "P<n>". Returns a list of problems.
+ * @rule 107.9, 701.1
+ */
+export function catalogAppendProblems(before, after, id, day) {
+  if (!Array.isArray(before) || !Array.isArray(after)) return ["catalog.json is not a list of entries"];
+  const out = [];
+  if (after.length < before.length || before.some((e, i) => JSON.stringify(e) !== JSON.stringify(after[i]))) return ["catalog.json: an entry that was there was changed or removed; a proposal may only add entries"];
+  const taken = new Map();
+  for (const e of before) { const m = /^([ICTSF])([1-9]\d{0,3})$/.exec(String(e?.id ?? "")); if (m) taken.set(m[1], Math.max(taken.get(m[1]) ?? 0, Number(m[2]))); }
+  for (const e of after.slice(before.length)) {
+    if (!isObj(e)) { out.push("catalog.json: a new entry is not an object"); continue; }
+    const kind = e.kind, letter = KIND_IDS.includes(kind) ? kindOf(kind).letter : null;
+    if (kind !== "item" && kind !== "structure") { out.push(`catalog.json: a proposal may add an item or a structure, not "${kind}"`); continue; }
+    if (!norm(e.name)) out.push(`catalog.json: the new ${kind} ${e.id ?? ""} has no name`);
+    const want = `${letter}${(taken.get(letter) ?? 0) + 1}`;
+    if (!ENTRY_ID.test(String(e.id)) || e.id !== want) out.push(`catalog.json: the new ${kind} must be numbered ${want} (the next free ${kind} id), not ${e.id}`);
+    else taken.set(letter, (taken.get(letter) ?? 0) + 1);
+    if (e.madeBy !== id) out.push(`catalog.json: the new ${kind} ${e.id} must say madeBy "${id}"`);
+    // placeBuilt puts a structure on the board only on the night whose number is its catalog `day`: without it the structure never appears.
+    if (kind === "structure" && day !== undefined && e.day !== day) out.push(`catalog.json: the new structure ${e.id} must say day ${day} (the night it is made), or it never appears on the board`);
+    if (kind === "structure" && (!isObj(e.attrs) || readValue("size", e.attrs.size).error)) out.push(`catalog.json: the new structure ${e.id} needs attrs.size, like "1x1"`);
+  }
+  return out;
+}
+
+// The moderator's readings, from the result file: [{what, why, clause}], at most 5, each field at most 200 characters (rule 107.9).
+const INTERP_MAX = 5;
+/** @rule 107.9 */
+export function interpretationList(list) {
+  const seen = new Set(), out = [];
+  for (const r of Array.isArray(list) ? list : []) {
+    if (typeof r?.what !== "string") continue;
+    const what = repairClean(r.what, 200), why = typeof r.why === "string" ? repairClean(r.why, 200) : "", clause = typeof r.clause === "string" ? repairClean(r.clause, 200) : "";
+    if (!what || seen.has(what.toLowerCase())) continue;
+    seen.add(what.toLowerCase());
+    out.push({ what, why, clause });
+    if (out.length >= INTERP_MAX) break;
+  }
+  return out;
+}
+/** The part of a commit message that lists the moderator's readings (the Interpreted: trailers). @rule 107.9 */
+export function interpretedBlock(list) {
+  if (!list?.length) return "";
+  return `Interpreted (rule 107.9; each can be appealed under rule 301):\n${list.map((r) => `- ${r.what}${r.why ? ` (because ${r.why})` : ""}${r.clause ? ` [${r.clause}]` : ""}`).join("\n")}\n\n`;
+}
+/** The readings listed in a commit message (a night resumed after a crash reports what the first pass did). @rule 107.9 */
+export function interpretedOfBody(body) {
+  const m = /^Interpreted \(rule 107\.9[^\n]*\n((?:- .*(?:\n|$))+)/m.exec(String(body ?? ""));
+  if (!m) return [];
+  return interpretationList(m[1].split("\n").filter(Boolean).map((l) => { const x = /^- (.*?)(?: \(because (.*?)\))?(?: \[(.*)\])?$/.exec(l); return { what: x?.[1], why: x?.[2] ?? "", clause: x?.[3] ?? "" }; }));
+}
+/** The readings the night reports for an item: the model's list, or, when the text carries its tag and the list is empty, one generic line. @rule 107.9 */
+export function interpretationsFor(listed, id, tagCount) {
+  const list = interpretationList(listed);
+  if (list.length || !tagCount) return list;
+  return [{ what: `added words to the voted ones, marked [interpreted: ${id}]`, why: "the voted words needed them to work", clause: "" }];
+}
+/** The note a proposer gets about the moderator's readings; at most `max` characters of readings, inside the claim's 600. @rule 107.9 */
+export function interpretationNote(number, list, max = 360) {
+  const head = `P${number} was applied with the moderator's reading: `, tail = " You can appeal (301) or change it by proposal.";
+  const items = list.map((r) => `${r.what}${r.why ? ` (${r.why})` : ""}`).join("; ");
+  return `${head}${items.length > max ? `${items.slice(0, max - 1)}…` : items}.${tail}`;
+}
+/** Adds `text` to a proposal's one note in `notes` (the site keeps one per proposal), inside the 600 characters. @rule 107.9 */
+export function addNote(notes, number, text, max = 600) {
+  const at = notes.find((x) => x.number === number);
+  if (at) at.body = `${at.body.slice(0, Math.max(0, max - text.length - 1))} ${text}`.trim();
+  else notes.push({ number, body: text.slice(0, max) });
+}
+
 // rules/rulebook.test.ts: do the lines that differ between `before` and `after` all name one of the rules `nums` (its number, or a clause of it)?
 /** @rule 107.4 */
 export function rulebookLinesOk(before, after, nums) {
@@ -259,7 +364,7 @@ export function rulebookLinesOk(before, after, nums) {
 //     nothing under rulings/ (rulings are not made by a proposal, 106.5)
 //   - settings.json changes only the keys the proposal sets, or that the voted draft or the rule as it stood names
 /** @rule 107.4, 108.4 */
-export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings, changed, p, conflictRule, moduleSetChanged = false, rulebookBefore = "", rulebookAfter = "", modulesComeOrGo = [], repairs = [] }) {
+export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings, changed, p, conflictRule, moduleSetChanged = false, rulebookBefore = "", rulebookAfter = "", modulesComeOrGo = [], repairs = [], beforeCatalog = null, afterCatalog = null, day }) {
   const out = [];
   const { rules, blocks, notes } = touchable(p, conflictRule);
   const a = sections(beforeMd), b = sections(afterMd);
@@ -321,6 +426,12 @@ export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings
       if (p.kind === "move" && vw.rest) out.push("a move changed the rule's text beyond moving it");
     }
   }
+  // The moderator's readings (rule 107.9): a tag may name only this proposal, in the rules it changes (text elsewhere already fails above).
+  const mineId = `P${p.number}`;
+  const foreign = foreignInterpretedTags([...rules].map((n) => a[`r${n}`] ?? "").join("\n"), [...rules].map((n) => b[`r${n}`] ?? "").join("\n"), mineId);
+  for (const x of new Set(foreign)) out.push(`a sentence is marked [interpreted: ${x}], but this proposal is ${mineId}`);
+  const adopted = interpretationAdopted(beforeMd);
+  if (!adopted && newInterpreted(beforeMd, afterMd, mineId)) out.push("an [interpreted: ...] sentence was added, but this game's rules have no rule 107.10 that lets the moderator add words");
   for (const f of changed) {
     const m = /^rules\/(\d+)\.(test\.)?ts$/.exec(f);
     if (m) { if (!rules.has(Number(m[1]))) out.push(`${f} belongs to rule ${m[1]}, which this proposal doesn't change`); continue; }
@@ -333,6 +444,7 @@ export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings
       if (nums.length && rulebookLinesOk(rulebookBefore, rulebookAfter, nums)) continue;
       if (moduleSetChanged || moduleOfMine || nums.length) { out.push("rules/rulebook.test.ts changed beyond the lines for the rules this proposal changes"); continue; }
     }
+    if (f === "catalog.json" && beforeCatalog !== null && afterCatalog !== null && !markChange && adopted) { out.push(...catalogAppendProblems(beforeCatalog, afterCatalog, `P${p.number}`, day)); continue; }
     if (f.startsWith("rules/") || f.startsWith("rulings/") || f === "catalog.json") out.push(`${f} is not part of the rule this proposal changes`);
   }
   if (!markChange) for (const n of rules) if (a[`r${n}`] && b[`r${n}`] && markOf(beforeMd, n) !== null && markOf(afterMd, n) !== null && markOf(beforeMd, n) !== markOf(afterMd, n)) out.push(`rule ${n}'s mark changed`);
@@ -542,6 +654,8 @@ export async function applyOne({ dir, job, p, tonight, budgetMs, model = runMode
   const beforeMd = head("RULES.md");
   let beforeSettings = {};
   try { beforeSettings = JSON.parse(head("settings.json") || "{}"); } catch {}
+  let beforeCatalog = null;
+  try { beforeCatalog = JSON.parse(head("catalog.json") || "[]"); } catch {}
   const copy = join(mkdtempSync(join(tmpdir(), "moderator-model-")), "game");
   // The Nomic library (docs/nomic-library/ in the platform repo), if it exists: a COPY beside the model's copy of the
   // game, so the model can read it and nothing it writes there goes anywhere. No library, no problem.
@@ -615,7 +729,9 @@ export async function applyOne({ dir, job, p, tonight, budgetMs, model = runMode
       try { rulebookAfter = readFileSync(join(dir, "rules", "rulebook.test.ts"), "utf8"); } catch {}
       const moduleSetChanged = mods((git(["ls-tree", "--name-only", "HEAD", "rules/"], dir, { allowFail: true }) ?? "").split("\n").map((f) => f.replace(/^rules\//, ""))) !== mods(existsSync(join(dir, "rules")) ? readdirSync(join(dir, "rules")) : []);
       const codeRepairs = [];
-      const scope = scopeProblems({ beforeMd, afterMd, moduleSetChanged, modulesComeOrGo, rulebookBefore: head("rules/rulebook.test.ts"), rulebookAfter, beforeSettings, afterSettings, changed: paths, p: { ...p, redraft: earlier.length > 0 }, conflictRule, repairs: codeRepairs });
+      let afterCatalog = null;
+      if (paths.includes("catalog.json")) { try { afterCatalog = JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")); } catch { afterCatalog = "unreadable"; } }
+      const scope = scopeProblems({ day: job.day, beforeMd, afterMd, beforeCatalog, afterCatalog, moduleSetChanged, modulesComeOrGo, rulebookBefore: head("rules/rulebook.test.ts"), rulebookAfter, beforeSettings, afterSettings, changed: paths, p: { ...p, redraft: earlier.length > 0 }, conflictRule, repairs: codeRepairs });
       if (scope.length) {
         log?.({ event: "scope", number: p.number, attempt, problems: scope });
         lastScope = scope.join("; ").slice(0, 300);
@@ -630,10 +746,12 @@ export async function applyOne({ dir, job, p, tonight, budgetMs, model = runMode
       if (chk.ok) {
         const repairs = repairList([...(numbered ? [numbered.repair] : []), ...codeRepairs, ...modelRepairs]);
         if (repairs.length) log?.({ event: "repairs", number: p.number, attempt, repairs });
-        const msg = `P${p.number}: ${oneLine(p.title || p.draft_head)} (day ${job.day}, ${p.yes}-${p.no})\n\n${earlier.length ? `Redrafted onto ${earlier.map((t) => `P${t.number}`).join(", ")} (rule 107.3).\n\n` : ""}${repairsBlock(repairs)}Proposal: P${p.number}`;
+        const interpretations = interpretationsFor(result?.interpretations, `P${p.number}`, newInterpreted(beforeMd, afterMd, `P${p.number}`));
+        if (interpretations.length) log?.({ event: "interpreted", number: p.number, attempt, interpretations });
+        const msg = `P${p.number}: ${oneLine(p.title || p.draft_head)} (day ${job.day}, ${p.yes}-${p.no})\n\n${earlier.length ? `Redrafted onto ${earlier.map((t) => `P${t.number}`).join(", ")} (rule 107.3).\n\n` : ""}${repairsBlock(repairs)}${interpretedBlock(interpretations)}Proposal: P${p.number}`;
         git(["add", "-A"], dir);
         git(["commit", "-q", "-m", msg], dir);
-        return { applied: true, commit: git(["rev-parse", "HEAD"], dir).trim(), redrafted: earlier.length > 0, repairs, ...(numbered ? { renumbered: renumberedOf(numbered.p) } : {}) };
+        return { applied: true, commit: git(["rev-parse", "HEAD"], dir).trim(), redrafted: earlier.length > 0, repairs, interpretations, ...(numbered ? { renumbered: renumberedOf(numbered.p) } : {}) };
       }
       feedback = chk.out;
       lastScope = null;
@@ -1128,7 +1246,8 @@ export function ticketScopeProblems({ beforeMd, afterMd, changed, items, ticket,
     if (!ds.length) { out.push(`rule ${n} gained words that are not a draft of this ticket`); continue; }
     const vw = votedWords({ afterText: ds.join("\n\n"), own: text, known });
     if (!vw.ok) { out.push(`the drafts are not in rule ${n} word for word`); continue; }
-    if (vw.rest.replace(/\b\d{3}\.\d+\b/g, "").trim()) out.push(`rule ${n} has words that are not a draft of this ticket`);
+    const extra = interpretationAdopted(beforeMd) ? extraWordsProblem(vw.rest, ticket) : (norm(vw.rest.replace(/\b\d{3}\.\d+\b/g, "")) ? "this game's rules have no rule 107.10 that lets the moderator add words" : null);
+    if (extra) out.push(`rule ${n} has words that are not a draft of this ticket: ${extra}`);
     repairs.push(...vw.repairs);
   }
   for (const f of changed) {
@@ -1167,13 +1286,13 @@ export async function buildOne({ dir, job, b, budgetMs, nightCut = false, effort
   const catalogText = fresh.length ? `${JSON.stringify(w.catalog, null, 2)}\n` : null;
   const writeCatalog = () => { if (catalogText) writeFileSync(join(dir, "catalog.json"), catalogText); };
   const ids = [...new Set(w.made.map((e) => e.id))];
-  const commit = (rules, repairs) => {
+  const commit = (rules, repairs, interpretations = []) => {
     // Only what the claim can carry (src/lib/builds.js MADE): an id in catalog.json written by hand some other way is left out of the line, not the claim.
     const made = [...ids, ...[...rules].sort((x, y) => x - y).map(String)].filter((x) => MADE_ITEM.test(x)).slice(0, 24);
-    const msg = `${ticket}: ${oneLine(voted.title || b.title || ticket)} (day ${job.day}, commission)\n\n${repairsBlock(repairs)}${made.length ? `Made: ${made.join(", ")}\n` : ""}Ticket: ${ticket}`;
+    const msg = `${ticket}: ${oneLine(voted.title || b.title || ticket)} (day ${job.day}, commission)\n\n${repairsBlock(repairs)}${interpretedBlock(interpretations)}${made.length ? `Made: ${made.join(", ")}\n` : ""}Ticket: ${ticket}`;
     git(["add", "-A"], dir);
     git(["commit", "-q", "--allow-empty", "-m", msg], dir);
-    return { outcome: "built", commit: git(["rev-parse", "HEAD"], dir).trim(), made, repairs };
+    return { outcome: "built", commit: git(["rev-parse", "HEAD"], dir).trim(), made, repairs, interpretations };
   };
   if (!ruleItems.length) {
     // Entries only: no model. The bundler's checks and the game's tests still run on the catalog as written.
@@ -1262,7 +1381,9 @@ export async function buildOne({ dir, job, b, budgetMs, nightCut = false, effort
         if (Date.now() - started > budgetMs) { discard(dir); return over(); }
         const repairs = repairList([...codeRepairs, ...repairList(result?.repairs)]);
         if (repairs.length) log?.({ event: "repairs", ticket, attempt, repairs });
-        return commit(touched, repairs);
+        const interpretations = interpretationsFor(result?.interpretations, ticket, newInterpreted(beforeMd, afterMd, ticket));
+        if (interpretations.length) log?.({ event: "interpreted", ticket, attempt, interpretations });
+        return commit(touched, repairs, interpretations);
       }
       feedback = chk.out;
       lastScope = null;
@@ -1634,7 +1755,7 @@ async function runPass(opts) {
     for (const p of job.passed) {
       const prior = already.get(p.number);
       if (prior && new RegExp(`\\(day ${job.day}, `).test(prior.body) && !reverted.has(p.number)) {
-        tonight.push({ number: p.number, target: p.target, applied: true, commit: prior.sha, resumed: true, repairs: repairsOfBody(prior.body), renumbered: renumberedFromRepairs(p, repairsOfBody(prior.body)) });
+        tonight.push({ number: p.number, target: p.target, applied: true, commit: prior.sha, resumed: true, repairs: repairsOfBody(prior.body), interpretations: interpretedOfBody(prior.body), renumbered: renumberedFromRepairs(p, repairsOfBody(prior.body)) });
         continue;
       }
       const left = deadline - CLAIM_MARGIN_MIN * 60_000 - now();
@@ -1661,7 +1782,7 @@ async function runPass(opts) {
       for (const b of job.builds) {
         const ticket = `W${b.number}`;
         const prior = tkNow.live.get(b.number);
-        if (prior && ticketDay(prior.body) === job.day) { built.push({ ticket, number: b.number, title: b.title, outcome: "built", commit: prior.sha, made: madeOfBody(prior.body), resumed: true }); log({ event: "built", ticket, commit: prior.sha, resumed: true }); continue; }
+        if (prior && ticketDay(prior.body) === job.day) { built.push({ ticket, number: b.number, title: b.title, outcome: "built", commit: prior.sha, made: madeOfBody(prior.body), interpretations: interpretedOfBody(prior.body), resumed: true }); log({ event: "built", ticket, commit: prior.sha, resumed: true }); continue; }
         const left = deadline - CLAIM_MARGIN_MIN * 60_000 - now();
         let r;
         if (left <= 0) r = { outcome: "no_time" };
@@ -1705,10 +1826,10 @@ async function runPass(opts) {
     // The repairs (rule 107.9) go to the proposer in the same note as the audit's, if it has one: the site keeps one note per proposal.
     for (const t of tonight) {
       if (!t.applied || !t.repairs?.length) continue;
-      const rn = repairNote(t.number, t.repairs), at = notes.find((x) => x.number === t.number);
-      if (at) at.body = `${at.body.slice(0, Math.max(0, 600 - rn.length - 1))} ${rn}`.trim();
-      else notes.push({ number: t.number, body: rn.slice(0, 600) });
+      addNote(notes, t.number, repairNote(t.number, t.repairs));
     }
+    // The moderator's readings (rule 107.9) go in the same note, after the repairs: the proposer can appeal (301) or change the words by proposal.
+    for (const t of tonight) if (t.applied && t.interpretations?.length) addNote(notes, t.number, interpretationNote(t.number, t.interpretations));
 
     // The night's rulings (rule 106.5), after the proposals: only proposals lose something at 2 am (107.6, 107.7), so they go first.
     // A ruling reads the rules as they stand now (tonight's proposals applied), runs inside the lock, and rides the same push and day tag.

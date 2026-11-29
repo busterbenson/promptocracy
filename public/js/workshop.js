@@ -206,9 +206,11 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
     const uses = t.makes.filter((m) => m.kind === "uses");
     return `<div class="makes2">${(t.entry_views || []).map((v) => makesCard(v, dim)).join("")}${uses.length ? `<span class="makes">${uses.map(usesPill).join("")}</span>` : ""}${rules.length ? `<span class="makes">${rules.map((m) => (m.num ? `<span class="mk dim">${rpill(m.num)}</span>` : `<span class="mk dim">${esc(m.draft)}</span>`)).join("")}</span>` : ""}</div>`;
   }
+  /** Who made an entry: a ticket ("W4") links to its card; a proposal ("P28") has no ticket, so it is plain text, never a ticket link. @rule 701.1 */
+  const madeByPill = (m) => (/^W\d+$/.test(m) ? wPill(m) : `<span class="mono">${esc(m)}</span>`);
   /** A catalog card in the Workshop: the art slot, id and name, kind, attributes, 3 flavor rows, who made it. @rule 701.1 */
   function catalogCard(v) {
-    const made = v.madeBy || v.day !== null ? `<p class="cmade mono">${v.madeBy ? wPill(v.madeBy) : ""}${v.day !== null ? ` Day ${esc(v.day)}` : ""}</p>` : "";
+    const made = v.madeBy || v.day !== null ? `<p class="cmade mono">${v.madeBy ? madeByPill(v.madeBy) : ""}${v.day !== null ? ` Day ${esc(v.day)}` : ""}</p>` : "";
     return `<li class="ccard">${artTile(v)}<div class="mkb"><button type="button" class="clink" data-entry="${esc(v.id)}" aria-haspopup="dialog"><span class="eid mono">${esc(v.id)}</span><span class="mkn">${esc(v.name)}</span></button>${kindChip(v)}${attrsHTML(v)}${flavorHTML(v, false)}${made}</div></li>`;
   }
   /** The catalog's groups, one per kind in order; nothing at all while the catalog is empty. @rule 701.1 */
@@ -226,7 +228,7 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
     const open = !!S.flavorOpen[id];
     const more = v.flavorMore > 0 ? `<button type="button" class="btn ghost small" data-w="flavor" data-entry="${esc(id)}" aria-expanded="${open}">${open ? "Show fewer" : `Show all ${esc(v.flavor.length)}`}</button>` : "";
     const from = v.copiedFrom ? `<div class="tr"><dt>Copied from</dt><dd>${S.cat.entries.some((e) => e.id === v.copiedFrom) ? `<button type="button" class="linkbtn" data-entry="${esc(v.copiedFrom)}">${esc(v.copiedFrom)}</button>` : esc(v.copiedFrom)}</dd></div>` : "";
-    const made = v.madeBy || v.day !== null ? `<div class="tr"><dt>Made by</dt><dd>${v.madeBy ? wPill(v.madeBy) : ""}${v.day !== null ? ` Day ${esc(v.day)}` : ""}</dd></div>` : "";
+    const made = v.madeBy || v.day !== null ? `<div class="tr"><dt>Made by</dt><dd>${v.madeBy ? madeByPill(v.madeBy) : ""}${v.day !== null ? ` Day ${esc(v.day)}` : ""}</dd></div>` : "";
     return { cls: "crit tk", label: `${v.id} ${v.name}`, backLabel: v.id,
       html: `<div class="mtop"><div class="cart">${artTile(v, true)}</div><span class="wpill big">${esc(v.id)}</span><h2>${esc(v.name)}</h2>${kindChip(v)}</div>
 ${stripHTML(artOf(v), false, "", 1)}${attrsHTML(v)}${flavorHTML(v, open)}${more ? `<div class="row">${more}</div>` : ""}${made || from ? `<dl class="tdl">${made}${from}</dl>` : ""}` };
