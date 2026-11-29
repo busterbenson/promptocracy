@@ -268,10 +268,10 @@ export const newInterpreted = (before, after, id) => Math.max(0, interpretedTags
 
 /**
  * A proposal may APPEND entries to catalog.json (an item or a structure the rule names), never edit or remove one. Each new entry: the next free id
- * of its kind letter, in order; a name; kind item or structure (a structure has attrs.size and `day`, the night's day); madeBy "P<n>". Returns a list of problems.
+ * of its kind letter, in order; a name; kind item or structure (a structure has attrs.size; its `day` is stamped by code, stampCatalogDay); madeBy "P<n>". Returns a list of problems.
  * @rule 107.9, 701.1
  */
-export function catalogAppendProblems(before, after, id, day) {
+export function catalogAppendProblems(before, after, id) {
   if (!Array.isArray(before) || !Array.isArray(after)) return ["catalog.json is not a list of entries"];
   const out = [];
   if (after.length < before.length || before.some((e, i) => JSON.stringify(e) !== JSON.stringify(after[i]))) return ["catalog.json: an entry that was there was changed or removed; a proposal may only add entries"];
@@ -286,11 +286,19 @@ export function catalogAppendProblems(before, after, id, day) {
     if (!ENTRY_ID.test(String(e.id)) || e.id !== want) out.push(`catalog.json: the new ${kind} must be numbered ${want} (the next free ${kind} id), not ${e.id}`);
     else taken.set(letter, (taken.get(letter) ?? 0) + 1);
     if (e.madeBy !== id) out.push(`catalog.json: the new ${kind} ${e.id} must say madeBy "${id}"`);
-    // placeBuilt puts a structure on the board only on the night whose number is its catalog `day`: without it the structure never appears.
-    if (kind === "structure" && day !== undefined && e.day !== day) out.push(`catalog.json: the new structure ${e.id} must say day ${day} (the night it is made), or it never appears on the board`);
     if (kind === "structure" && (!isObj(e.attrs) || readValue("size", e.attrs.size).error)) out.push(`catalog.json: the new structure ${e.id} needs attrs.size, like "1x1"`);
   }
   return out;
+}
+
+/**
+ * catalog.json with the night's `day` stamped on every entry a proposal appended (rule 701.5 places a built entry once, the night it is built, and finds it by `day`; an entry
+ * with none is never placed: #181). By code, not by the model, so it is the same for every proposal and overrides any day the model wrote. `after` that is not a list is returned as it is.
+ * @rule 701.5
+ */
+export function stampCatalogDay(before, after, day) {
+  if (!Array.isArray(before) || !Array.isArray(after)) return after;
+  return after.map((e, i) => (i >= before.length && isObj(e) ? { ...e, day } : e));
 }
 
 // The moderator's readings, from the result file: [{what, why, clause}], at most 5, each field at most 200 characters (rule 107.9).
@@ -397,7 +405,7 @@ export function rulebookLinesOk(before, after, nums) {
 //     nothing under rulings/ (rulings are not made by a proposal, 106.5)
 //   - settings.json changes only the keys the proposal sets, or that the voted draft or the rule as it stood names
 /** @rule 107.4, 108.4 */
-export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings, changed, p, conflictRule, moduleSetChanged = false, rulebookBefore = "", rulebookAfter = "", modulesComeOrGo = [], repairs = [], beforeCatalog = null, afterCatalog = null, day }) {
+export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings, changed, p, conflictRule, moduleSetChanged = false, rulebookBefore = "", rulebookAfter = "", modulesComeOrGo = [], repairs = [], beforeCatalog = null, afterCatalog = null }) {
   const out = [];
   const { rules, blocks, notes } = touchable(p, conflictRule);
   const a = sections(beforeMd), b = sections(afterMd);
@@ -477,7 +485,7 @@ export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings
       if (nums.length && rulebookLinesOk(rulebookBefore, rulebookAfter, nums)) continue;
       if (moduleSetChanged || moduleOfMine || nums.length) { out.push("rules/rulebook.test.ts changed beyond the lines for the rules this proposal changes"); continue; }
     }
-    if (f === "catalog.json" && beforeCatalog !== null && afterCatalog !== null && !markChange && adopted) { out.push(...catalogAppendProblems(beforeCatalog, afterCatalog, `P${p.number}`, day)); continue; }
+    if (f === "catalog.json" && beforeCatalog !== null && afterCatalog !== null && !markChange && adopted) { out.push(...catalogAppendProblems(beforeCatalog, afterCatalog, `P${p.number}`)); continue; }
     if (f.startsWith("rules/") || f.startsWith("rulings/") || f === "catalog.json") out.push(`${f} is not part of the rule this proposal changes`);
   }
   if (!markChange) for (const n of rules) if (a[`r${n}`] && b[`r${n}`] && markOf(beforeMd, n) !== null && markOf(afterMd, n) !== null && markOf(beforeMd, n) !== markOf(afterMd, n)) out.push(`rule ${n}'s mark changed`);
@@ -773,7 +781,7 @@ export async function applyOne({ dir, job, p, tonight, budgetMs, model = runMode
       const codeRepairs = [];
       let afterCatalog = null;
       if (paths.includes("catalog.json")) { try { afterCatalog = JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")); } catch { afterCatalog = "unreadable"; } }
-      const scope = scopeProblems({ day: job.day, beforeMd, afterMd, beforeCatalog, afterCatalog, moduleSetChanged, modulesComeOrGo, rulebookBefore: head("rules/rulebook.test.ts"), rulebookAfter, beforeSettings, afterSettings, changed: paths, p: { ...p, redraft: earlier.length > 0 }, conflictRule, repairs: codeRepairs });
+      const scope = scopeProblems({ beforeMd, afterMd, beforeCatalog, afterCatalog, moduleSetChanged, modulesComeOrGo, rulebookBefore: head("rules/rulebook.test.ts"), rulebookAfter, beforeSettings, afterSettings, changed: paths, p: { ...p, redraft: earlier.length > 0 }, conflictRule, repairs: codeRepairs });
       if (scope.length) {
         log?.({ event: "scope", number: p.number, attempt, problems: scope });
         lastScope = scope.join("; ").slice(0, 300);
@@ -781,6 +789,7 @@ export async function applyOne({ dir, job, p, tonight, budgetMs, model = runMode
         discard(dir);
         continue;
       }
+      if (Array.isArray(afterCatalog) && Array.isArray(beforeCatalog) && afterCatalog.length > beforeCatalog.length) writeFileSync(join(dir, "catalog.json"), `${JSON.stringify(stampCatalogDay(beforeCatalog, afterCatalog, job.day), null, 2)}\n`); // 701.5: placed the night it is built
       syncManifest(dir);
       const chk = checkGame(dir, `P${p.number}`);
       log?.({ event: "check", number: p.number, attempt, ok: chk.ok, out: chk.out.slice(-800) });

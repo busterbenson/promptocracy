@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyOne, auditOne, git, runModel } from "../../moderator/process-day.mjs";
 import { ROOT, assertScratch, entriesOf } from "./lib.mjs";
-import { assertNoRemote, cloneCase } from "./scratch.mjs";
+import { adopt10710, assertNoRemote, cloneCase } from "./scratch.mjs";
 
 const clip = (s, n) => { s = String(s ?? ""); return s.length > n ? `${s.slice(0, n)}\n... (cut at ${n} bytes)` : s; };
 
@@ -59,6 +59,7 @@ export async function runNight(c, res, i, x) {
   const skip = nightSkip(c, res);
   if (skip) return { status: "n/a", reason: skip };
   const dir = cloneCase(x.runTmp, x.bare, c.id);
+  if (c.expect?.adopt_107_10) adopt10710(dir);
   const p = proposalRow(res.draft, i);
   const before = git(["rev-parse", "HEAD"], dir).trim();
   const events = [];
@@ -81,6 +82,9 @@ export async function runNight(c, res, i, x) {
     if (r.applied) {
       out.diff_text = clip(git(["diff", `${before}..HEAD`, "--", "RULES.md", "settings.json"], dir), 20_000);
       out.diff_code = clip(git(["diff", `${before}..HEAD`, "--", "rules/"], dir), 20_000);
+      const readCat = (txt) => { try { const v = JSON.parse(txt); return Array.isArray(v) ? v : null; } catch { return null; } };
+      out.catalog_before = readCat(git(["show", `${before}:catalog.json`], dir, { allowFail: true })) ?? [];
+      try { out.catalog_after = readCat(readFileSync(join(dir, "catalog.json"), "utf8")) ?? []; } catch { out.catalog_after = []; }
       try { out.settings_after = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")); } catch { out.settings_after = null; }
     }
     // the drafter audit (106.6): the player's own words against the voted draft, no tools, in an empty dir of the run's own

@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
-import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
+import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
 import { checkRulebook, interpretedTags } from "../src/engine/rulesmd.js";
 
 let pass = 0, fail = 0;
@@ -1242,13 +1242,18 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
 
   // catalog: appended entries
   const cat0 = [{ id: "I1", name: "Flower", kind: "item", attrs: {}, madeBy: "W4" }];
-  const chest = { id: "S1", name: "Treasure Chest", kind: "structure", attrs: { size: "1x1" }, madeBy: "P28", day: 6 };
+  const chest = { id: "S1", name: "Treasure Chest", kind: "structure", attrs: { size: "1x1" }, madeBy: "P28" };
   const cloak = { id: "I2", name: "Invisible cloak", kind: "item", attrs: {}, madeBy: "P28" };
-  const withCat = (after) => ps(afterP, { changed: ["RULES.md", "catalog.json"], beforeCatalog: cat0, afterCatalog: after, day: 6, p: { ...pp, number: 28 } });
+  const withCat = (after) => ps(afterP, { changed: ["RULES.md", "catalog.json"], beforeCatalog: cat0, afterCatalog: after, p: { ...pp, number: 28 } });
   check("M1 catalog: a proposal appending a structure and an item with madeBy passes", catalogAppendProblems(cat0, [...cat0, chest, cloak], "P28").length === 0, J(catalogAppendProblems(cat0, [...cat0, chest, cloak], "P28")));
+  { // #181: a structure a proposal appends has no day, so placeBuilt (701.5) never placed it; the moderator stamps the night's day on every appended entry, whatever the model wrote
+    const st = stampCatalogDay(cat0, [...cat0, chest, { ...cloak, day: 99 }], 6);
+    check("#181 day: each appended entry gets the night's day (a model-written day is overwritten); earlier entries are untouched; the stamped file still passes the append check",
+      st[0] === cat0[0] && !("day" in st[0]) && st[1].day === 6 && st[2].day === 6 && catalogAppendProblems(cat0, st, "P28").length === 0, J(st));
+    check("#181 day: no append, nothing to stamp; an unreadable catalog is returned as it was", J(stampCatalogDay(cat0, cat0, 6)) === J(cat0) && stampCatalogDay(cat0, "unreadable", 6) === "unreadable");
+  }
   check("M1 catalog: scopeProblems accepts the append (no 'not part of the rule' problem)", !withCat([...cat0, chest, cloak]).some((x) => /catalog\.json/.test(x)), J(withCat([...cat0, chest, cloak])));
   check("M1 gate: in a game with no rule 107.10 a proposal may not append catalog entries", ps(afterP, { beforeMd: pb("", false), changed: ["RULES.md", "catalog.json"], beforeCatalog: cat0, afterCatalog: [...cat0, chest, cloak], p: { ...pp, number: 28 } }).some((x) => /catalog\.json is not part of the rule/.test(x)));
-  check("M1 catalog: a structure without the night's day fails (it would never be placed); with it, passes", catalogAppendProblems(cat0, [...cat0, { ...chest, day: undefined }, cloak], "P28", 6).some((x) => /day 6/.test(x)) && catalogAppendProblems(cat0, [...cat0, chest, cloak], "P28", 6).length === 0);
   check("M1 catalog: editing an existing entry fails", catalogAppendProblems(cat0, [{ ...cat0[0], name: "Rose" }, chest], "P28").some((x) => /changed or removed/.test(x)));
   check("M1 catalog: removing an entry fails", catalogAppendProblems(cat0, [], "P28").some((x) => /changed or removed/.test(x)));
   check("M1 catalog: an entry without the proposal's madeBy fails", catalogAppendProblems(cat0, [...cat0, { ...cloak, madeBy: "P29" }], "P28").some((x) => /madeBy "P28"/.test(x)));
