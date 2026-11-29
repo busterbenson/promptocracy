@@ -374,7 +374,7 @@ check("hookClaimProblems: every hook the LOADED module has must be a tagged func
   const r = runClaimsCheck();
   check("src/engine/ and the starter modules: every function claims a rule that templates/RULES.md has (the strict set)", r.problems.length === 0 && r.strictCount > 40, J(r.problems.slice(0, 5)));
   check("the rest of src/ is only reported: unclaimed functions are listed, not failed", r.unclaimed.length > 0 && r.unclaimed.every((u) => !u.file.startsWith("src/engine/")));
-  check("docs/rule-claims-todo.md is up to date (run node scripts/check-rule-claims.mjs to regenerate)", readFileSync(pjoin(ROOT, "docs/rule-claims-todo.md"), "utf8") === todoDoc(r));
+  check("docs/rule-claims-todo.md is up to date (run node scripts/check-rule-claims.mjs --write to regenerate)", readFileSync(pjoin(ROOT, "docs/rule-claims-todo.md"), "utf8") === todoDoc(r));
 }
 
 console.log("how rules share a hook");
