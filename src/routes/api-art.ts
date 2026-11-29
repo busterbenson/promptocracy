@@ -6,6 +6,7 @@
 //   GET  /<slug>/art/<sha256>/cut              the same drawing with its white page taken off (rule 801.2): the stored cut-out, same access and caching rules
 //   POST /<slug>/api/tickets/<W3>/art          {entry, action: "save" | "default" | "redraw", hash?}: your draft's drawings. Save keeps one; default
 //                                              picks which saved one the entry shows; redraw asks again, and counts as one of Gremlin's messages.
+import { CUT_VERSION } from "../../public/js/cutout.js";
 import { getPlayer } from "../lib/auth";
 import { HASH, artCutKey, artKey, draftPrivate, tmpCutKey, tmpKey } from "../lib/art.js";
 import { draw, entriesOf, overBudget, release, reserve, save, setDefault } from "../lib/art";
@@ -35,13 +36,13 @@ async function access(ctx: Ctx, hash: string): Promise<{ cache: string; saved: b
 }
 
 /** The first of `keys` that is a stored picture, as a response. */
-async function serve(ctx: Ctx, keys: string[], hash: string, cache: string, only: string[]) {
+async function serve(ctx: Ctx, keys: string[], etag: string, cache: string, only: string[]) {
   for (const key of keys) {
     const o = await ctx.env.ART.get(key);
     if (!o) continue;
     const type = o.httpMetadata?.contentType;
     if (!type || !only.includes(type)) return new Response("Not found", { status: 404 });
-    return new Response(ctx.request.method === "HEAD" ? null : o.body, { headers: { "content-type": type, "cache-control": cache, etag: `"${hash}"`, "content-security-policy": "default-src 'none'; sandbox" } });
+    return new Response(ctx.request.method === "HEAD" ? null : o.body, { headers: { "content-type": type, "cache-control": cache, etag: `"${etag}"`, "content-security-policy": "default-src 'none'; sandbox" } });
   }
   return new Response("Not found", { status: 404 });
 }
@@ -64,7 +65,7 @@ export const cut = async (ctx: Ctx) => {
   if (!HASH.test(hash)) return new Response("Not found", { status: 404 });
   const a = await access(ctx, hash);
   if (!a) return new Response("Not found", { status: 404 });
-  return serve(ctx, a.saved ? [artCutKey(hash), tmpCutKey(hash)] : [tmpCutKey(hash), artCutKey(hash)], hash, a.cache === FOREVER ? "public, max-age=86400" : a.cache, ["image/png"]);
+  return serve(ctx, a.saved ? [artCutKey(hash), tmpCutKey(hash)] : [tmpCutKey(hash), artCutKey(hash)], `${hash}-c${CUT_VERSION}`, a.cache === FOREVER ? "public, max-age=86400" : a.cache, ["image/png"]);
 };
 
 // POST /<slug>/api/tickets/<W3>/art

@@ -2,7 +2,7 @@
 // calls the moderator routes in src/routes/api-moderator.ts, which use this). It never writes an original: a cut is a sibling object and an
 // art_cuts row, and `uncut` takes them away again.
 import { CUT_VERSION, UNCUT_KINDS } from "../../public/js/cutout.js";
-import { HASH } from "./art.js";
+import { HASH, artCutKey, tmpCutKey } from "./art.js";
 import { entriesOf } from "./art";
 import { catalogFor } from "../routes/api-catalog";
 import { Env } from "./util";
@@ -30,7 +30,13 @@ export async function cutCandidates(env: Env, game: any, drafts: boolean): Promi
   for (let i = 0; i < list.length; i += 50) {
     const part = list.slice(i, i + 50);
     const rows = ((await env.DB.prepare(`SELECT hash, state FROM art_cuts WHERE version = ? AND hash IN (${part.map(() => "?").join(", ")})`).bind(CUT_VERSION, ...part.map((c) => c.hash)).all()).results ?? []) as any[];
-    for (const r of rows) out.get(r.hash)!.cut = r.state;
+    for (const r of rows) {
+      const c = out.get(r.hash)!;
+      c.cut = r.state;
+      // a stored cut whose picture is missing (a copy that failed, an object that expired) is not cut: --apply makes it again. A saved drawing's
+      // picture is art/cut/<hash>, a draft's is tmp/cut/<hash>.
+      if ((r.state === "done" || r.state === "edge") && !(await env.ART.head(c.source === "draft" ? tmpCutKey(c.hash) : artCutKey(c.hash)))) c.cut = null;
+    }
   }
   return list;
 }

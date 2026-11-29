@@ -51,8 +51,8 @@ export function tmpKey(hash) { if (!HASH.test(hash)) throw new Error("not a draw
 /** The key of a saved drawing. @rule 801.2 */
 export function artKey(hash) { if (!HASH.test(hash)) throw new Error("not a drawing's hash"); return `art/${hash}`; }
 /** The cut-out beside a drawing (src/lib/art-cuts.ts): tmp/cut/<hash> while the drawing is unsaved, art/cut/<hash> once saved. @rule 801.2 */
-export function tmpCutKey(hash) { return `tmp/cut/${tmpKey(hash).slice(4)}`; }
-export function artCutKey(hash) { return `art/cut/${artKey(hash).slice(4)}`; }
+export function tmpCutKey(hash) { if (!HASH.test(hash)) throw new Error("not a drawing's hash"); return `tmp/cut/${hash}`; }
+export function artCutKey(hash) { if (!HASH.test(hash)) throw new Error("not a drawing's hash"); return `art/cut/${hash}`; }
 
 /** The SHA-256 of some bytes, as 64 lowercase hex characters. @rule 801.2 */
 export async function sha256Hex(bytes) {

@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join as pjoin } from "node:path";
 import { alphaMask, CUT_MAX, CUT_PAD, cutDrawing, cutPage, opaqueBottom } from "../public/js/cutout.js";
 import { floorEllipse } from "../public/js/floor-ellipse.js";
+import { encode as encodePng } from "fast-png";
 import { cutBytes, decodeImage } from "../src/lib/art-cut.js";
 import { ROOT } from "./lib.mjs";
 
@@ -153,6 +154,12 @@ console.log("every way a cut fails records its state (negative controls), and ea
   check("a tile is never cut", cutDrawing(make(box(30, 20, 69, 79)), "tile").state === "tile");
   const junk = cutBytes(new TextEncoder().encode("this is not a picture at all"), "creature"), webp = cutBytes(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1, 2, 3, 4]), "creature"), cut = cutBytes(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), "creature");
   check("unsupported: text, a WebP and a truncated JPEG are not cut and do not throw", junk.state === "unsupported" && webp.state === "unsupported" && cut.state === "unsupported");
+  // PNG forms other than the 8-bit RGB/RGBA the models make: 16-bit RGBA and grey+alpha decode to the same pixels; an indexed one is unsupported, never a throw
+  const rgba8 = new Uint8Array(W2 * W2 * 4), rgba16 = new Uint16Array(W2 * W2 * 4), grey = new Uint8Array(W2 * W2 * 2);
+  for (let y = 0; y < W2; y++) for (let x = 0; x < W2; x++) { const i = y * W2 + x, v = x >= 30 && x < 70 && y >= 20 && y < 80 ? 90 : 255; rgba8.set([v, v, v, 255], i * 4); rgba16.set([v * 257, v * 257, v * 257, 65535], i * 4); grey.set([v, 255], i * 2); }
+  const png8 = cutBytes(encodePng({ width: W2, height: W2, data: rgba8, channels: 4, depth: 8 }), "creature"), png16 = cutBytes(encodePng({ width: W2, height: W2, data: rgba16, channels: 4, depth: 16 }), "creature"), pngG = cutBytes(encodePng({ width: W2, height: W2, data: grey, channels: 2, depth: 8 }), "creature");
+  check("an 8-bit RGBA PNG, a 16-bit one and grey+alpha all cut the same figure (done, same stance)", png8.state === "done" && png16.state === "done" && pngG.state === "done" && JSON.stringify(png8.stance) === JSON.stringify(png16.stance) && JSON.stringify(png8.stance) === JSON.stringify(pngG.stance));
+  check("a picture over the pixel cap is not decoded: unsupported, no throw", cutBytes(encodePng({ width: 2100, height: 2100, data: new Uint8Array(2100 * 2100 * 4), channels: 4, depth: 8 }), "creature").state === "unsupported");
   const big = cutDrawing(make(box(10, 10, 89, 89)), "structure");
   check("a picture already under the size cap is not scaled up", big.cut.width <= W2);
 }

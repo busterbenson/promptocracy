@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join as pjoin } from "node:path";
-import { ROOT, client, createGame, d1, freePort, join, migrate, newState, r2Get, r2Put, startRulesStub, startServer } from "./lib.mjs";
+import { ROOT, client, createGame, d1, freePort, join, migrate, newState, r2Delete, r2Get, r2Put, startRulesStub, startServer } from "./lib.mjs";
 import { artCutKey, artKey, tmpCutKey, tmpKey } from "../src/lib/art.js";
 import { decodeImage } from "../src/lib/art-cut.js";
 
@@ -173,6 +173,11 @@ try {
   check("--apply cuts all eight (the seven fixtures and the Frog saved above; never the tile), 10 to a request, and says none are left", /cut now: done 8/.test(applied) && /left to cut: 0/.test(applied) && d1(state, "SELECT COUNT(*) AS n FROM art_cuts WHERE state = 'done'")[0].n === 8, applied);
   const again = script();
   check("a second run lists nothing to cut", /to cut: 0/.test(again) && /already cut: 8 \(done 8\)/.test(again), again);
+  r2Delete(state, artCutKey(mine[2].hash));   // a saved drawing's cut picture lost (a copy that failed) while its row still says done
+  const lost = script();
+  check("a row that says done whose picture is missing is listed as still to cut, and --apply makes it again (not trusted on the row alone)", /to cut: 1 /.test(lost) && /already cut: 7 /.test(lost) && /cut now: done 1/.test(script("--apply")) && !!r2Get(state, artCutKey(mine[2].hash)), lost);
+  const etag = (await get(visitor, `${ART}/${mine[2].hash}/cut`)).headers.get("etag"), etag0 = (await get(visitor, `${ART}/${mine[2].hash}`)).headers.get("etag");
+  check("the cut's ETag carries the cutter's version and differs from the original's (a new CUT_VERSION cannot be answered with a stale body)", /^"[0-9a-f]{64}-c\d+"$/.test(etag) && etag !== etag0, `${etag} ${etag0}`);
   const undone = script("--undo");
   check("--undo removes the cuts (rows and pictures) and leaves every original", /removed 8 cuts/.test(undone) && mine.every((r) => cutRow(r.hash) === null && r2Get(state, artCutKey(r.hash)) === null && sha(r2Get(state, artKey(r.hash))) === r.hash), undone);
   check("after --undo the cut route is 404 again (the views fall back to the original)", (await get(visitor, `${ART}/${mine[0].hash}/cut`)).status === 404 && (await get(visitor, `${ART}/${mine[0].hash}`)).status === 200);
