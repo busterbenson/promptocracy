@@ -92,7 +92,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/draft-check.ts (1)
 
-- line 61: `unchecked`
+- line 62: `unchecked`
 
 ## src/lib/draft-turn.js (1)
 
@@ -314,7 +314,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 ## src/routes/api-moderator.ts (2)
 
 - line 67: `unauthorized`
-- line 445: `num`
+- line 453: `num`
 
 ## src/routes/api-notifications-read.ts (1)
 

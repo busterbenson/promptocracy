@@ -149,7 +149,7 @@ export const claim = async (ctx: Ctx) => {
       // The number the night gave a new rule when the one it was voted under was taken (rule 107.9): stored, so its revision, its age and the rulings read the rule that exists.
       if (o.new_num !== undefined) {
         const q = byNum.get(o.number);
-        if (q.kind !== "add" || typeof o.new_num !== "string" || !/^\d{1,6}$/.test(o.new_num) || typeof o.draft_head !== "string" || typeof o.after_text !== "string" || o.draft_head.length > 2000 || o.after_text.length > 20000) return json({ error: `P${o.number}: new_num is for an add only, a number with its head and text.` }, 400);
+        if (q.kind !== "add" || typeof o.new_num !== "string" || !/^\d{1,6}$/.test(o.new_num) || typeof o.draft_head !== "string" || !o.draft_head.trim() || typeof o.after_text !== "string" || !o.after_text.trim() || o.draft_head.length > 2000 || o.after_text.length > 20000) return json({ error: `P${o.number}: new_num is for an add only, a number with its head and text.` }, 400);
       }
     }
     else if (o.applied === false) {
