@@ -10,7 +10,7 @@
 import { createSession } from "../lib/auth";
 import { clockNow } from "../lib/day";
 import { joinLock, joinOpenSql } from "../lib/invite";
-import { RuleError, chooseSpawn, heartsStart } from "../engine/host";
+import { RuleError, boardContext, chooseSpawn, heartsStart, joinStatements } from "../engine/host";
 import { ensureTiles } from "../lib/board";
 import { notify } from "../lib/notify";
 import { isConsentPath } from "../lib/oauth";
@@ -143,6 +143,14 @@ export const post = async (ctx: Ctx) => {
   const name = t.display_name; // stored raw, escaped when drawn
   await env.DB.prepare("INSERT INTO events (game_id, kind, text, created_at) VALUES (?, 'player_joined', ?, ?)")
     .bind(game.id, `${who(name, color)} joined the game.`, now).run();
+  // What the game's onJoin rules give a new player (rule 704.1). The seat is taken, so a failure is logged and never undoes the join; a rule that also gives the same
+  // once-grant at night repairs it.
+  try {
+    const grants = joinStatements(env, game, await boardContext(env, game), playerId, now);
+    if (grants.length) await env.DB.batch(grants);
+  } catch (e: any) {
+    console.error("join grants failed:", e?.message || e);
+  }
   // The seat is already taken: a notification problem must not cost them the session.
   try {
     await notify(env, ctx, game, {
