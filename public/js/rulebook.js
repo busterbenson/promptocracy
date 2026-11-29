@@ -76,9 +76,9 @@ export function parseRules(md) {
 
 export const markOf = (rule) => rule.mark || "majority";   // a rule without a mark is majority (rule 105.2)
 const paraText = (p) => (p.t === "p" ? p.s : p.items.join(" "));
-const plainOf = (r) => [r.num, r.title, ...r.paras.map(paraText), ...r.clauses.map((c) => c.num + " " + c.paras.map(paraText).join(" "))].join(" ").replace(/\*\*|`/g, "").replace(/\[setting: ([\w.]+)\]/g, "$1 ");
+const plainOf = (r) => [r.num, r.title, ...r.paras.map(paraText), ...r.clauses.map((c) => c.num + " " + c.paras.map(paraText).join(" "))].join(" ").replace(/\*\*|`/g, "").replace(/\[setting: ([\w.]+)\]/g, "$1 ").replace(/\s*\[interpreted: [PW]\d+\]/g, "");
 const settingText = (v) => (v && typeof v === "object" ? Object.values(v).join("×") : typeof v === "boolean" ? (v ? "on" : "off") : String(v));
-const previewOf = (r) => { const p = r.paras[0] || (r.clauses[0] && r.clauses[0].paras[0]); return p ? paraText(p).replace(/\*\*|`/g, "").replace(/\s*\[setting: [\w.]+\]/g, "").trim() : ""; };
+const previewOf = (r) => { const p = r.paras[0] || (r.clauses[0] && r.clauses[0].paras[0]); return p ? paraText(p).replace(/\*\*|`/g, "").replace(/\s*\[setting: [\w.]+\]/g, "").replace(/\s*\[interpreted: [PW]\d+\]/g, "").trim() : ""; };
 export const hl = (html, q) => {
   if (!q) return html;
   const re = new RegExp("(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi");
@@ -124,6 +124,7 @@ export function mountRulebook(root, md, { settings = {}, revisions = {}, propose
   const state = { q: "", grid: new Set() };
   const inline = (s, q) => {
     let h = esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+    h = h.replace(/\[interpreted: ([PW]\d+)\]/g, (m, n) => `<span class="ppill interp" aria-label="The moderator's reading, for ${n}">${n}</span>`);
     h = h.replace(/\[setting: ([\w.]+)\]/g, (m, k) => `<span class="setting">${k} <b>${esc(settingText(Object.hasOwn(settings, k) ? settings[k] : "?"))}</b></span>`);
     h = linkCites(h, RB.byNum);
     return hl(h, q);
@@ -249,7 +250,7 @@ ${text}${box}${act ? `<div class="mact" data-slot="rule-action">${act}</div>` : 
     const txt = n.kind === "clause" ? plainTxt(n.paras.map(paraText).join(" ")) : previewOf(r);
     return `<span class="pn">${esc(n.num)}</span><b>${esc(r.title)}</b><p>${esc(clip(txt, 260))}</p><button type="button" class="btn small" data-seecard="${esc(r.num)}" data-fromprev="1">Open rule ${esc(r.num)} →</button>`;
   }
-  const plainTxt = (t) => String(t || "").replace(/\*\*|`/g, "").replace(/\s*\[setting: [\w.]+\]/g, "").replace(/\s+/g, " ").trim();
+  const plainTxt = (t) => String(t || "").replace(/\*\*|`/g, "").replace(/\s*\[setting: [\w.]+\]/g, "").replace(/\s*\[interpreted: [PW]\d+\]/g, "").replace(/\s+/g, " ").trim();
   function preview(anchor, num, clause) {
     const html = previewHTML(num, clause);
     if (!html || !cards) return false;

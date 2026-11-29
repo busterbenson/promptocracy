@@ -24,7 +24,7 @@ const idOf = (num) => "r-" + String(num).replace(/\./g, "-");
 
 // ---- the text of a rule, as the server's drafts show it (src/lib/proposals.js), so a prefilled wording diffs cleanly ----
 /** @rule 103.1 */
-const plainTxt = (t) => String(t || "").replace(/\*\*|`/g, "").replace(/\s*\[setting: [\w.]+\]/g, "").replace(/\s+/g, " ").trim();
+const plainTxt = (t) => String(t || "").replace(/\*\*|`/g, "").replace(/\s*\[setting: [\w.]+\]/g, "").replace(/\s*\[interpreted: [PW]\d+\]/g, "").replace(/\s+/g, " ").trim();
 /** @rule 103.1 */
 const paraTxt = (p) => (p.t === "p" ? p.s : p.items.map((x) => "- " + x).join(" "));
 /** @rule 103.1 */

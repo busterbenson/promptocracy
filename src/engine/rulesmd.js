@@ -1,7 +1,8 @@
 // RULES.md, read for the checks the engine cares about: which rules exist and which settings the text names.
 // (public/js/rulebook.js draws the rulebook; this only checks that text, settings and modules agree.)
 // Format: "## 100. Title" is a block (it has no mark), "### 101 Title [u]" a rule with its mark ([u] unanimous or [m] majority, rule 105.1),
-// "[setting: board.island]" names a setting.
+// "[setting: board.island]" names a setting. "[interpreted: P27]" (rule 107.10) closes words the moderator added to finish an item that passed
+// (P27, or the ticket W8): the item's own number, and only P or W numbers.
 import { validateSettings } from "../lib/settings.js";
 
 /** @rule 101 */
@@ -13,8 +14,13 @@ export function parseRulesMd(text) {
   const t = stripComments(String(text ?? ""));
   const rules = [...t.matchAll(/^###\s+(\d+)\s+(.+?)\s*$/gm)].map((m) => { const k = m[2].match(MARK); return { number: Number(m[1]), title: m[2].replace(MARK, ""), mark: k ? (k[1][0] === "u" ? "unanimous" : "majority") : null }; });
   const tags = [...t.matchAll(/\[setting:\s*([A-Za-z0-9_.]+)\s*\]/g)].map((m) => m[1]);
-  return { rules, settingTags: [...new Set(tags)] };
+  return { rules, settingTags: [...new Set(tags)], interpretedTags: interpretedTags(t) };
 }
+
+/** The items named by the [interpreted: P27] tags in a text, in order, repeats kept. @rule 107.9 */
+export const interpretedTags = (text) => [...String(text ?? "").matchAll(/\[interpreted:\s*([^\]\s]*)\s*\]/g)].map((m) => m[1]);
+/** Is this the number of a proposal (P27) or a ticket (W8)? @rule 107.9 */
+export const isItemNumber = (x) => /^[PW][1-9]\d{0,5}$/.test(String(x ?? ""));
 
 // A repealed rule keeps its heading with "[Repealed]" under it, and a moved one is headed "[Moved to 302]": a marker, not rule text.
 const TOMBSTONE = /^\[(?:Repealed|Moved to \d{3})\]$/;
@@ -66,7 +72,8 @@ const citedIn = (text) => [...citedRules(text), ...[...String(text).matchAll(BLO
 /** @rule 101, 109.1, 109.2 */
 export function checkRulebook({ rulesMd, settings, moduleRules, beforeDayOne = false }) {
   const out = [];
-  const { rules, settingTags } = parseRulesMd(rulesMd);
+  const { rules, settingTags, interpretedTags: interp } = parseRulesMd(rulesMd);
+  for (const x of new Set(interp)) if (!isItemNumber(x)) out.push(`RULES.md has [interpreted: ${x}], which names no proposal or ticket (rule 107.10); write the item's number, like [interpreted: P27]`);
   if (!rules.length) out.push("RULES.md has no rules (### 101 Title)");
   const seen = new Set();
   for (const r of rules) { if (seen.has(r.number)) out.push(`RULES.md numbers rule ${r.number} twice`); seen.add(r.number); }
