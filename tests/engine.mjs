@@ -7,7 +7,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT } from "./lib.mjs";
-import { ACTION_KINDS, APPLIED_EFFECTS, HOOKS, NIGHT_EFFECTS, NO_RULE_GIVES, RuleError, RuleSetError, assembleRules, deepFreeze, defineRule, effects, makeContext, makeTiles, refuse, seededRng, validateActionType, validateEffect } from "../src/engine/hooks.js";
+import { ACTION_KINDS, APPLIED_EFFECTS, HOOKS, NIGHT_EFFECTS, NO_RULE_GIVES, RuleError, RuleSetError, assembleRules, deepFreeze, defineRule, effects, makeContext, makeTiles, refuse, rngFor, seededRng, validateActionType, validateEffect } from "../src/engine/hooks.js";
 import { lintModule } from "../src/engine/lint.js";
 import { applyBoard } from "../src/engine/board-night.js";
 import { makeCtx } from "../src/engine/testing.js";
@@ -171,6 +171,12 @@ check("seededRng: same seed, same numbers; different seed, different numbers", (
   const a = seededRng("g:1"), b = seededRng("g:1"), c = seededRng("g:2");
   const x = [a(), a(), a()], y = [b(), b(), b()], z = [c(), c(), c()];
   return J(x) === J(y) && J(x) !== J(z);
+})());
+check("rngFor (the one seam for ctx.rng): unset is the real random source; a seed repeats per label and differs by label; fixed:<n> always answers n", (() => {
+  const run = (pin, label) => { const r = rngFor(pin, label); return [r(), r(), r()]; };
+  const real = run(undefined, "x"), again = run(undefined, "x"), f = rngFor("fixed:0.04", "x");
+  return J(run("s", "g:night 1")) === J(run("s", "g:night 1")) && J(run("s", "g:night 1")) !== J(run("s", "g:night 2")) && J(run("s", "g:night 1")) !== J(run("t", "g:night 1"))
+    && real.every((v) => v >= 0 && v < 1) && J(real) !== J(again) && f() === 0.04 && f() === 0.04 && rngFor("fixed:1", "x")() < 1;
 })());
 check("the action kinds are move, propose, vote, end_turn, give_heart, give_item, give_creature; and deepFreeze is idempotent", J(ACTION_KINDS) === '["move","propose","vote","end_turn","give_heart","give_item","give_creature"]' && deepFreeze(deepFreeze({ a: { b: 1 } })).a.b === 1);
 

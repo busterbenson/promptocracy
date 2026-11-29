@@ -28,7 +28,7 @@ try {
   d1(state, "CREATE TABLE IF NOT EXISTS dev_controls (key TEXT PRIMARY KEY, value TEXT)");
   const setClock = (iso) => d1(state, `INSERT INTO dev_controls (key, value) VALUES ('clock', '${iso}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
   setClock("2026-03-08T19:00:00.000Z");
-  srv = await startServer(state, await freePort(), ["DEV_MODE=1", "SITE_URL=http://housed.test", `RULES_BASE_URL=${stub.base}`]);
+  srv = await startServer(state, await freePort(), ["DEV_MODE=1", "SITE_URL=http://housed.test", `RULES_BASE_URL=${stub.base}`, "RNG_SEED=structures-test"]);
   const A = srv.base;
   const gid = d1(state, "SELECT id FROM games WHERE slug = 'housed'")[0].id;
   const ana = await join(A, "housed", g.code, { email: "ana@example.com", name: "Ana", color: "teal" });
@@ -62,6 +62,17 @@ try {
     })(), J(ss));
   check("History says where each was put: 'Pancake appeared at', 'House was placed at'", /^Pancake appeared at /.test(events("appeared").find((t) => /Pancake/.test(t)) ?? "") && /^House was placed at /.test(events("placed")[0] ?? ""), J([events("appeared"), events("placed")]));
   const n1 = { c: cs.filter((c) => c.entry_id === "C2").length, s: ss.length, hist: events("placed").length };
+  // Pancake and the Blobs are placed and step at random, so what she can do on her walk (606.1: each step onto a free tile strictly closer to her owner) is read off the board, not assumed.
+  // Placed on the diagonal to Ana, she has exactly one such tile, and a piece or the night's Blob standing on it boxes her in: she stays, and does not rest (CI e68fdde, Pancake at -2,-2 with
+  // a Blob on -1,-1). Night 1's board is what she walked on (the Blob has stepped, nothing else moves her neighbours), so the way is checked now, before night 2 moves anything.
+  const spawn1 = parseLabel((events("appeared").find((t) => /^Pancake appeared at /.test(t)) ?? "").replace(/^Pancake appeared at /, "").replace(/\.$/, ""));
+  const charted1 = new Set(d1(state, `SELECT x, y FROM tiles WHERE game_id = '${gid}'`).map((t) => t.x + "," + t.y));
+  const standing1 = new Set([P("Ana"), P("Bo"), ...cs.filter((c) => c.entry_id !== "C2" && c.gone_day === null)].map((o) => o.x + "," + o.y));
+  const wayToAna = !!spawn1 && (dist(spawn1, P("Ana")) <= 1 || [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => {
+    const t = { x: spawn1.x + dx, y: spawn1.y + dy };
+    return (dx || dy) && charted1.has(t.x + "," + t.y) && !standing1.has(t.x + "," + t.y) && dist(t, P("Ana")) < dist(spawn1, P("Ana"));
+  })));
+  check("on night 1 Pancake had a free tile closer to her owner to walk to (the draw did not box her in)", wayToAna, J([spawn1, [...standing1]]));
   setClock("2026-03-10T07:00:05.000Z");
   await cron();
   check("night 2 places nothing again: still one Pancake, one House, one 'placed' line", creatures().filter((c) => c.entry_id === "C2").length === n1.c && structures().length === n1.s && events("placed").length === n1.hist, J([creatures(), structures()]));
