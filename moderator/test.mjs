@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
-import { ALLOWED, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords } from "./process-day.mjs";
+import { ALLOWED, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords } from "./process-day.mjs";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${detail ? `\n     ${detail}` : ""}`); } };
@@ -1203,6 +1203,19 @@ const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", 
   // A game whose job has no `builds` (its rules lack 803.2): the claim sends no builds key, as before.
   const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
   check("no 803.2: a job without builds is claimed without a builds key", t.r.status === "claimed" && !("builds" in (t.claims[0] ?? {})), J(t.claims[0]));
+}
+
+{
+  // Rule numbers (rule 107.9): a new rule's number is provisional. One that another proposal took first is renumbered by the night, never the reason for returning the proposal.
+  const pCol = P(4, "400", { kind: "add", scope: "block", new_num: "403", draft_head: "Add rule 403 to block 400:", after_text: "403.1 You get 1 more point when your proposal is applied." });
+  const unit = renumberAdd({ p: pCol, md });
+  check("renumberAdd: 403 is a rule already, so the add takes the next free number in its block (405), in the text and the head", unit?.p.new_num === "405" && unit.p.after_text === "405.1 You get 1 more point when your proposal is applied." && /rule 405 to block 400/.test(unit.p.draft_head), J(unit));
+  check("renumberAdd: it names the change as a repair", /405 instead of 403/.test(unit?.repair?.what ?? ""));
+  check("renumberAdd: a free number, a clause proposal and a full block are left alone", renumberAdd({ p: { ...pCol, new_num: "405" }, md }) === null && renumberAdd({ p: { ...pCol, kind: "amend" }, md }) === null && renumberAdd({ p: { ...pCol, new_num: "406" }, md }) === null);
+  check("renumberAdd: a module file counts as a taken number", renumberAdd({ p: { ...pCol, new_num: "405" }, md, modules: ["405"] })?.p.new_num === "406");
+  const tc = await night({ scenario: { apply: { 4: { action: "ops", ops: [{ replace: ["RULES.md", "## 500.", "### 405 Bonus [m]\n**405.1** You get 1 more point when your proposal is applied.\n\n## 500."] }] } } }, state: { job: job([pCol]) }, opts: { audit: false } });
+  const oc = tc.claims[0]?.outcomes[0];
+  check("night: an add whose number is taken lands renumbered (405), and the repair is in the night log", oc?.applied === true && J(nightLines(tc, "repairs")).includes("405 instead of 403") && nightLines(tc, "renumbered").some((e) => e.new_num === "405"), J([oc, nightLines(tc, "repairs")]));
 }
 
 console.log(`${pass} passed, ${fail} failed`);
