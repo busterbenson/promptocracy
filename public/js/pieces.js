@@ -8,6 +8,7 @@
 import { TRACED, ROLES, FIXED, CANVAS, HEIGHT, FIT, HALF_WIDTH, MID } from "./pieces-data.js";
 import { alphaMask, cutPage, opaqueBottom } from "./cutout.js";
 import { floorEllipse } from "./floor-ellipse.js";
+import { ART_ADDR, storedCut } from "./art-addr.js";
 
 export const HW = 28, HH = HW * Math.sin(42 * Math.PI / 180), DEPTH = 9;   // a tile: half width, half height, slab depth
 
@@ -98,15 +99,20 @@ export function creatureSVG(c, { scale = 1.1, part = "" } = {}) {
 
 // A creature with no traced piece but a drawing in the catalog (rule 701.1): the drawing, a small upright figure standing on the tile, its feet on the tile's centre, with
 // the shadow a piece has. `art` is an address the Worker serves (only that is ever drawn). `part` as in pieceSVG; null when the creature has no drawing to draw.
-const ART_ADDR = /^\/[A-Za-z0-9_-]+\/art\/[0-9a-f]{64}$/;
+/** What a board thing is drawn from: its stored cut-out and stance when the API sent them (the same for a creature, a structure or anything later), else
+ *  what this page cut itself (cutArt), else nothing yet. `stored` = no blob is ever made for it. */
+function stanceOf(o) {
+  const sc = storedCut(o);
+  return sc ? { st: sc.stance, href: sc.href, stored: true } : { st: STANCE.get(o.art), href: cutHref(o.art), stored: false };
+}
 export function creatureArtSVG(c, { part = "" } = {}) {
   if (!c || typeof c.art !== "string" || !ART_ADDR.test(c.art)) return null;
-  const k = HH / HW, st = STANCE.get(c.art);
+  const k = HH / HW, { st, href } = stanceOf(c);
   if (!st) {   // not cut yet (or cannot be): the drawing as served, its bottom on the tile's centre
     const side = HEIGHT * 1.35, half = side * 0.3;
     const e = (w, fill) => `<ellipse cx="0" cy="0" rx="${(half * w).toFixed(2)}" ry="${(half * w * k).toFixed(2)}" fill="url(#${fill})"/>`;
     const under = `<g clip-path="url(#tt)">${e(SHADOW.soft, "gAO")}${e(SHADOW.core, "gContact")}</g>`;
-    const over = `<image class="cart-img" data-art="${c.art}" href="${cutHref(c.art)}" x="${(-side / 2).toFixed(2)}" y="${(-side + 2).toFixed(2)}" width="${side.toFixed(2)}" height="${side.toFixed(2)}" preserveAspectRatio="xMidYMax meet"/>`;
+    const over = `<image class="cart-img" data-art="${c.art}" href="${href}" x="${(-side / 2).toFixed(2)}" y="${(-side + 2).toFixed(2)}" width="${side.toFixed(2)}" height="${side.toFixed(2)}" preserveAspectRatio="xMidYMax meet"/>`;
     return part === "shadow" ? under : part === "art" ? over : under + over;
   }
   // Cut: the floor ellipse's centre on the tile's centre, like a player's piece (FOOT_DROP 0), sized so that ellipse is about as
@@ -114,12 +120,12 @@ export function creatureArtSVG(c, { part = "" } = {}) {
   const u = Math.min(CREATURE_RX / st.rx, CREATURE_TALL / (st.front - st.top)), rx = st.rx * u;
   const e = (w, fill) => `<ellipse cx="0" cy="0" rx="${(rx * w).toFixed(2)}" ry="${(rx * w * k).toFixed(2)}" fill="url(#${fill})"/>`;
   const under = `<g clip-path="url(#tt)">${e(SHADOW.soft, "gAO")}${e(SHADOW.core, "gContact")}</g>`;
-  const over = `<image class="cart-img" data-art="${c.art}" href="${cutHref(c.art)}" x="${(-st.cx * u).toFixed(2)}" y="${(-st.cy * u).toFixed(2)}" width="${(st.w * u).toFixed(2)}" height="${(st.h * u).toFixed(2)}" preserveAspectRatio="none"/>`;
+  const over = `<image class="cart-img" data-art="${c.art}" href="${href}" x="${(-st.cx * u).toFixed(2)}" y="${(-st.cy * u).toFixed(2)}" width="${(st.w * u).toFixed(2)}" height="${(st.h * u).toFixed(2)}" preserveAspectRatio="none"/>`;
   return part === "shadow" ? under : part === "art" ? over : under + over;
 }
 /** Where a resting creature's z goes: by its figure's top right once its drawing is cut, else where it always was. */
 export function creatureZ(c) {
-  const st = c && STANCE.get(c.art);
+  const st = c && stanceOf(c).st;
   if (!st) return { x: 12, y: -26 };
   const u = Math.min(CREATURE_RX / st.rx, CREATURE_TALL / (st.front - st.top));
   return { x: Math.min(st.rx * u + 2, 14), y: -(st.cy - st.top) * u - 1 };
@@ -131,7 +137,7 @@ export const CREATURE_RX = 14, CREATURE_TALL = HEIGHT * 1.2;
 // base on that corner, like a piece on its tile. null when the structure has no drawing to draw.
 export function structureArtSVG(o) {
   const at = structureArt(o);
-  return at && `<image class="sart-img" data-art="${o.art}" href="${cutHref(o.art)}" x="${at.x.toFixed(2)}" y="${at.y.toFixed(2)}" width="${at.w.toFixed(2)}" height="${at.h.toFixed(2)}" preserveAspectRatio="${at.fit}"/>`;
+  return at && `<image class="sart-img" data-art="${o.art}" href="${stanceOf(o).href}" x="${at.x.toFixed(2)}" y="${at.y.toFixed(2)}" width="${at.w.toFixed(2)}" height="${at.h.toFixed(2)}" preserveAspectRatio="${at.fit}"/>`;
 }
 /** Where a structure's picture goes, relative to its front corner: { x, y, w, h, fit }, or null with no drawing. Cut, its floor
  *  ellipse is centred on the footprint's centre and its base spans STRUCTURE_FILL of the footprint's width (the House, Buster
@@ -139,7 +145,7 @@ export function structureArtSVG(o) {
 export const STRUCTURE_FILL = 0.92;
 export function structureArt(o) {
   if (!o || typeof o.art !== "string" || !ART_ADDR.test(o.art)) return null;
-  const wide = (o.w + o.h) * HW, st = STANCE.get(o.art);
+  const wide = (o.w + o.h) * HW, { st } = stanceOf(o);
   if (!st) return { x: -wide / 2, y: -wide * 2 + 1, w: wide, h: wide * 2, fit: "xMidYMax meet" };
   const u = wide * STRUCTURE_FILL / (2 * st.rx), cx = (o.w - o.h) / 2 * HW, cy = -(o.w + o.h) / 2 * HH;   // the footprint's centre
   return { x: cx - st.cx * u, y: cy - st.cy * u, w: st.w * u, h: st.h * u, fit: "none" };

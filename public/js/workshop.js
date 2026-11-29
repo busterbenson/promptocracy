@@ -15,6 +15,7 @@
 // Nothing here decides what is allowed: the server's answers (the lock, one a day, a refusal) are shown as they come.
 import { nightsOf, pointsOf, wPill } from "/js/commission.js";
 import { creatureThumb } from "/js/pieces.js";
+import { artSrc } from "/js/art-addr.js";
 import { hold } from "/js/busy.js";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -91,19 +92,24 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
   const HASH = /^[0-9a-f]{64}$/;
   const BASE = "/" + (typeof location === "object" && location.pathname ? location.pathname.split("/")[1] || "" : "");
   /** A drawing's address: the Worker serves it from the bucket under the game's slug. Only a 64-hex hash is ever an address. @rule 701.1 */
-  const artUrl = (hash) => `${BASE}/art/${hash}`;
+  const artUrl = (hash, cut) => artSrc(`${BASE}/art/${hash}`, cut === true);
+  /** The class an <img> of a drawing carries when it shows a stored cut-out (site.css: contain and padded, never cropped). */
+  const cutCls = (cut) => (cut ? " cut" : "");
   /** An entry's drawings as one shape, whether it is a ticket's (the page's overlay) or a live catalog entry's (catalog.json). @rule 701.1 */
   function artOf(v) {
     const a = (v && v.art) || {};
-    if (Array.isArray(a.drawings)) return { shown: HASH.test(a.shown || "") ? a.shown : null, state: a.state || "none", prompt: a.prompt || "", list: a.drawings.filter((d) => HASH.test(d.hash || "")) };
-    const list = (a.saved || []).filter((d) => HASH.test(d.key || "")).map((d) => ({ hash: d.key, saved: true, default: d.key === a.default }));
+    if (Array.isArray(a.drawings)) {
+      const list = a.drawings.filter((d) => HASH.test(d.hash || ""));
+      return { shown: HASH.test(a.shown || "") ? a.shown : null, shownCut: !!(list.find((d) => d.hash === a.shown) || {}).cut, state: a.state || "none", prompt: a.prompt || "", list };
+    }
+    const list = (a.saved || []).filter((d) => HASH.test(d.key || "")).map((d) => ({ hash: d.key, saved: true, default: d.key === a.default, cut: !!d.cut }));
     const first = list.find((d) => d.default) || list[0];
-    return { shown: first ? first.hash : null, state: "ready", prompt: a.prompt || "", list: first ? [first, ...list.filter((d) => d !== first)] : list };
+    return { shown: first ? first.hash : null, shownCut: !!(first && first.cut), state: "ready", prompt: a.prompt || "", list: first ? [first, ...list.filter((d) => d !== first)] : list };
   }
   /** The art slot: the drawing the entry shows, or until one exists a creature's board piece, or a neutral tile with the kind's letter. @rule 701.1 */
   function artTile(v, big) {
     const a = artOf(v);
-    if (a.shown) return `<img class="artimg${big ? " big" : ""}" src="${artUrl(a.shown)}" alt="${esc(v.name || "")}" loading="lazy">`;
+    if (a.shown) return `<img class="artimg${big ? " big" : ""}${cutCls(a.shownCut)}" src="${artUrl(a.shown, a.shownCut)}" alt="${esc(v.name || "")}" loading="lazy">`;
     // a creature with no drawing of its own shows its board piece, when it has one (rule 701.1); anything else, the kind's letter
     const piece = v.kind === "creature" && a.state !== "drawing" ? creatureThumb(v.name) : null;
     if (piece) return `<span class="arttile piece${big ? " big" : ""}">${piece}</span>`;
@@ -112,7 +118,7 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
   /** The strip of drawings: each one's thumbnail, and for the requester Save on one not kept and Make default on one kept; the default is marked. @rule 801.2 */
   function stripHTML(a, can, who, min) {
     if (a.list.length <= min) return "";
-    return `<ul class="artstrip" aria-label="Drawings">${a.list.map((d) => `<li${d.default ? ' class="is-default"' : ""}><img class="artthumb" src="${artUrl(d.hash)}" alt="" loading="lazy">${d.default ? '<span class="pill kchip">Default</span>' : d.saved ? `<span class="estate">Saved</span>${can ? `<button type="button" class="btn ghost small" ${who} data-act="default" data-hash="${d.hash}">Make default</button>` : ""}` : can ? `<button type="button" class="btn ghost small" ${who} data-act="save" data-hash="${d.hash}">Save</button>` : ""}</li>`).join("")}</ul>`;
+    return `<ul class="artstrip" aria-label="Drawings">${a.list.map((d) => `<li${d.default ? ' class="is-default"' : ""}><img class="artthumb${cutCls(d.cut)}" src="${artUrl(d.hash, d.cut)}" alt="" loading="lazy">${d.default ? '<span class="pill kchip">Default</span>' : d.saved ? `<span class="estate">Saved</span>${can ? `<button type="button" class="btn ghost small" ${who} data-act="default" data-hash="${d.hash}">Make default</button>` : ""}` : can ? `<button type="button" class="btn ghost small" ${who} data-act="save" data-hash="${d.hash}">Save</button>` : ""}</li>`).join("")}</ul>`;
   }
   /**
    * The drawing block of one entry: the picture or its state (Drawing, Drawing failed), Redraw for the requester, and the strip of drawings

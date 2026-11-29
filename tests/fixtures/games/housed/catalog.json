@@ -78,5 +78,23 @@
   },
   "madeBy": "W6",
   "day": 1
+ },
+ {
+  "id": "I1",
+  "name": "Flower",
+  "kind": "item",
+  "attrs": {},
+  "flavor": {},
+  "art": {
+   "saved": [
+    {
+     "key": "e02578618ba92f4d8df0abdaf43bee952088a4dd0ebe59a453fafcaa0544f565",
+     "prompt": "A single flower."
+    }
+   ],
+   "default": "e02578618ba92f4d8df0abdaf43bee952088a4dd0ebe59a453fafcaa0544f565"
+  },
+  "madeBy": "W4",
+  "day": 0
  }
 ]
