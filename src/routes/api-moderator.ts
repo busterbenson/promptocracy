@@ -231,7 +231,7 @@ async function carryPlan(ctx: Ctx, numbersIn: unknown) {
       if (r.status !== "not_applied") return { number: n, ok: false, why: `P${n} is ${r.status}, not not_applied: only a proposal that passed and was sent back can be carried.` };
       if (r.kind === "commission") return { number: n, ok: false, why: `P${n} is a commission: it is approved, never applied.` };
       const again = renumbered(book, r, reserved);
-      if (!again && r.new_num && (reserved.has(String(r.new_num)) || book.byNum[r.new_num])) return { number: n, ok: false, why: `P${n}'s new rule number ${r.new_num} is taken and its block has no free number left.` };
+      if (!again && r.new_num && (reserved.has(String(r.new_num)) || book.byNum[r.new_num])) return { number: n, ok: false, why: `P${n}'s new rule number ${r.new_num} is taken and could not be given another (its block has no free number, or the draft could not be remade).` };
       const final = again ? again.new_num : r.new_num;
       if (final) reserved.add(String(final));
       return {
@@ -277,6 +277,8 @@ export const carry = async (ctx: Ctx) => {
   }
   await env.DB.batch(stmts);
   const after = (await env.DB.prepare(`SELECT number, status, new_num FROM proposals WHERE game_id = ? AND number IN (${plan.items.map(() => "?").join(",")}) ORDER BY number`).bind(game.id, ...plan.items.map((i: any) => i.number)).all()).results as any[];
+  // The day may have locked between the plan and the write: the guarded UPDATE then changed nothing, so say so instead of reporting a carry.
+  if (after.some((r) => r.status !== "passed")) return json({ error: "Not everything was carried (the day locked while this ran).", applied: false, now: after }, 409);
   return json({ applied: true, day: plan.day, items: plan.items, now: after });
 };
 
