@@ -267,6 +267,7 @@ check("esc handles quotes and ampersands", esc(`<a href="x">&'`) === "&lt;a href
     const first = adopt10710(d), second = adopt10710(d);
     check("P28 night: adopt10710 adds 107.10 after 107.9 to a game without it, once, and commits it", !had && first === true && second === false && /\*\*107\.9\*\*[^\n]*\n\n\*\*107\.10\*\*/.test(readFileSync(join(d, "RULES.md"), "utf8")) && git(["status", "--short"], d).trim() === "");
   }
+  check("P28 night: a test file's synthetic catalog ids are not dependencies; the module's are", catalogUseProblems('diff --git a/rules/508.test.ts b/rules/508.test.ts\n+const c = [{ id: "S9" }];\ndiff --git a/rules/508.ts b/rules/508.ts\n+const x = 1;\n', []).length === 0 && catalogUseProblems('diff --git a/rules/508.test.ts b/rules/508.test.ts\n+const c = [{ id: "S9" }];\ndiff --git a/rules/508.ts b/rules/508.ts\n+give("I2");\n', []).length === 1);
   check("P28 night: a rule that uses no entry needs none", catalogUseProblems("+const x = 1;", []).length === 0);
 }
 // the run directory was made by makeRunTmp() in the real temp dir: only a directory of that shape is removed

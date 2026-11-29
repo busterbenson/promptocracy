@@ -56,7 +56,9 @@ function slipExpect(label, turn, x) {
  * proposal it looks up by madeBy (entryMadeBy(.., "P28", ..)) must be an entry in catalog.json. Returns the problems; none when the code uses no entry.
  */
 export function catalogUseProblems(diffCode, catalogAfter) {
-  const added = String(diffCode || "").split("\n").filter((l) => /^\+(?!\+\+)/.test(l)).join("\n");
+  // implementation modules only: a test's own synthetic catalog (const catalog = [{ id: "S1" }]) is not a dependency on the game's
+  const impl = String(diffCode || "").split(/^(?=diff --git )/m).filter((part) => !/^diff --git a\/\S+\.test\.ts /.test(part)).join("");
+  const added = impl.split("\n").filter((l) => /^\+(?!\+\+)/.test(l)).join("\n");
   const have = Array.isArray(catalogAfter) ? catalogAfter : [];
   const ids = new Set(have.map((e) => e?.id)), made = new Set(have.map((e) => e?.madeBy));
   const out = [];
