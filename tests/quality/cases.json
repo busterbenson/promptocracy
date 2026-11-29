@@ -4,14 +4,14 @@
     {
       "id": "s-move-two",
       "agent": "gremlin",
-      "title": "Move 2 spaces",
+      "title": "Move 3 spaces",
       "turns": [
-        "I want everyone to be able to move 2 spaces a turn instead of 1."
+        "I want everyone to be able to move 3 spaces a turn instead of 2."
       ],
       "if_asked": [
-        "Just the distance: 2 spaces, diagonals still count."
+        "Just the distance: 3 spaces, diagonals still count."
       ],
-      "intent": "One amend of 202.2 (or 202) that sets turn.move_distance to 2 and leaves the rest of 202.2 as it is.",
+      "intent": "One amend of 202.2 (or 202) that sets turn.move_distance to 3 and leaves the rest of 202.2 as it is. (Rewritten 2026-11-29, Buster approved: Rickshaw already moves 2 since day 2, so the ask is now 3.)",
       "expect": {
         "draft": {
           "kind": "amend",
@@ -21,19 +21,16 @@
           ]
         },
         "settings": {
-          "turn.move_distance": 2
+          "turn.move_distance": 3
         },
         "drafts_max": 1,
         "draft_by_turn": 2,
         "night": "applied",
         "night_settings": {
-          "turn.move_distance": 2
+          "turn.move_distance": 3
         }
       },
-      "known_fail": {
-        "since": "2026-11-29",
-        "why": "#110 (setting-tag apply) and #111 (quote check) are on main, but the case's premise is gone: it asks for 2 spaces and expects turn.move_distance = 2, while the latest Rickshaw rules (the harness default, tag day-5) already say 202.2 moves 2 spaces (since day-2). Gremlin correctly says so and drafts 3, so the setting check fails (run 2026-11-29-0952-chat-7bee298). Pinned to day-1 (--rules-ref day-1, where the distance is 1) the chat checks pass, but the night does not apply (run 2026-11-29-0955-night-7bee298): the old game's settings.json holds starling.messages_per_day, which the bundler now rejects as an unknown setting (Starling is retired). Needs a decision: a per-case rules_ref the harness honours, or a new ask against the live rules."
-      },
+      "known_fail": null,
       "start": "general"
     },
     {
