@@ -135,6 +135,10 @@ check("only rule 704 holds the required lists, and a choice's options are trimme
 
 console.log("attr() (rule 703.2: the only way rule code reads an attribute)");
 check("attr(entry, key) reads attrs and nothing else: a flavor key, a missing key and a null entry are undefined", attr({ attrs: { speed: 2 }, flavor: { mood: "grumpy" } }, "speed") === 2 && attr({ attrs: { speed: 2 }, flavor: { mood: "grumpy" } }, "mood") === undefined && attr({}, "speed") === undefined && attr(null, "speed") === undefined && attr({ attrs: {} }, "constructor") === undefined);
+check("a direct read of an entry's attrs says what to use instead: attr(entry, \"key\"), its import, and where a new key is defined (the message the night's repair turn shows the model)", (() => {
+  const m = catalogClaimProblems({ registry: {}, known: new Set(), sources: { "rules/610.ts": "export const f = (entry) => entry.attrs.size;" } })[0] ?? "";
+  return /attrs directly/.test(m) && /attr\(entry, "key"\)/.test(m) && /import \{ attr \} from "promptocracy\/engine"/.test(m) && /export const attributes/.test(m);
+})());
 
 console.log("the bundler (scripts/bundle-games.mjs) on fixture games");
 const work = mkdtempSync(pjoin(tmpdir(), "catalog-test-"));

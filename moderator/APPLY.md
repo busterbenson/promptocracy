@@ -91,6 +91,12 @@ script runs them after you and tells you what failed.
    makes it, with `entryMadeBy(ctx.catalog, "W4", "item")` from the engine API (the entry whose `madeBy` is that ticket and whose
    kind matches), and does nothing while there is none: its hooks allow, and it returns no effects. Its tests cover both: the entry
    absent (the rule does nothing) and present (a fixture entry in the catalog with `madeBy` set; the rule acts).
+   **Reading an attribute (rule 703.2).** Rule code reads an entry's attribute only as `attr(entry, "key")` with `import { attr } from "promptocracy/engine"`
+   and a literal key, for example `attr(entry, "size")`. `entry.attrs.size`, `entry.attrs["size"]`, `entry.flavor` and `const { attrs } = entry` all fail the
+   check. The key must be one a rule defines: the rule that first needs a key defines it in its module with
+   `export const attributes = [{ key: "treasure", type: "text", kinds: ["structure"] }]` (type one of number, yesno, choice, text, size, rule; one rule per key,
+   rule 703.3); a key another rule already defines (`catalog.json`'s `size`, `hearts`) needs no new line. This holds for an entry the proposal appends
+   to `catalog.json` too, and in the rule's tests.
 
 11. **Landing it (rule 107.10): a passed proposal is never sent back.** Its voted words always go into `RULES.md`, word for word. Then take the
     first rung that works:

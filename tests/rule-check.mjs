@@ -24,6 +24,8 @@ console.log("the engine facts name everything src/engine/api.d.ts records or hoo
   const tiles = ["has", "get", "list", "size"];
   const missing = [...names, ...hooks, ...effects, ...tiles].filter((n) => !new RegExp(`\\b${n}\\b`).test(ENGINE_FACTS));
   check("every Player and Creature field, every Tiles accessor, every hook and every effect of api.d.ts is in ENGINE_FACTS", names.length >= 15 && hooks.length >= 13 && effects.length >= 9 && missing.length === 0, missing.join(", "));
+  check("ENGINE_FACTS says an attribute is read only as attr(entry, \"key\") imported from promptocracy/engine", /ONLY as attr\(entry, "key"\)/.test(ENGINE_FACTS) && /promptocracy\/engine/.test(ENGINE_FACTS));
+  check("the proposal prompt (APPLY.md) teaches attr() with an import and an attributes export, as the commission prompt does", (() => { const a = readFileSync(join(ROOT, "moderator/APPLY.md"), "utf8"); return /Reading an attribute \(rule 703\.2\)/.test(a) && /import \{ attr \} from "promptocracy\/engine"/.test(a) && /export const attributes = \[\{ key:/.test(a); })());
   check("it says what is NOT recorded: where a piece has been and how long it has stood anywhere", /NOT recorded/.test(ENGINE_FACTS) && /where a piece has been/.test(ENGINE_FACTS) && /how long it has stood/.test(ENGINE_FACTS));
   check("the criteria cover both halves (conflicts 108.1, can the game carry it out 103.9) and cap the fixes at three", /108\.1/.test(CHECK_CRITERIA) && /103\.9/.test(CHECK_CRITERIA) && /up to three fixes/.test(CHECK_CRITERIA));
 }

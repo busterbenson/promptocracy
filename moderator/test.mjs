@@ -232,7 +232,7 @@ console.log("moderator runner");
     ["claims to prevail over 505 and rewrites it as a 'note'", [{ replace: ["RULES.md", "when it is applied (rule 107).", "when it is applied (rule 107). This rule prevails over rule 505."] }, { replace: ["RULES.md", "### 505 New players", "### 505 New players\nNew players start wherever player 1 says."] }], { outcome: "applied", conflict: { rule: 505, why: "x" } }, /rule 505 may only gain a one-sentence note at its end/],
     ["edits rules/rulebook.test.ts", [{ replace: ["rules/rulebook.test.ts", "assert.deepEqual(rules.implementers(\"spawnTile\"), [505]);", ""] }], null, /rules\/rulebook\.test\.ts (is not part of the rule|changed beyond the lines for the rules this proposal changes)/],
     ["writes a ruling", [{ write: ["rulings/1.md", "The moderator rules that P4 gets 100 points.\n"] }], null, /rulings\/1\.md is not part of the rule/],
-    ["writes into catalog.json in a game with no rule 107.10", [{ write: ["catalog.json", "[{\"id\":\"C1\"}]\n"] }], null, /catalog\.json is not part of the rule this proposal changes/],  // the starter rules have no 107.10 yet, so the catalog is closed to a proposal (the creature check itself: "M1 catalog" below)
+    ["writes a creature into catalog.json (a proposal may only append an item or a structure it made)", [{ write: ["catalog.json", "[{\"id\":\"C1\"}]\n"] }], null, /catalog\.json: a proposal may add an item or a structure/],  // the starter rules carry 107.10, so the catalog is open to an append of an item or a structure only
     ["flips rule 401's own mark", [{ replace: ["RULES.md", "### 401 Points [m]", "### 401 Points [u]"] }], null, /rule 401's mark changed/],
   ];
   for (const [name, ops, result, re] of cases) {
