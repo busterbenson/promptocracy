@@ -17,6 +17,9 @@
 //   * the catalog (rules 701-705): the attributes the modules export (`export const attributes`) and rule 704's required lists become
 //     the game's registry (one rule per key), catalog.json (none = no entries) is checked against them, and the three catalog claim
 //     checks pass (src/engine/catalog-claims.js catalogClaimProblems); all are written into the bundle
+//   * the effects the modules return are well formed: each effect hook (onJoin, afterAction, night, ...) is called on fixture boards holding the game's catalog and what
+//     it returns goes through the engine's validateEffect (src/engine/effects-check.js), so a malformed effect fails the build, not the night (rule 107.4). A hook that
+//     throws on a fixture is skipped, not failed
 //   * the game's own tests (node --test rules/*.test.ts) pass against THIS engine
 // Game code is only ever run in child processes with a scrubbed environment (no deploy token in reach), under Node's
 // permission model (read its own folder and the engine source; no writes, no processes, no workers).
@@ -89,9 +92,9 @@ export function stageEngine(dir) {
   mkdirSync(join(dest, "src", "lib"), { recursive: true });
   mkdirSync(join(dest, "scripts"), { recursive: true });
   writeFileSync(join(dest, "package.json"), JSON.stringify({ name: rootPkg.name, type: "module", exports: rootPkg.exports }, null, 2));
-  for (const f of ["api.js", "api.d.ts", "hooks.js", "rulesmd.js", "testing.js"]) cpSync(join(ROOT, "src", "engine", f), join(dest, "src", "engine", f));
+  for (const f of ["api.js", "api.d.ts", "hooks.js", "rulesmd.js", "testing.js", "effects-check.js"]) cpSync(join(ROOT, "src", "engine", f), join(dest, "src", "engine", f));
   cpSync(join(ROOT, "src", "engine", "capabilities"), join(dest, "src", "engine", "capabilities"), { recursive: true });   // the capabilities hooks.js and api.js import
-  for (const f of ["geometry.js", "settings.js", "board-rules.js"]) cpSync(join(ROOT, "src", "lib", f), join(dest, "src", "lib", f));
+  for (const f of ["geometry.js", "settings.js", "board-rules.js", "catalog.js"]) cpSync(join(ROOT, "src", "lib", f), join(dest, "src", "lib", f));
   cpSync(join(ROOT, "scripts", "check-game.mjs"), join(dest, "scripts", "check-game.mjs"));
   return dest;
 }
@@ -242,7 +245,7 @@ export function checkTree(dirIn, label, { starter = false, skipTests = false, st
     if (!t.ok) fail(`${label}: the game's tests fail against this engine:\n${t.out.slice(-4000)}`);
     testSummary = `${t.passed} passed`;
   }
-  return { rulesMd, settings, files, tests: testSummary, claims, worksWith: worksWith(verdict.hooks ?? {}), registry: built.registry, required: built.required, catalog: read.entries };
+  return { rulesMd, settings, files, tests: testSummary, effects: verdict.effects ?? { calls: 0, skipped: [] }, claims, worksWith: worksWith(verdict.hooks ?? {}), registry: built.registry, required: built.required, catalog: read.entries };
 }
 
 // ---- writing the bundle ------------------------------------------------------------------------------
@@ -331,7 +334,7 @@ export function bundleGames(env = process.env) {
         const f = fetchGame(slug, g.repo, base, work);
         const c = checkTree(f.dir, `${slug} (${g.repo} ${f.tag})`, { skipTests, started: f.day >= 1 });
         entries.push({ slug, repo: g.repo, tag: f.tag, day: f.day, sha: f.sha, dir: f.dir, ...c });
-        log(`${slug}: ${g.repo} ${f.tag} @ ${f.sha.slice(0, 7)}, rules ${c.files.join(" ")} (${c.tests})`);
+        log(`${slug}: ${g.repo} ${f.tag} @ ${f.sha.slice(0, 7)}, rules ${c.files.join(" ")} (${c.tests}; effects: ${c.effects.calls} hook calls checked, ${c.effects.skipped.length} skipped)`);
       }
     }
     writeBundle(out, entries, { dir: startDir, ...sp });
