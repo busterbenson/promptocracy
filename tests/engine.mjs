@@ -836,6 +836,11 @@ console.log("effects fail at build, not at night (rule 107.4)");
       return c.effects?.calls > 0;
     } catch (e) { console.log(String(e.message).slice(-600)); return false; }
   })());
+  check("onJoin runs with the joiner already in ctx.players, as verify.ts does: a rule that looks the joiner up gets a real player", (() => {
+    const looksUp = { rule: 515, onJoin: (ctx, { ref }) => { const me = ctx.players.find((p) => p.ref === ref); return [{ type: "grant", player: me.ref, entry: "I1", count: 1 }]; } };
+    const r = checkModuleEffects([looksUp], { catalog: [{ id: "I1", kind: "item", name: "Pinecone", attrs: {} }] });
+    return r.problems.length === 0 && r.skipped.length === 0 && r.calls > 0;
+  })());
   check("the night fixture passes applied as numbers, as the host does (api.d.ts applied: number[]): a once id built from them is lower case and passes", (() => {
     const byNumber = { rule: 514, night: (ctx, { applied }) => applied.flatMap((n) => ctx.players.map((p) => ({ type: "grant", player: p.ref, entry: "I1", count: 1, once: `p${n}-gift` }))) };
     const r = checkModuleEffects([byNumber], { catalog: [{ id: "I1", kind: "item", name: "Pinecone", attrs: {} }] });

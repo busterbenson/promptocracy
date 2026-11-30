@@ -87,7 +87,7 @@ export function checkModuleEffects(modules, opts = {}) {
     };
     for (const board of boards) {
       const { ctx } = board, actor = { ref: "p1" };
-      run("onJoin", board, [ctx, Object.freeze({ ref: "p4" })]);
+      run("onJoin", board, [ctx, Object.freeze({ ref: "p2" })]);   // the joiner is already in ctx.players when onJoin runs (verify.ts inserts first; Hooks.onJoin)
       run("afterAction", board, [ctx, actor, { kind: "move", to: { x: ctx.tiles.list()[3].x, y: ctx.tiles.list()[3].y, z: 0 } }]);
       if (board.creature && ctx.catalog.some((e) => e.kind === "item")) run("afterAction", board, [ctx, actor, { kind: "give_creature", creature: board.creature.id, entry: ctx.catalog.find((e) => e.kind === "item").id }]);
       run("onEnacted", board, [ctx, Object.freeze({ number: 1, player: "p1", target: "101", kind: "edit" })]);
