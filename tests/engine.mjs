@@ -826,6 +826,11 @@ console.log("effects fail at build, not at night (rule 107.4)");
     const many = { rule: 513, night: (ctx, info) => [{ type: "grant", player: "p" + ctx.day + info.applied.length, entry: "I1", count: 0 }] };   // a different bad effect on each of the 4 night calls
     return withCat.problems.length === 1 && checkModuleEffects([many]).problems.length === 3;
   })());
+  check("the night fixture passes applied as numbers, as the host does (api.d.ts applied: number[]): a once id built from them is lower case and passes", (() => {
+    const byNumber = { rule: 514, night: (ctx, { applied }) => applied.flatMap((n) => ctx.players.map((p) => ({ type: "grant", player: p.ref, entry: "I1", count: 1, once: `p${n}-gift` }))) };
+    const r = checkModuleEffects([byNumber], { catalog: [{ id: "I1", kind: "item", name: "Pinecone", attrs: {} }] });
+    return r.problems.length === 0 && r.calls > 0;
+  })());
   check("validateEffect and validateEffects are exported from promptocracy/engine/testing, and are the engine's own", testingValidateEffect === validateEffect && testingValidateEffects !== undefined
     && testingValidateEffect(effects.grant("a", "I1", 1, { once: "w11-pinecone-1" })) === null && testingValidateEffect(effects.grant) !== null
     && testingValidateEffect({ type: "grant", player: "a", entry: "I1", count: { once: "x" } }) !== null && testingValidateEffects([effects.grant("a", "I1")]) === null && testingValidateEffects([{ type: "nope" }]) !== null);
