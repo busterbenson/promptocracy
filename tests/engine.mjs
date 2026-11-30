@@ -826,6 +826,16 @@ console.log("effects fail at build, not at night (rule 107.4)");
     const many = { rule: 513, night: (ctx, info) => [{ type: "grant", player: "p" + ctx.day + info.applied.length, entry: "I1", count: 0 }] };   // a different bad effect on each of the 4 night calls
     return withCat.problems.length === 1 && checkModuleEffects([many]).problems.length === 3;
   })());
+  check("the fixture boards hold the catalog as readCatalog normalizes it, as the deployed engine does: a number attribute written \"2\" is 2", (() => {
+    const hooks = `  /** @rule 505 */\n  night(ctx) {\n    const e = ctx.catalog.find((x) => x.id === "I1");\n    return e ? ctx.players.map((p) => effects.grant(p.ref, "I1", attr(e, "pack"))) : [];\n  },`;
+    const attrs = `\nexport const attributes = [{ key: "pack", type: "number", kinds: ["item"], whole: true, min: 1 }];\n`;
+    const cat = JSON.stringify([{ id: "I1", kind: "item", name: "Pinecone", attrs: { pack: "2" } }]);
+    try {
+      const dir = pjoin(tree("fxc", (d) => { withHooks(hooks)(d); put(d, "rules/505.ts", readFileSync(pjoin(d, "rules/505.ts"), "utf8").replace("defineRule, effects }", "defineRule, effects, attr }") + attrs); put(d, "catalog.json", cat); }), "fxc");
+      const c = quiet(() => checkTree(dir, "fxc", { skipTests: true }));
+      return c.effects?.calls > 0;
+    } catch (e) { console.log(String(e.message).slice(-600)); return false; }
+  })());
   check("the night fixture passes applied as numbers, as the host does (api.d.ts applied: number[]): a once id built from them is lower case and passes", (() => {
     const byNumber = { rule: 514, night: (ctx, { applied }) => applied.flatMap((n) => ctx.players.map((p) => ({ type: "grant", player: p.ref, entry: "I1", count: 1, once: `p${n}-gift` }))) };
     const r = checkModuleEffects([byNumber], { catalog: [{ id: "I1", kind: "item", name: "Pinecone", attrs: {} }] });

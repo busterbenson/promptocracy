@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assembleRules, checkRulebook } from "../src/engine/testing.js";
 import { checkModuleEffects } from "../src/engine/effects-check.js";
+import { buildRegistry, readCatalog } from "../src/lib/catalog.js";
 
 const dir = process.argv[2];
 const beforeDayOne = process.argv.includes("--before-day-1");   // a game with no night processed yet: its clauses have no gaps (rule 109.1)
@@ -39,6 +40,10 @@ try {
   if (assembled) {
     let catalog = [];
     try { catalog = JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")); } catch { /* a game with no catalog.json has no entries; a bad one fails in the bundler */ }
+    // The deployed engine sees the catalog as readCatalog normalizes it (typed attrs coerced, flavor keys the modules define promoted into attrs),
+    // so the fixtures get the same entries. An invalid catalog fails in the bundler; the raw list is kept here so the effect check still runs.
+    const built = buildRegistry(exported);
+    if (!("errors" in built)) { const read = readCatalog(catalog, built); if (!("errors" in read)) catalog = read.entries; }
     const r = checkModuleEffects(mods, { catalog, settings });
     problems.push(...r.problems);
     effects = { calls: r.calls, skipped: r.skipped };
