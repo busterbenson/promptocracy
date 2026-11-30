@@ -65,6 +65,7 @@ after you and tells you what failed.
    An entry a rule uses only as another entry's drawing (a sleeping drawing) never goes on the board: that rule answers `placement` with `null` for it.
 6. **Tests.** Add tests for what the rule does in `rules/<n>.test.ts`: with the entry present (a fixture entry in the catalog
    with `madeBy` set; the rule acts) and absent (the rule does nothing).
+   A grant's `once` id is lower case letters, digits and dashes, at most 40 (`"w11-pinecone-1"`, never `"W11-pinecone-1"`), and goes in the options, the fourth argument: `effects.grant(player, entry, count, { once })`. In the tests, assert `validateEffect(effect) === null` (`import { validateEffect } from "promptocracy/engine/testing"`) on what the rule returns, and compare with a literal effect, never with the rule's own call: a test that rebuilds the expected value with the same wrong call passes, and the engine refuses the effect at night. The build also runs each effect hook on a sample board and fails on a malformed effect, but only your tests see the boards that matter.
 7. **Can it be built tonight?** Under "The check the site made" below is what the game records and what rule code can do.
    - An entry or a thing that isn't in the game yet (not in the catalog, not on the board, nothing that places it) is never a
      reason not to build: the rule is written and does nothing until it has something to act on (rule 703.4).

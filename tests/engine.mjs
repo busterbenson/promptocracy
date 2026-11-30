@@ -10,7 +10,8 @@ import { ROOT } from "./lib.mjs";
 import { ACTION_KINDS, APPLIED_EFFECTS, HOOKS, NIGHT_EFFECTS, NO_RULE_GIVES, RuleError, RuleSetError, assembleRules, deepFreeze, defineRule, effects, makeContext, makeTiles, refuse, rngFor, seededRng, validateActionType, validateEffect } from "../src/engine/hooks.js";
 import { lintModule } from "../src/engine/lint.js";
 import { applyBoard } from "../src/engine/board-night.js";
-import { makeCtx } from "../src/engine/testing.js";
+import { makeCtx, validateEffect as testingValidateEffect, validateEffects as testingValidateEffects } from "../src/engine/testing.js";
+import { checkModuleEffects } from "../src/engine/effects-check.js";
 import placement from "../src/engine/capabilities/placement.js";
 import { checkRulebook, citedRules, parseRulesMd } from "../src/engine/rulesmd.js";
 import { DEFAULT_SETTINGS, validateSettings } from "../src/lib/settings.js";
@@ -794,6 +795,46 @@ console.log("built entries are placed, structures, a creature's drawing, protect
     return night instanceof RuleError && /can't be used at night/.test(night.message) && nightEat instanceof RuleError && /can't be used at night/.test(nightEat.message) && J(after) === J([effects.eat(1, "I1"), effects.hurt(1, 1)]);
   })());
   check("an afterAction rule with no give_creature in it sees nothing new: a move still gets only its own effects", J(assembleRules([one, order, m(504, { afterAction: (c, a, act) => (act.kind === "move" ? [effects.chart([{ x: 0, y: 0 }])] : []) })]).afterAction(world(), A, { kind: "give_creature", creature: 1, entry: "I1" })) === "[]");
+}
+
+console.log("effects fail at build, not at night (rule 107.4)");
+{
+  // The fixture game's rule 505 with extra hooks, so a module returning a malformed effect goes through the real bundler check (a child with the game's modules).
+  const withHooks = (hooks) => (d) => put(d, "rules/505.ts", readFileSync(pjoin(FIX, "rules/505.ts"), "utf8").replace("import { SHARED_TILES, chartOffsets, defineRule }", "import { SHARED_TILES, chartOffsets, defineRule, effects }").replace("  rule: 505,\n", `  rule: 505,\n${hooks}\n`));
+  const verdict = (hooks) => { try { return { ok: true, c: quiet(() => checkTree(pjoin(tree("fx", withHooks(hooks)), "fx"), "fx", { skipTests: true })) }; } catch (e) { return { ok: false, msg: String(e.message) }; } };
+  const BAD_ARGS = `  /** @rule 505 */\n  onJoin(ctx, joiner) { return [(effects.grant as any)(joiner.ref, "I1", { once: "w11-pinecone-1" })]; },`;   // rule 512's shape: the options in the count slot
+  const BAD_ONCE = `  /** @rule 505 */\n  night(ctx) { return ctx.players.map((p) => effects.grant(p.ref, "I1", 1, { once: "W11-pinecone-1" })); },`;   // an upper case once key
+  const GOOD = `  /** @rule 505 */\n  onJoin(ctx, joiner) {\n    return [effects.grant(joiner.ref, "I1", 1, { once: "w11-pinecone-1" })];\n  },\n  /** @rule 505 */\n  night(ctx) {\n    return ctx.players.map((p) => effects.grant(p.ref, "I1", 2));\n  },`;
+  const a = verdict(BAD_ARGS), b = verdict(BAD_ONCE), g = verdict(GOOD);
+  check("the check rejects a grant with the options in the count slot (rule 512's shape on 11-30), naming the rule, the hook and the validator's message", !a.ok && /rule 505 onJoin: grant needs a player, an item entry and a whole count from 1 to 99/.test(a.msg) && /"count":\{"once":"w11-pinecone-1"\}/.test(a.msg), a.msg);
+  check("...and a grant whose once key has an upper case letter, in a night hook", !b.ok && /rule 505 night: grant's once must be a short id of lower case letters, digits and dashes/.test(b.msg) && /"once":"W11-pinecone-1"/.test(b.msg), b.msg);
+  check("...and passes a well formed grant, counting the hook calls it made", g.ok && g.c.effects.calls > 0 && g.c.effects.skipped.length === 0, J(g.c?.effects) ?? g.msg);
+  check("an effect the hook does not take (onJoin gives items only) is rejected the same way the engine would at join", (() => { const r = verdict(`  /** @rule 505 */\n  onJoin(ctx, joiner) { return [effects.points(joiner.ref, 1, "x")]; },`); return !r.ok && /rule 505 onJoin: the points effect can't be returned by onJoin \(it takes: grant\)/.test(r.msg); })());
+  check("a night rule returning something that is not a list, and an ending returning a bad effect, are rejected", (() => {
+    const r1 = verdict(`  /** @rule 505 */\n  night() { return { type: "grant" }; },`), r2 = verdict(`  /** @rule 505 */\n  ending() { return { type: "game_over", ending: "win", player: null, reason: "r" }; },`);
+    return !r1.ok && /rule 505 night: a hook that returns effects must return a list/.test(r1.msg) && !r2.ok && /rule 505 ending: game_over needs an ending/.test(r2.msg);
+  })());
+  check("a hook that throws on the fixture board (it needs real game state) does not fail the build by itself; it is listed as skipped", (() => {
+    const r = verdict(`  /** @rule 505 */\n  night(ctx) {\n    return [effects.points(ctx.players[7].ref, 1, "needs eight players")];\n  },`);
+    return r.ok && r.c.effects.skipped.some((x) => /rule 505 night on .*threw/.test(x));
+  })());
+  // The check runs on the game's own catalog: a rule that finds its entry in ctx.catalog returns nothing until it is there (703.4), so a board without it would look at nothing.
+  const findsItem = { rule: 512, night: (ctx) => (ctx.catalog.some((e) => e.kind === "item" && e.name === "Pinecone") ? ctx.players.map((p) => ({ type: "grant", player: p.ref, entry: "I1", count: { once: "x" } })) : []) };
+  const noCat = checkModuleEffects([findsItem]), withCat = checkModuleEffects([findsItem], { catalog: [{ id: "I1", kind: "item", name: "Pinecone", attrs: {} }] });
+  check("the fixture boards hold the game's catalog: a rule that acts only on an entry of it is exercised once the catalog has the entry", noCat.problems.length === 0 && withCat.problems.length === 1 && /^rule 512 night: grant needs/.test(withCat.problems[0]), J(withCat.problems));
+  check("the same problem on both fixture boards is reported once, and a hook reports at most 3 distinct problems", (() => {
+    const many = { rule: 513, night: (ctx, info) => [{ type: "grant", player: "p" + ctx.day + info.applied.length, entry: "I1", count: 0 }] };   // a different bad effect on each of the 4 night calls
+    return withCat.problems.length === 1 && checkModuleEffects([many]).problems.length === 3;
+  })());
+  check("validateEffect and validateEffects are exported from promptocracy/engine/testing, and are the engine's own", testingValidateEffect === validateEffect && testingValidateEffects !== undefined
+    && testingValidateEffect(effects.grant("a", "I1", 1, { once: "w11-pinecone-1" })) === null && testingValidateEffect(effects.grant) !== null
+    && testingValidateEffect({ type: "grant", player: "a", entry: "I1", count: { once: "x" } }) !== null && testingValidateEffects([effects.grant("a", "I1")]) === null && testingValidateEffects([{ type: "nope" }]) !== null);
+  check("a game's own test can import them and run in the build's sandbox (promptocracy/engine/testing)", (() => {
+    const test = `import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { validateEffect, validateEffects } from "promptocracy/engine/testing";\nimport { effects } from "promptocracy/engine";\nimport rule from "./505.ts";\n`
+      + `test("505 (fixture): the grants it returns are well formed", () => {\n  const out = (rule as any).night({ players: [{ ref: "a" }] });\n  assert.equal(validateEffects(out), null);\n  assert.equal(validateEffect(effects.grant("a", "I1", 1, { once: "ok-1" })), null);\n  assert.notEqual(validateEffect({ type: "grant", player: "a", entry: "I1", count: { once: "ok-1" } }), null);\n});\n`;
+    const dir = pjoin(tree("fxt", (d) => { withHooks(GOOD)(d); put(d, "rules/505fx.test.ts", test); }), "fxt");
+    try { const c = quiet(() => checkTree(dir, "fxt")); return /passed/.test(c.tests); } catch (e) { console.log(String(e.message).slice(-600)); return false; }
+  })());
 }
 
 check("the real manifest lists Rickshaw Game 1 at busterbenson/promptocracy-rickshaw", (() => {

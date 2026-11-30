@@ -5,10 +5,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_SETTINGS, getSettings } from "../lib/settings.js";
 import { islandCoords } from "../lib/geometry.js";
-import { makeContext, makeTiles, seededRng, assembleRules } from "./hooks.js";
+import { makeContext, makeTiles, seededRng, assembleRules, validateEffect, validateEffects } from "./hooks.js";
 import { checkRulebook, parseRulesMd } from "./rulesmd.js";
 
 export { assembleRules, checkRulebook, parseRulesMd, seededRng };
+// The engine's own check of an effect: null when it is well formed, else why not. A rule's test asserts `validateEffect(effect) === null` on what the rule returns
+// (validateEffects for a whole list), never only that it equals the rule's own call: a test that rebuilds the expected value with the same malformed call passes and fails at night.
+export { validateEffect, validateEffects };
 export { DEFAULT_SETTINGS };
 
 // The tiles of a width x height island centred on the origin, as [{x,y,z}].

@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assembleRules, checkRulebook } from "../src/engine/testing.js";
+import { checkModuleEffects } from "../src/engine/effects-check.js";
 
 const dir = process.argv[2];
 const beforeDayOne = process.argv.includes("--before-day-1");   // a game with no night processed yet: its clauses have no gaps (rule 109.1)
@@ -14,6 +15,7 @@ const rulesDir = join(dir, "rules");
 const problems = [];
 const mods = [];
 const exported = [];
+let effects = { calls: 0, skipped: [] };
 try {
   const rulesMd = readFileSync(join(dir, "RULES.md"), "utf8");
   const settings = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
@@ -30,9 +32,19 @@ try {
     else mods.push(mod);
   }
   problems.push(...checkRulebook({ rulesMd, settings, moduleRules: mods.map((m) => m.rule), beforeDayOne }));
-  try { assembleRules(mods, { label: "rules" }); } catch (e) { problems.push(...(e.problems ?? [String(e.message)])); }
+  let assembled = false;
+  try { assembleRules(mods, { label: "rules" }); assembled = true; } catch (e) { problems.push(...(e.problems ?? [String(e.message)])); }
+  // What the effect hooks return must be well formed (rule 107.4): the engine refuses a malformed effect only when the hook runs, at night. Run each hook on fixture
+  // boards holding the game's own catalog and put what it returns through the engine's validators. A hook that throws on a fixture is skipped, not failed.
+  if (assembled) {
+    let catalog = [];
+    try { catalog = JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")); } catch { /* a game with no catalog.json has no entries; a bad one fails in the bundler */ }
+    const r = checkModuleEffects(mods, { catalog, settings });
+    problems.push(...r.problems);
+    effects = { calls: r.calls, skipped: r.skipped };
+  }
 } catch (e) {
   problems.push(`could not load the game: ${e.message}`);
 }
 const hooks = Object.fromEntries(mods.map((m) => [m.rule, Object.keys(m).filter((k) => k !== "rule")]));
-console.log(JSON.stringify({ problems, hooks, exported }));
+console.log(JSON.stringify({ problems, hooks, exported, effects }));

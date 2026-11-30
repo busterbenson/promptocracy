@@ -63,6 +63,7 @@ script runs them after you and tells you what failed.
    written without the tags; keep each `[setting: key]` tag the clause had, in the same place in the sentence (the
    word-for-word check leaves tags out).
 5. Add or update tests for what changed, in `rules/<n>.test.ts`.
+   A grant's `once` id is lower case letters, digits and dashes, at most 40 (`"w11-pinecone-1"`, never `"W11-pinecone-1"`), and goes in the options, the fourth argument: `effects.grant(player, entry, count, { once })`. In the tests, assert `validateEffect(effect) === null` (`import { validateEffect } from "promptocracy/engine/testing"`) on what the rule returns, and compare with a literal effect, never with the rule's own call: a test that rebuilds the expected value with the same wrong call passes, and the engine refuses the effect at night. The build also runs each effect hook on a sample board and fails on a malformed effect, but only your tests see the boards that matter.
 6. **Repairs (rule 107.9).** If the draft can't be applied as written because of how Gremlin wrote it (not what it
    says), make that repair and apply it. What counts: a `[setting: key]` tag the draft left out (4); a citation in parentheses,
    such as `(103.2)`, that the clause had before and the draft dropped (keep it, in the same place); the clause number or numbering
