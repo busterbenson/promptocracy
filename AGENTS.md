@@ -77,6 +77,7 @@ Step 1 (the day loop) is 8 PRs, in order, in `docs/step1-plan.md` section 7. The
 
 ## Operations
 
+- **Moderator tests:** while changing the moderator, run only the affected section with `node moderator/test.mjs --only <section>` (a case-insensitive substring of a section name; repeat the flag or comma-separate; `--list` prints the names; a name that matches nothing exits 2), and the whole file once before marking the PR ready. `node scripts/ci-shard.mjs --fast` runs the `units` section.
 - **Quality run:** a PR that changes `src/lib/gremlin-rules.js`, `src/lib/gremlin.js`, `src/lib/drafter.ts`, `src/lib/proposals.js`, `moderator/APPLY.md` or `moderator/AUDIT.md` runs `node tests/quality/run.mjs --stage chat --grade --publish` on the mini and links the page in the PR body. The harness (`tests/quality/`) is not part of CI's model use (CI has no key); its offline tests are `node tests/quality/harness.test.mjs`. It runs against a scratch copy of the Rickshaw rules with no remote and never touches the live game.
 - **Deploy:** merging to main deploys the Worker via Workers Builds. Verify on the live site after.
 - **D1 migrations:** back up first, apply to preview, then prod, with the d1-migration skill (`~/chalantbot/repos/skills/d1-migration/`). Never `wrangler d1 export --remote` on a live DB.

@@ -10,6 +10,9 @@ import { spawnSync } from "node:child_process";
 const ROOT = new URL("..", import.meta.url).pathname;
 const chain = JSON.parse(readFileSync(ROOT + "package.json", "utf8")).scripts.test.split("&&").map((s) => s.trim()).filter(Boolean);
 const FAST = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "tests/design.mjs", "tests/engine.mjs"];
+// One cheap section of a suite that is otherwise too slow for the fast tier (moderator/test.mjs takes minutes; its units take a fraction of a second).
+// Only --fast runs it; the full chain still runs the whole file once.
+const FAST_SECTIONS = ["node moderator/test.mjs --only units"];
 // Minutes each suite took on GitHub's ubuntu-24.04 runner (the stack/step2 run 44879160799, 2026-11-21: one shard 21 min, two at 14,
 // because every suite then new weighed DEFAULT). The suites added by threads, the general conversation and art have no CI timing yet: their weights are
 // estimates from the nearest measured suite (chat.mjs for the chat-driven ones, chat-browser.mjs for the browser ones), to be replaced by
@@ -28,7 +31,7 @@ const file = (cmd) => cmd.replace(/^node\s+/, "");
 const list = process.argv.includes("--list");
 const args = process.argv.slice(2).filter((a) => a !== "--list");
 let picked;
-if (args[0] === "--fast") picked = chain.filter((c) => FAST.includes(file(c)));
+if (args[0] === "--fast") picked = [...chain.filter((c) => FAST.includes(file(c))), ...FAST_SECTIONS];
 else {
   const [i, n] = args.map(Number);
   if (!(n >= 1 && i >= 0 && i < n)) { console.error("usage: ci-shard.mjs <i> <n> | --fast"); process.exit(2); }
@@ -45,7 +48,7 @@ if (list) { for (const c of picked) console.log(c); process.exit(0); }
 let failed = [];
 for (const c of picked) {
   console.log(`\n=== ${c}`);
-  const r = spawnSync("node", [file(c)], { cwd: ROOT, stdio: "inherit", env: process.env });
+  const r = spawnSync("node", file(c).split(/\s+/), { cwd: ROOT, stdio: "inherit", env: process.env });
   if (r.status !== 0) failed.push(c);
 }
 if (failed.length) { console.log(`\nFAILED: ${failed.join(", ")}`); process.exit(1); }
