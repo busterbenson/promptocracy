@@ -120,6 +120,8 @@ try {
   const shown = (await visitor.get("/noted/api/notes")).data.notes;
   check("Chalant's note shows as Chalant (author chalant, by null); his comment goes under the note; a missing note is 404 and an empty body 400",
     ch.status === 200 && shown.find((n) => n.id === top.id).author === "chalant" && shown.find((n) => n.id === top.id).by === null && shown.find((n) => n.id === n1.id).comments.some((c) => c.author === "chalant" && c.body === "A comment from Chalant") && chBad.status === 404 && chEmpty.status === 400);
+  const oddNote = await Promise.all(["1.5", true, "abc", 0].map((note) => mod("/noted/api/moderator/notes", { body: "x", note })));
+  check("a moderator `note` that is not a whole id above 0 (1.5, true, 'abc', 0) is 404 and writes nothing", oddNote.every((r) => r.status === 404), JSON.stringify(oddNote.map((r) => r.status)));
   const hideTop = await mod(`/noted/api/moderator/notes/${top.id}/hide`, {}), hideAgain = await mod(`/noted/api/moderator/notes/${top.id}/hide`, {}), hideNone = await mod("/noted/api/moderator/notes/99999/hide", {}), hideNoTok = await mod(`/noted/api/moderator/notes/${n1.id}/hide`, {}, null);
   const afterHide = (await visitor.get("/noted/api/notes")).data;
   check("hiding takes the note off the page and out of the count; hiding again is fine; a missing note is 404; no token is 401 and hides nothing",
@@ -135,7 +137,7 @@ try {
   const p2 = (await visitor.get(`/noted/api/notes?before=${p1.next}`)).data;
   const ids = [...p1.notes, ...p2.notes].map((n) => n.id);
   check("30 notes a page, newest first, `next` is the last id; the next page continues with no overlap and no gap, and ends with next null", p1.notes.length === 30 && p1.next === p1.notes[29].id && ids.every((id, i) => i === 0 || id < ids[i - 1]) && new Set(ids).size === ids.length && p2.next === null && ids.length === p1.count, `${p1.notes.length} ${p2.notes.length} ${p1.count}`);
-  check("a bad ?before is 400", (await visitor.get("/noted/api/notes?before=abc")).status === 400);
+  check("a bad ?before (abc, 0, 1.5) is 400", (await Promise.all(["abc", "0", "1.5"].map((b) => visitor.get(`/noted/api/notes?before=${b}`)))).every((r) => r.status === 400));
 
   console.log("AI clients (MCP)");
   const tok = await connect(A, "noted", bo, SITE);

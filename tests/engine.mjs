@@ -312,7 +312,7 @@ check("a restatement is not an error: a clause that repeats another clause's num
 
 console.log("the starter pack's own tests");
 {
-  const out = execFileSync(process.execPath, ["--test", ...["202", "504", "505", "404", "601", "602", "603", "604", "rulebook"].map((n) => `templates/rules/${n}.test.ts`)], { cwd: ROOT, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
+  const out = execFileSync(process.execPath, ["--test", ...["202", "504", "505", "404", "601", "602", "603", "604", "805", "rulebook"].map((n) => `templates/rules/${n}.test.ts`)], { cwd: ROOT, encoding: "utf8", env: { ...process.env, NO_COLOR: "1" } });
   const n = (k) => Number((new RegExp(`# ${k} (\\d+)`).exec(out) ?? [])[1]);
   check("node --test templates/rules: every test passes", n("fail") === 0 && n("pass") >= 22, `pass ${n("pass")} fail ${n("fail")}`);
 }

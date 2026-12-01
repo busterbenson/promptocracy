@@ -53,11 +53,18 @@ export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
 
   /** @rule 805.1 */
   async function send(path, body, done) {
+    if (S.busy) return;   // a second tap while the first is in flight is no second post
     S.busy = true; S.err = ""; redraw();
     try {
       const r = await api(path, { body });
       if (r.ok) { S.data = r.data; done(); } else S.err = (r.data && r.data.error) || "Something went wrong.";
-    } finally { S.busy = false; redraw(); }
+    } finally {
+      S.busy = false;
+      // the board does not redraw the page under a focused textarea; Safari keeps focus there after a tap on Post, so let go of it first
+      const ae = document.activeElement;
+      if (ae && el && el.contains(ae) && ae.tagName === "TEXTAREA") ae.blur();
+      redraw();
+    }
   }
   const el = panel();
   if (el) {

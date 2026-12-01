@@ -9,6 +9,7 @@ export default {
   sentence: "The site can hold notes and comments: a game has a Notes page, where players, Gremlin and Chalant leave notes and comment under them (one level) and everyone can read them, once a rule answers the postNote hook (asked like giveItem: undefined for no say, null to allow a player's post, a refusal); rule code can't read the posts (805.1).",
   storage: { migration: "0032_notes.sql", table: "notes" },
   hooks: { postNote: { mode: "veto", wired: true } },
+  effects: {},
   /** @rule 805.1 */
   methods: ({ implementers, call, RuleError, REFUSAL_STATUSES }) => ({
     /**

@@ -91,6 +91,12 @@ with sync_playwright() as p:
                     shot(page, f"notes-posted-{tag}")
                     sw = page.evaluate("document.documentElement.scrollWidth")
                     check(f"{tag}: still no sideways scroll after posting", sw <= w)
+                    # a double tap on Post is one post, and the focus is let go so the page redraws with the new note
+                    n1 = page.locator("#p-notes .nnote").count()
+                    page.fill("#nbNote", f"Tapped twice at {w}.")
+                    page.dblclick('#p-notes [data-nb="note"]')
+                    page.wait_for_function("document.querySelectorAll('#p-notes .nnote').length === " + str(n1 + 1)); page.wait_for_timeout(500)
+                    check(f"{tag}: a double tap on Post makes one note, the form is empty and nothing is focused in it", page.locator("#p-notes .nnote").count() == n1 + 1 and page.locator("#p-notes .nnote", has_text=f"Tapped twice at {w}.").count() == 1 and page.locator("#nbNote").input_value() == "" and page.evaluate("document.activeElement.tagName") != "TEXTAREA")
                     # the lock (answer stubbed in the page; the server's own 423 is tests/notes.mjs)
                     def locked(route):
                         r = route.fetch(); d = r.json(); d["can"]["post"] = {"allowed": False, "locked": True, "reason": "The moderator is processing day 5. Play resumes when it is done."}
