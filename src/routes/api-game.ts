@@ -1,10 +1,10 @@
 // PUBLIC. Never include emails, player ids or the join code.
 import { getPlayer } from "../lib/auth";
-import { itemEntriesOf, loadHeld, stateOf } from "../engine/host";
+import { hasNotes, itemEntriesOf, loadHeld, stateOf } from "../engine/host";
 import { eraView } from "../lib/eras";
 import { Ctx, colorOf, json, seatLimit } from "../lib/util";
 
-/** @rule 102, 106.5, 402.1, 404, 601, 603.1 */
+/** @rule 102, 106.5, 402.1, 404, 601, 603.1, 805.1 */
 export const get = async ({ env, data, request }: Ctx) => {
   const g = data.game!;
   const viewer = await getPlayer(env, request, g);
@@ -46,6 +46,9 @@ export const get = async ({ env, data, request }: Ctx) => {
       winning_score: g.winning_score,
       max_players: seatLimit(g),
       ending: g.ending ?? null,
+      // Whether the game has a Notes page (rule 805.1: one of its rules answers postNote) and how many notes are shown on it.
+      notes: hasNotes(g),
+      notes_count: hasNotes(g) ? ((await env.DB.prepare("SELECT COUNT(*) AS n FROM notes WHERE game_id = ? AND parent_id IS NULL AND hidden_at IS NULL").bind(g.id).first()) as any).n : 0,
       ended_day: g.ended_day ?? null,
       ending_player: g.ending_player_id ? ((await env.DB.prepare("SELECT display_name AS name FROM players WHERE game_id = ? AND id = ?").bind(g.id, g.ending_player_id).first()) as any)?.name ?? null : null,
     },

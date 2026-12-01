@@ -7,16 +7,16 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-212 of 703 functions outside `src/engine/` are unclaimed.
+213 of 716 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
-- line 69: `secure`
-- line 80: `stamp`
-- line 91: `notFound`
-- line 97: `run`
-- line 102: `route`
-- line 241: `fetch`
+- line 70: `secure`
+- line 81: `stamp`
+- line 92: `notFound`
+- line 98: `run`
+- line 103: `route`
+- line 247: `fetch`
 
 ## src/lib/art-cut.js (1)
 
@@ -157,9 +157,9 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/mcp-tools.ts (3)
 
-- line 47: `reply`
-- line 48: `asJson`
-- line 50: `registerTools`
+- line 49: `reply`
+- line 50: `asJson`
+- line 52: `registerTools`
 
 ## src/lib/notify.ts (1)
 
@@ -319,6 +319,10 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 67: `unauthorized`
 - line 453: `num`
+
+## src/routes/api-notes.ts (1)
+
+- line 22: `noNotes`
 
 ## src/routes/api-notifications-read.ts (1)
 

@@ -1,0 +1,63 @@
+[
+ {
+  "id": "I1",
+  "name": "Pinecone",
+  "kind": "item",
+  "attrs": {
+   "acquired": "708"
+  },
+  "flavor": {},
+  "madeBy": "W11",
+  "day": 0
+ },
+ {
+  "id": "I2",
+  "name": "Flower",
+  "kind": "item",
+  "attrs": {
+   "acquired": "708"
+  },
+  "flavor": {},
+  "madeBy": "W4",
+  "day": 0
+ },
+ {
+  "id": "I3",
+  "name": "Gold coins",
+  "kind": "item",
+  "attrs": {
+   "acquired": "709"
+  },
+  "flavor": {},
+  "madeBy": "W13",
+  "day": 0
+ },
+ {
+  "id": "S1",
+  "name": "Treasure Chest",
+  "kind": "structure",
+  "attrs": {
+   "size": {
+    "w": 1,
+    "h": 1
+   }
+  },
+  "flavor": {},
+  "madeBy": "W14",
+  "day": 0
+ },
+ {
+  "id": "S2",
+  "name": "Mirage",
+  "kind": "structure",
+  "attrs": {
+   "size": {
+    "w": 1,
+    "h": 1
+   }
+  },
+  "flavor": {},
+  "madeBy": "W12",
+  "day": 0
+ }
+]

@@ -52,7 +52,7 @@ const MAX_REASON = 400, MAX_NOTE = 600, MAX_FIXES = 3, MAX_FIX = 200;
 
 // The game whose token this is, or null. Compares the hashes in constant time.
 /** @rule 106.1 */
-async function authorized(ctx: Ctx): Promise<boolean> {
+export async function authorized(ctx: Ctx): Promise<boolean> {
   const game = ctx.data.game!;
   const h = ctx.request.headers.get("authorization") || "";
   const m = /^Bearer ([A-Za-z0-9._~+/=-]{20,200})$/.exec(h);

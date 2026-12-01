@@ -7,6 +7,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT } from "./lib.mjs";
+import { NO_RULE_POSTS } from "../src/engine/capabilities/notes.js";
 import { ACTION_KINDS, APPLIED_EFFECTS, HOOKS, NIGHT_EFFECTS, NO_RULE_GIVES, RuleError, RuleSetError, assembleRules, deepFreeze, defineRule, effects, makeContext, makeTiles, refuse, rngFor, seededRng, validateActionType, validateEffect } from "../src/engine/hooks.js";
 import { lintModule } from "../src/engine/lint.js";
 import { applyBoard } from "../src/engine/board-night.js";
@@ -385,7 +386,7 @@ check("hookClaimProblems: every hook the LOADED module has must be a tagged func
 }
 
 console.log("how rules share a hook");
-check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","onJoin":"sequence"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
+check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","onJoin":"sequence","postNote":"veto"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
 check("championChange (402.4): a game with no module for it has no Champion's change (a refusal); with one it is allowed; any module may refuse, with its rule named; a bad answer is a RuleError", (() => {
   const none = assembleRules([one, order]).championChange(ctx, A);
   const yes = assembleRules([one, order, m(402, { championChange: () => null })]).championChange(ctx, A);
@@ -750,6 +751,27 @@ console.log("built entries are placed, structures, a creature's drawing, protect
   check("negative control: the same ctx with no module about it allows the move onto the left tile (recording changes nothing until a rule uses it)",
     mv([m(511, {})], left, { x: 1, y: 2, z: 0 }) === null && mv([], left, { x: 1, y: 2, z: 0 }) === null);
   check("negative control: the rule allows the same move when nothing was left today", mv([stink], none, { x: 1, y: 2, z: 0 }) === null);
+}
+
+{
+  console.log("notes: the postNote hook (rule 805.1; capability notes)");
+  const world = () => makeContext({ now: "t", settings: DEFAULT_SETTINGS, players: [{ ref: "a", x: 0, y: 0 }] });
+  const postBy = (mods, post = { kind: "note" }) => assembleRules([one, order, ...mods]).postNote(world(), A, post);
+  check("postNote: no module → 'The game's rules have no notes.' (409, rule 0); null allows with its rule; undefined from every module → NO_RULE_POSTS", (() => {
+    const none = postBy([]), yes = postBy([m(805, { postNote: () => null })]), silent = postBy([m(805, { postNote: () => undefined })]);
+    return none.status === 409 && none.rule === 0 && /no notes/.test(none.error) && yes.ok === true && yes.rule === 805 && silent.error === NO_RULE_POSTS && silent.rule === 0 && silent.status === 409;
+  })());
+  check("postNote: the first refusal in rule order wins over an earlier allow; a bad answer is a RuleError naming the rule", (() => {
+    const wins = postBy([m(805, { postNote: () => null }), m(806, { postNote: () => refuse("not today", 409) }), m(807, { postNote: () => refuse("later", 403) })]);
+    const bad = throws(() => postBy([m(805, { postNote: () => ({ status: 409 }) })])), bad2 = throws(() => postBy([m(805, { postNote: () => true })]));
+    return wins.error === "not today" && wins.rule === 806 && wins.status === 409 && bad instanceof RuleError && bad.rule === 805 && bad2 instanceof RuleError;
+  })());
+  check("postNote passes the poster and the post ({kind, note, to}) to the rule, never a text; the engine asks nothing else", (() => {
+    let got = null;
+    const r = postBy([m(805, { postNote: (c, p, post) => { got = [p.ref, post]; return null; } })], { kind: "comment", note: 4, to: "gremlin" });
+    return J(got) === '["a",{"kind":"comment","note":4,"to":"gremlin"}]' && r.ok === true;
+  })());
+  check("a game with a postNote module is a game with notes (hasNotes is the implementers list); postNote is a wired veto hook", assembleRules([one, order, m(805, { postNote: () => null })]).implementers("postNote").length === 1 && assembleRules([one, order]).implementers("postNote").length === 0 && HOOKS.postNote.mode === "veto" && HOOKS.postNote.wired === true);
 }
 
 {

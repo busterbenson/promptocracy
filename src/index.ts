@@ -37,6 +37,7 @@ import * as apiEndTurn from "./routes/api-end-turn";
 import * as apiGiveHeart from "./routes/api-give-heart";
 import * as apiGiveItem from "./routes/api-give-item";
 import * as apiGiveCreature from "./routes/api-give-creature";
+import * as apiNotes from "./routes/api-notes";
 import * as apiVotes from "./routes/api-votes";
 import * as apiBallot from "./routes/api-ballot";
 import * as apiModerator from "./routes/api-moderator";
@@ -63,7 +64,7 @@ type Methods = { get?: Handler; post?: Handler };
 const API: Record<string, Methods> = {
   game: apiGame, me: apiMe, join: apiJoin, login: apiLogin, logout: apiLogout,
   turn: apiTurn, rules: apiRules, notifications: apiNotifications, board: apiBoard, action: apiAction,
-  day: apiDay, "end-turn": apiEndTurn, "give-heart": apiGiveHeart, "give-item": apiGiveItem, "give-creature": apiGiveCreature, proposals: apiProposals, history: apiHistory, tickets: apiTickets, catalog: apiCatalog, votes: apiVotes, ballot: apiBallot, invite: apiInvite, start: apiStart, era: apiEra,
+  day: apiDay, "end-turn": apiEndTurn, "give-heart": apiGiveHeart, "give-item": apiGiveItem, "give-creature": apiGiveCreature, notes: apiNotes, proposals: apiProposals, history: apiHistory, tickets: apiTickets, catalog: apiCatalog, votes: apiVotes, ballot: apiBallot, invite: apiInvite, start: apiStart, era: apiEra,
 };
 
 const secure = (res: Response) => {
@@ -191,6 +192,11 @@ async function route(request: Request, env: Env, execCtx: ExecutionContext): Pro
   if (sub === "api" && segs.length === 3) return run(API[segs[2]] && Object.hasOwn(API, segs[2]) ? API[segs[2]] : undefined, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "me" && segs[3] === "items") return run({ get: apiMe.items }, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "notifications" && segs[3] === "read") return run(apiNotificationsRead, method, ctx);
+  // /api/notes/<id>/comments: a comment under a note (rule 805.1)
+  if (sub === "api" && segs.length === 5 && segs[2] === "notes" && segs[4] === "comments") { ctx.params.id = segs[3]; return run({ post: apiNotes.comment }, method, ctx); }
+  // The moderator's notes (rules 805.1, 805.2): Chalant's note or comment, and the hide
+  if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "notes") return run({ post: apiNotes.chalant }, method, ctx);
+  if (sub === "api" && segs.length === 6 && segs[2] === "moderator" && segs[3] === "notes" && segs[5] === "hide") { ctx.params.id = segs[4]; return run({ post: apiNotes.hide }, method, ctx); }
   // The moderator's routes (bearer token; src/routes/api-moderator.ts)
   if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "pending") return run({ get: apiModerator.pending }, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "agents") return run({ get: apiModerator.agents }, method, ctx);

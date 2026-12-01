@@ -491,7 +491,8 @@ with sync_playwright() as p:
         tag = f"{w}-light every page"; phone = w < 900
         c, page, errors = new_page(b, w, h, "light", gus_cookie)
         seen = {}
-        for pg in ["summary", "rules", "workshop", "history", "yours"]:
+        for pg in ["summary", "rules", "workshop", "notes", "history", "yours"]:
+            if pg == "notes" and not page.locator("#tab-notes").count(): continue   # the Notes tab is there only for a game whose rules answer postNote (805.1)
             if pg == "yours": page.click("#me-chip"); page.click('#acct [data-yours]'); page.wait_for_selector("#p-yours .yours")
             else: page.click(f"#tab-{pg}")
             page.wait_for_timeout(250)
