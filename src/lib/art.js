@@ -251,12 +251,13 @@ export const REWRITE_TIMEOUT_MS = 8_000;   // one rewrite; past this the redraw 
 /**
  * The one question asked before a redraw: the entry's current art prompt, why the last drawing failed (plain words) and the player's note, and
  * the new prompt back, under the same rules Gremlin's art prompts follow (MAX_PROMPT characters, plain words, no style words, nothing about
- * text, logos or real people). The note is the player's text: it is fenced as data. A thing that is not a creature has no face, eyes or mouth
- * (the check's own rule, checkQuestion), so the rewrite is told so. @rule 801.11
+ * text, logos or real people). The note is the player's text: it is fenced as data. A thing that is not a creature has no arms or legs, and
+ * no face, eyes or mouth unless its words ask for a face (the check's own rule and exception, checkQuestion), so the rewrite is told the same,
+ * and a face the prompt or the note asks for survives a redraw. @rule 801.11
  */
 export function rewriteAsk({ kind, name, prompt, why, note }) {
   const k = kindBlock(kind), q = (s) => JSON.stringify(String(s ?? "").replace(/\s+/g, " ").trim());
-  const face = k === "creature" ? "" : " It is not a creature: its description gives it no face, eyes or mouth.";
+  const face = k === "creature" ? "" : " It is not a creature: its description gives it no arms or legs, and no face, eyes or mouth unless the current prompt or the player's note asks for a face (then keep it).";
   return `Rewrite the art prompt of a ${k} called ${q(name)} in a game.
 Its current art prompt: ${q(prompt)}
 What went wrong with the last drawing: ${why ? q(why) : "nothing failed; the player wants a different drawing"}
