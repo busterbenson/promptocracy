@@ -139,6 +139,17 @@ with sync_playwright() as p:
         ent = [" ".join(e.evaluate(TEXT_JS).split()) for e in page.locator("#mroot .wkentry .wkart").all()]
         check(f"{tag}: the entry being drawn says Drawing (a state, with no Redraw yet); the one whose drawing failed says Drawing failed and offers Redraw", "Drawing" in ent[0] and "failed" not in ent[0] and "Redraw" not in ent[0] and "Drawing failed" in ent[1] and "Redraw" in ent[1] and "safety filter refused the drawing and doesn't say why" in ent[1] and "3030" not in ent[1], str(ent))
         check(f"{tag}: the slot of an entry with no drawing is the neutral tile with the kind's letter", page.locator("#mroot .wkart .arttile").first.inner_text().strip() == "C")
+        if i in (0, 2):
+            # A redraw note typed while the other entry is still drawing: the page asks again every 2 seconds, and that must never take the field
+            # (or the phone's keyboard) away mid-word, nor move the caret (Codex P2 on #190)
+            page.locator("#mroot .wkart").nth(1).locator('[data-w="rdopen"]').click()
+            page.wait_for_selector("#mroot .rdnote input")
+            page.keyboard.type("wings folded"); page.keyboard.press("ArrowLeft")
+            page.wait_for_timeout(4600)
+            page.keyboard.type("X")
+            v = page.locator("#mroot .rdnote input").input_value()
+            check(f"{tag}: typing a redraw note through two of the page's 2-second checks on the drawing still coming keeps the field focused and the caret where it was", page.evaluate("document.activeElement && document.activeElement.hasAttribute('data-rd')") and v == "wings foldeXd" and "Drawing" in page.locator("#mroot .wkart").nth(0).inner_text(), v)
+            page.locator('#mroot .rdnote [data-w="rdcancel"]').click()
         page.evaluate("() => { const c = document.querySelector('#mroot .mcard'); const a = document.querySelector('#mroot .wkart'); if (c && a) c.scrollTop = a.offsetTop - 120; }"); shot(page, f"art-states-{tag}"); sideways(page, w, f"{tag} the states")
         page.keyboard.press("Escape")
         # ---- another player's ticket: the Makes card shows the saved default; the strip shows the saved ones, the default marked

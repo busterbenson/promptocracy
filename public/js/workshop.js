@@ -141,14 +141,28 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
   }
   /** One entry's drawing block, wrapped so it can be repainted alone (a drawing that lands must not disturb what the player is typing). @rule 801.2 */
   const artBlock = (v, can, name) => `<div class="wkart" data-artfor="${esc(name.toLowerCase())}">${artInner(v, can, name)}</div>`;
-  /** Repaints every drawing block of the open ticket from its fresh page, in place. @rule 801.2 */
+  const PAINTED = new WeakMap();
+  /**
+   * Repaints every drawing block of the open ticket from its fresh page, in place. A block whose drawing has not changed is left alone, and one that
+   * holds the redraw note being typed gets its focus and caret back, so another entry's drawing landing never takes the field (or the phone's
+   * keyboard) away. @rule 801.2, 801.11
+   */
   function paintArt(n) {
     const t = S.detail[n];
     const root = typeof document === "object" ? document.getElementById("mroot") : null;
     if (!t || !root) return;
     for (const el of root.querySelectorAll(".wkart")) {
       const v = (t.entry_views || []).find((x) => x.name.toLowerCase() === el.dataset.artfor);
-      if (v) el.innerHTML = artInner(v, !!(t.can && t.can.edit.allowed), v.name);
+      if (!v) continue;
+      const html = artInner(v, !!(t.can && t.can.edit.allowed), v.name);
+      if (PAINTED.get(el) === html) continue;
+      const f = document.activeElement, typing = f && el.contains(f) && f.dataset && f.dataset.rd ? [f.dataset.rd, f.selectionStart, f.selectionEnd] : null;
+      el.innerHTML = html;
+      PAINTED.set(el, html);
+      if (typing) {
+        const g = [...el.querySelectorAll("input[data-rd]")].find((x) => x.dataset.rd === typing[0]);
+        if (g) { g.focus(); try { g.setSelectionRange(typing[1], typing[2]); } catch { /* not a text field any more */ } }
+      }
     }
   }
   const POLL = {};
