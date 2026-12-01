@@ -1388,8 +1388,10 @@ const only = process.argv.flatMap((a, i, v) => (a === "--only" ? [v[i + 1] ?? ""
 const names = () => sections.map((s) => `  ${s.name}`).join("\n");
 if (process.argv.includes("--list")) { console.log(sections.map((s) => s.name).join("\n")); process.exit(0); }
 if (process.argv.some((a) => a === "--only" || a.startsWith("--only=")) && !only.length) { console.error(`--only needs a section name. Sections:\n${names()}`); process.exit(2); }
+// Every name must match a section, not just one of them: a misspelled name next to a good one would otherwise run green (Codex P2 on #188).
+const unmatched = only.filter((o) => !sections.some((s) => s.name.toLowerCase().includes(o)));
+if (unmatched.length) { console.error(`--only ${unmatched.join(",")} matches no section. Sections:\n${names()}`); process.exit(2); }
 const picked = only.length ? sections.filter((s) => only.some((o) => s.name.toLowerCase().includes(o))) : sections;
-if (!picked.length) { console.error(`--only ${only.join(",")} matches no section. Sections:\n${names()}`); process.exit(2); }
 for (const s of picked) await s.fn();
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

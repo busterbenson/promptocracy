@@ -25,6 +25,8 @@ check("--only repeated adds sections up like the comma form", !!twice && !!b && 
 
 const none = run("--only", "no such section anywhere");
 check("--only that matches nothing exits 2, prints the section names and never reports a pass count", none.status === 2 && !/\d+ passed, \d+ failed/.test(none.stdout) && names.every((n) => none.stderr.includes(n)), none.stderr.slice(0, 200));
+const mixed = run("--only", "units,no such section anywhere");
+check("--only with one good name and one unmatched exits 2 and names the unmatched one, never a pass count", mixed.status === 2 && !/\d+ passed, \d+ failed/.test(mixed.stdout) && /no such section anywhere/.test(mixed.stderr), mixed.stderr.slice(0, 200));
 const empty = run("--only");
 check("--only with no name exits 2", empty.status === 2 && !/\d+ passed, \d+ failed/.test(empty.stdout));
 
