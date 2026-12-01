@@ -56,6 +56,7 @@
       <div id="p-summary" role="tabpanel" aria-labelledby="tab-summary"></div>
       <div id="p-rules" role="tabpanel" aria-labelledby="tab-rules" hidden><section class="rbwrap" id="rules" aria-label="Rulebook">Loading&hellip;</section></div>
       <div id="p-workshop" role="tabpanel" aria-labelledby="tab-workshop" hidden></div>
+      <div id="p-notes" role="tabpanel" aria-labelledby="tab-notes" hidden></div>
       <div id="p-history" role="tabpanel" aria-labelledby="tab-history" hidden></div>
       <div id="p-yours" role="tabpanel" aria-labelledby="tab-yours" hidden></div>
     </div>
@@ -89,6 +90,7 @@ import { createWorkshop } from "/js/workshop.js";
   import { createHistory } from "/js/history.js";
 import { createChat } from "/js/chat.js";
 import { hold } from "/js/busy.js";
+import { createNotes } from "/js/notes.js";
  import { commissionHTML, wPill } from "/js/commission.js";
   const SLUG = location.pathname.split("/")[1] || "";
   const BASE = "/" + SLUG;
@@ -113,7 +115,7 @@ import { hold } from "/js/busy.js";
   };
   let ME = null, DATA = null, INVITE = null;   // who is looking, and the last /api/game
   let DAY = null, END_ASK = false, START_ASK = false, DAY_AT = 0, DAY_TIMER = 0, DAY_TICK = 0;   // the last /api/day, the End turn confirm, when it was fetched
-  let PROP = null, BAL = null, BOOK = null, CARDS = null, WS = null, CHAT = null, YOURS = null, HIST = null;   // the proposal controller (propose.js), the mounted rulebook, the card host
+  let PROP = null, BAL = null, BOOK = null, CARDS = null, WS = null, CHAT = null, YOURS = null, HIST = null, NB = null;   // the proposal controller (propose.js), the mounted rulebook, the card host
   let BOARD = null, SEL = null, VIEW = null;   // the last /api/board, the selected tile {x,y}, the drawn board
   let TAB = "summary", BOARD_OPEN = true, LASTMOVE = null, NOTES = { list: [], unread: 0 }, RULES_OK = false;
   ensureDefs();
@@ -282,11 +284,12 @@ import { hold } from "/js/busy.js";
       refresh: async () => { await refresh(); loadNotes(); } });
     YOURS = createYours({ api, me: () => ME, cardKey: p => PROP.cardKey(p) });
     HIST = createHistory({ api, pill, rpill: n => PROP.rpill(n), pPill: p => PROP.pPill(p), wPill });
+    NB = createNotes({ api, me: () => ME, pill, rpill: n => PROP.rpill(n), when: whenText, panel: () => $("p-notes"), redraw: () => { drawTabs(); drawBook(); } });
     drawTabs(); drawBook();
     const meLoaded = loadMe();
     const [g] = await Promise.all([api("/api/game"), loadDay()]);
     if (!g.ok) $("movebar").innerHTML = '<span class="err">No game has been set up yet.</span>';
-    else drawGame(g.data);
+    else { drawGame(g.data); if (hasNotes()) { await NB.load(); drawTabs(); } }
     // the rulebook shows each rule's settings, so it waits for the board's reply (which carries them)
     const [rules] = await Promise.all([fetch(BASE + "/api/rules").then(async r => { if (!r.ok) throw new Error("rules " + r.status); return r.text(); }).catch(() => null), boardLoaded]);
     await Promise.all([PROP.load(), BAL.load(), WS.load()]);
@@ -301,7 +304,10 @@ import { hold } from "/js/busy.js";
 
   // ---- the book: tabs, and what each shows --------------------------------------------------------------------------
   const TABS = () => [["summary", "Summary", ""], ["rules", "Rulebook", BOOK && BOOK.count() ? plural(BOOK.count(), "rule") : ""], ["workshop", "Workshop", WS && WS.count() ? plural(WS.count(), "ticket") : ""],
+    ...(hasNotes() ? [["notes", "Notes", NB && NB.count() ? plural(NB.count(), "note") : ""]] : []),
     ["history", "History", DAY && DAY.day ? plural(DAY.day, "day") : ""], ...(TAB === "yours" ? [["yours", "Yours", ""]] : [])];   // Yours is in the row only while it shows: the account menu opens it
+  // Only a game one of whose rules answers postNote has a Notes page (rule 805.1; /api/game says so).
+  const hasNotes = () => !!(DATA && DATA.game && DATA.game.notes);
   // The propose bar sits above the tabs, on every tab, for a player of a game in play; nobody else has one. @rule 103.1, 103.2
   function drawBar() {
     const el = $("pzone");
@@ -330,10 +336,17 @@ import { hold } from "/js/busy.js";
   function syncChats(reread) { if (CHAT) CHAT.sync(TAB, reread); }
   function setTab(k, scroll) {
     TAB = k;
-    for (const t of ["summary", "rules", "workshop", "history", "yours"]) $("p-" + t).hidden = t !== k;
+    for (const t of ["summary", "rules", "workshop", "notes", "history", "yours"]) $("p-" + t).hidden = t !== k;
     drawTabs(); drawBook(); syncChats();
     if (k === "history") loadHistory();
+    if (k === "notes") loadNotes2();
     if (scroll) $("book").scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+  }
+  /** The Notes page (notes.js): read when the tab opens and on every refresh while it shows. */
+  async function loadNotes2() {
+    if (!NB) return;
+    await NB.load();
+    if (TAB === "notes") drawBook();
   }
   /** History's per-day list (history.js): read when the tab opens and on every refresh while it shows. */
   async function loadHistory(more) {
@@ -400,6 +413,7 @@ import { hold } from "/js/busy.js";
     if (TAB === "summary") { $("p-summary").innerHTML = summaryHTML(); if (CHAT) CHAT.drawBar(); }
     else if (TAB === "workshop") $("p-workshop").innerHTML = WS ? WS.tabHTML() : "";
     else if (TAB === "yours") $("p-yours").innerHTML = YOURS ? YOURS.html() : "";
+    else if (TAB === "notes") { const ae = document.activeElement; if (!(ae && ae.tagName === "TEXTAREA" && $("p-notes").contains(ae))) $("p-notes").innerHTML = NB ? NB.html() : ""; }   // a refresh never redraws under the caret
     else if (TAB === "history") $("p-history").innerHTML = `<div class="hdays">${rulingsHTML(DATA && DATA.rulings, { esc, rpill: n => PROP.rpill(n) })}<div class="slot" data-slot="history-days">${HIST ? HIST.html() : ""}</div><ul class="log" id="log">${((DATA && DATA.events) || []).map(e => `<li><b>${esc(whenText(e.created_at) || String(e.created_at || "").slice(0, 10))}</b> · ${esc(e.text)}</li>`).join("")}</ul></div>`;
   }
 
@@ -730,7 +744,7 @@ import { hold } from "/js/busy.js";
     if (d.ok) { DAY = d.data; DAY_AT = Date.now(); }
     if (g.ok) { DATA = g.data; }
     if (b.ok) { BOARD = b.data; if (VIEW) VIEW.setData(b.data, myKey()); }
-    await Promise.all([PROP ? PROP.load() : 0, BAL ? BAL.load() : 0, WS ? WS.load() : 0, YOURS && TAB === "yours" ? YOURS.load() : 0, HIST && TAB === "history" ? HIST.load() : 0]);
+    await Promise.all([PROP ? PROP.load() : 0, BAL ? BAL.load() : 0, WS ? WS.load() : 0, YOURS && TAB === "yours" ? YOURS.load() : 0, HIST && TAB === "history" ? HIST.load() : 0, NB && hasNotes() ? NB.load() : 0]);
     drawWho(); if (g.ok) drawGame(g.data); if (b.ok) drawBoard(b.data); drawTabs(); drawDay(); drawBook(); drawMoveBar(); syncChats(true);   // the day or the lock changed: the chats read their state again
     if (BOOK) BOOK.redraw();
     if (CARDS && CARDS.isOpen()) CARDS.redraw();

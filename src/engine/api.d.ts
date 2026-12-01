@@ -45,6 +45,8 @@ export type Ctx = {
   judge?: (question: string) => unknown;
 };
 export type Actor = { ref: string };
+/** What is being posted (rule 805.1): a note, or a comment under note `note`, to `to` (a player ref, "gremlin" or "chalant"). */
+export type NotePost = { kind: "note" } | { kind: "comment"; note: number; to: string };
 export type Action =
   | { kind: "move"; to?: Tile }
   | { kind: "propose" }
@@ -123,6 +125,9 @@ export type Hooks = {
    *  the giver loses one, and afterAction is called with { kind: "give_creature", creature, entry }. The engine checks that the creature is on the board and that the giver holds one; adjacency, temper
    *  and whether the giver is living are the rule's to ask (there is no once-a-day for gives to creatures: ctx.turn.given lists only gives to players). A game with no module for this hook has no giving to creatures. Every module's actionAllowed is asked first. */
   giveCreature?(ctx: Ctx, giver: Actor, creature: number, entry: string): Refusal | null | undefined;
+  /** Whether `poster` may leave a note or a comment on the site (rule 805.1; capability notes). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined` says nothing; a post needs one rule that
+   *  answers null and none that refuses. The text is never passed and a rule can't read posts. A game with no module for this hook has no Notes page. A post is not a turn action: actionAllowed is not asked. */
+  postNote?(ctx: Ctx, poster: Actor, post: NotePost): Refusal | null | undefined;
   /** An action type (rule 103.5). A module has both or neither; its type id is unique in the game. */
   actionType?(): ActionType;
   /** Does the action when a passed action proposal of this module's type is applied. Only points effects. Answer refuse(...) when the

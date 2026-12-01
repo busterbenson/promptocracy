@@ -276,14 +276,16 @@ const asked = (words) => String(words ?? "").replace(/\s+/g, " ").trim().slice(0
  * The one question a drawing of this kind is asked: what it should show, and what makes it a clear yes. A kind not in the catalog is asked
  * the landmark's. Every kind is also asked about writing: FLUX.2 [dev] letters boards and posts on its own (3 of 8 signposts in the fifth
  * climb, 11-23, with no writing in the description), and the question without it passed 3 of those 4 lettered drawings; with it, all 4 fail
- * and are redrawn. @rule 801.2
+ * and are redrawn. A face, eyes or a mouth on an object or a structure fail it the same way (writing's exception, in the same style: unless the
+ * entry's own words ask for one, 11-30: a newspaper "with a grinning gremlin peeking over the top" failed for the gremlin it was asked for);
+ * arms and legs stay barred, and a tile's and a creature's questions are untouched. @rule 801.2
  */
 export function checkQuestion(kind, words) {
   const what = asked(words), k = kindBlock(kind);
   const ask = {
     creature: `This picture was drawn for: "${what}". Would someone seeing it cold, with no caption, name that exact animal or being (judge it by its body shape, proportions and markings, not its colour), one character on its own, with a calm expression (not worried, sad or frowning)?`,
     tile: `This picture was drawn as ground of: "${what}", a texture the board repeats tile after tile. Would someone seeing it cold, with no caption, name that exact kind of terrain from its surface (not just a coloured or patterned square), and is it a flat top-down square of that ground filling the picture edge to edge, its marks spread evenly with no single feature that stands out from the rest, in mid tones close in value, with nothing standing on top of it (no object, building, animal or figure) and no face anywhere on it?`,
-  }[k] ?? `This picture was drawn for: "${what}". Would someone seeing it cold, with no caption, name that exact thing or a plain synonym of it, including the material, colour or kind the words give it (judge what it is and what it is made of), ${k === "structure" ? "one thing on its own (a plant or tree counts), not a character," : "an inanimate object on its own,"} with no face, no eyes, no mouth and no arms or legs anywhere on it?`;
+  }[k] ?? `This picture was drawn for: "${what}". Would someone seeing it cold, with no caption, name that exact thing or a plain synonym of it, including the material, colour or kind the words give it (judge what it is and what it is made of), ${k === "structure" ? "one thing on its own (a plant or tree counts), not a character," : "an inanimate object on its own,"} with no arms or legs anywhere on it, and no face, eyes or mouth anywhere on it unless those words themselves ask for a face (a face or head they ask for does not make it a character or stop it being an object)?`;
   return `${ask} Is it also free of legible writing (no words, letters or numbers anywhere on it), unless those words themselves ask for writing? Say yes only if every part of that is clearly true; if anything is doubtful or missing, say no. Reply as JSON: {"answer": "yes" or "no", "reason": "a short phrase"}.`;
 }
 /** The shape of the check's answer, for the API's structured output. */

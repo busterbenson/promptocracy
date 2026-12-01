@@ -22,6 +22,8 @@ import * as apiTurn from "../routes/api-turn";
 import * as apiVotes from "../routes/api-votes";
 import * as apiBallot from "../routes/api-ballot";
 import * as apiTickets from "../routes/api-tickets";
+import * as apiNotes from "../routes/api-notes";
+import { hasNotes } from "../engine/host";
 import * as apiEra from "./eras";
 
 type Handler = (ctx: Ctx) => Promise<Response>;
@@ -238,6 +240,27 @@ export function registerTools(server: McpServer, ctx: Ctx, player: Player) {
     const r = await viaRoute(ctx, player, apiTickets.action("post"), "POST", `tickets/${encodeURIComponent(ticket)}/post`, { body }, { n: ticket });
     return reply(r, r.data?.ok ? `Posted in ${String(ticket).toUpperCase().replace(/^(\d)/, "W$1")}.` : r.text);
   });
+
+  // The Notes page (rule 805.1): only a game one of whose rules answers postNote has these tools.
+  if (hasNotes(game)) {
+    server.registerTool("read_notes", {
+      description: "Read the game's notes, newest first, each with the comments under it. Public to the game. 30 a page: pass before (a note's id, the `next` of the last page) for older ones.",
+      inputSchema: { before: z.number().int().positive().optional().describe("Only notes older than this note id") },
+      annotations: read,
+    }, async ({ before }) => reply(await viaRoute(ctx, player, apiNotes.get, "GET", before === undefined ? "notes" : `notes?before=${before}`)));
+
+    server.registerTool("post_note", {
+      description: "Leave a note on the game's Notes page, up to 2000 characters. Everyone in the game can read it. Notes can't be edited. Not during the midnight lock.",
+      inputSchema: { body: z.string().describe("What you want to say") },
+      annotations: write,
+    }, async ({ body }) => { const r = await viaRoute(ctx, player, apiNotes.post, "POST", "notes", { body }); return reply(r, r.data?.ok ? "Posted your note." : r.text); });
+
+    server.registerTool("comment_on_note", {
+      description: "Comment under a note (one level: not under a comment), up to 2000 characters. Everyone in the game can read it. Not during the midnight lock.",
+      inputSchema: { note: z.number().int().positive().describe("The note's id (from read_notes)"), body: z.string().describe("What you want to say") },
+      annotations: write,
+    }, async ({ note, body }) => { const r = await viaRoute(ctx, player, apiNotes.comment, "POST", `notes/${note}/comments`, { body }, { id: String(note) }); return reply(r, r.data?.ok ? "Posted your comment." : r.text); });
+  }
 
   server.registerTool("move", {
     description: "Move your piece to a charted tile within your move distance. Once a day; not after you end your turn; not during the midnight lock. Name the tile by label (like \"3N 2E\") or by integer x and y.",
