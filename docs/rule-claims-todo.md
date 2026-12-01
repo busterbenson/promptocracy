@@ -40,17 +40,17 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 50: `tmpKey`
 - line 55: `artCutKey`
 - line 228: `plainReason`
-- line 372: `nanoRequest`
-- line 393: `scrub`
-- line 395: `fail`
-- line 397: `timedOut`
-- line 408: `n`
-- line 418: `crcTable`
-- line 419: `crc32`
-- line 420: `u32`
-- line 421: `chunk`
-- line 427: `stubPngWith`
-- line 447: `concat`
+- line 373: `nanoRequest`
+- line 394: `scrub`
+- line 396: `fail`
+- line 398: `timedOut`
+- line 409: `n`
+- line 419: `crcTable`
+- line 420: `crc32`
+- line 421: `u32`
+- line 422: `chunk`
+- line 428: `stubPngWith`
+- line 448: `concat`
 
 ## src/lib/art.ts (6)
 
