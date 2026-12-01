@@ -1,0 +1,143 @@
+{
+ "note": "Face exception of the look (src/lib/art.js checkQuestion, rule 801.2): an object drawn WITH a face passes when its own words ask for one and fails when they do not. 6 drawings made locally with PIL (flat cartoon shapes, white page; they are not stored here and are not FLUX drawings; the real W19 drawing, draw 102, lives in R2 and was not read), each looked at 3 times by CHECK_MODEL on 2026-12-01 (`checks`, one per run). `human` is what a person looking would say of the pairing of words and picture (P pass, F fail). Re-record when checkQuestion changes: the hash tests/art.mjs checks is of the question the answers were given to.",
+ "rows": [
+  {
+   "id": "face-nw-asked",
+   "kind": "item",
+   "words": "A small folded newspaper with a grinning gremlin peeking over the top and a banner headline",
+   "drawing": "a small folded newspaper with a grinning gremlin head peeking over the top and a banner block, no legible text",
+   "human": "P",
+   "note": "W19's words (draw 102's prompt)",
+   "question_sha256": "0ecf53b35d5f37a42c8ecbf36806b29ce34331a83d32b76a77eae03bd5084598",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The picture shows a gremlin character peeking over a newspaper, so it is not an inanimate object on "
+    },
+    {
+     "answer": "no",
+     "reason": "The picture shows a green gremlin character peeking over a newspaper, so it is not an inanimate obje"
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "face-tp-asked",
+   "kind": "item",
+   "words": "a smiling teapot with a friendly face",
+   "drawing": "a round clay-red teapot with a smiling face (two eyes, a mouth) on its belly",
+   "human": "P",
+   "note": "",
+   "question_sha256": "66239d45d6c345bcf58d8afa76af20dbe1c35031b634e991b5cd3e985d682131",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "the wedge-shaped spout could read as an arm, and the detached black arc and rectangular lid make the"
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "face-br-asked",
+   "kind": "item",
+   "words": "a barrel with a cartoon face on its front",
+   "drawing": "a wooden barrel with two iron hoops and a cartoon face (two eyes, a smile) on its front",
+   "human": "P",
+   "note": "",
+   "question_sha256": "512d45f510b1c2e776f1665ee5dda484cd4ae9947011f89883a2ba39f14234c0",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "face-nw-notasked",
+   "kind": "item",
+   "words": "a small folded newspaper with a banner headline",
+   "drawing": "the same newspaper-with-gremlin drawing",
+   "human": "F",
+   "note": "",
+   "question_sha256": "0baee5e20230d5a31338d4f0d856afc84b19c05905f5cd3ee50ef62c557d9f64",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The picture shows a green goblin-like character with eyes, a smile and ears peeking over a newspaper"
+    },
+    {
+     "answer": "no",
+     "reason": "The picture shows a green cartoon goblin character with eyes, a mouth, ears and a head peeking over "
+    },
+    {
+     "answer": "no",
+     "reason": "The picture shows a green creature with eyes, a mouth and ears peeking above a newspaper, so it is a"
+    }
+   ]
+  },
+  {
+   "id": "face-tp-notasked",
+   "kind": "item",
+   "words": "a red clay teapot",
+   "drawing": "the same smiling teapot drawing",
+   "human": "F",
+   "note": "",
+   "question_sha256": "ba0d8b6a5dd190436ff7a2ffb85760d149c143ab0c9b78280825a449358df041",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The drawing has eyes and a smile, which the words 'red clay teapot' do not ask for."
+    },
+    {
+     "answer": "no",
+     "reason": "The drawing has a face with eyes and a smile, which the prompt did not ask for, so it is not a plain"
+    },
+    {
+     "answer": "no",
+     "reason": "the drawing has eyes and a smiling mouth, which the request for a red clay teapot did not ask for"
+    }
+   ]
+  },
+  {
+   "id": "face-br-notasked",
+   "kind": "item",
+   "words": "a wooden barrel with two iron hoops",
+   "drawing": "the same barrel-with-face drawing",
+   "human": "F",
+   "note": "",
+   "question_sha256": "f5da92ce6eb6c05b909abc7b930e41353713211068295a334983f98f641df935",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The drawing has eyes and a smiling mouth, which the request for a wooden barrel with two iron hoops "
+    },
+    {
+     "answer": "no",
+     "reason": "The picture has a face with two eyes and a smile, which the barrel description did not ask for, so i"
+    },
+    {
+     "answer": "no",
+     "reason": "The drawing has a face with eyes and a smiling mouth, which the request for a wooden barrel with iro"
+    }
+   ]
+  }
+ ]
+}
