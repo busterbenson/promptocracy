@@ -256,6 +256,24 @@ export function checkGiveCreature(game: any, ctx: any, giver: { ref: string }, c
   }
 }
 
+// Does the game have notes at all (a module for the postNote hook, rule 805.1)? The Notes page, its routes and the AI clients' tools exist only then.
+/** @rule 805.1 */
+export const hasNotes = (game: any): boolean => rulesFor(game).implementers("postNote").length > 0;
+
+// May `poster` leave this note or comment (rule 805.1)? Only the postNote hook is asked: a post is not a turn action (as a ticket post is not), so a rule's actionAllowed, such as a dead
+// player's refusal, does not stop it. {ok, rule}: the rule that allowed it, or the refusal the route sends.
+/** @rule 805.1 */
+export function checkPostNote(game: any, ctx: any, poster: { ref: string }, post: { kind: "note" } | { kind: "comment"; note: number; to: string }): { ok: true; rule: number } | Refusal {
+  try {
+    const r = rulesFor(game).postNote(ctx, poster, post);
+    return r.ok ? { ok: true, rule: r.rule } : { error: r.error, status: r.status, rule: r.rule };
+  } catch (e) {
+    if (!(e instanceof RuleError)) throw e;
+    console.error(e.message);
+    return { error: "A rule could not be checked. Try again later.", status: 500, rule: e.rule };
+  }
+}
+
 /**
  * A structure leaves the board in an action's batch (rule 701.5; capability `structures`): one History line and `gone_day` set. The line is written first and is the guard: its text is NULL
  * (a NOT NULL violation that rolls the whole batch back, as a move's guard does) unless the structure is still on the board, so two actions racing for one structure cannot both take it,

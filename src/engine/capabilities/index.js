@@ -16,8 +16,9 @@ import placement from "./placement.js";
 import departures from "./departures.js";
 import creatureItems from "./creature-items.js";
 import itemGrants from "./item-grants.js";
+import notes from "./notes.js";
 
-export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, itemGrants]);
+export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, itemGrants, notes]);
 
 /** @rule 101 */
 const merge = (pick) => Object.assign({}, ...CAPABILITIES.map(pick));

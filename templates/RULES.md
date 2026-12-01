@@ -101,7 +101,7 @@ He answers up to 30 of your messages a day [setting: gremlin.messages_per_day]. 
 
 ### 107 The night [u]
 **107.1** From midnight until the moderator has processed the day that just ended, the game is locked: nobody can
-move, vote, propose, post in a ticket's discussion, talk to Gremlin or end their turn, on the site or through an AI client
+move, vote, propose, post in a ticket's discussion, post a note or comment, talk to Gremlin or end their turn, on the site or through an AI client
 (rule 204).
 Play resumes when processing is done.
 
@@ -348,6 +348,11 @@ that a move onto it would chart (rule 504.1) is already charted.
 **804.1** Anyone in the game can post in a ticket's discussion. Gremlin answers up to 20 of your posts a day [setting: gremlin.thread_replies_per_day].
 
 **804.2** A ticket's discussion opens once it's confirmed. While it's a draft, you talk it through with Gremlin (801.6).
+
+### 805 Notes [m]
+**805.1** Players, Gremlin and Chalant can leave notes on the site and comments replying under any note, and everyone in the game can read them.
+
+**805.2** The moderator can hide a note or comment that breaks rule 802.1. A hidden post is not shown.
 
 ## 900. Actions
 

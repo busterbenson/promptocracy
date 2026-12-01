@@ -181,13 +181,15 @@ const W = (number, makes, o = {}) => ({
 const GRASS = { kind: "entry", name: "Grass", catalogKind: "tile", flavor: { colour: "green" } };
 const catalogOn = (bare, ref = "main") => JSON.parse(g(["show", `${ref}:catalog.json`], bare));
 const nightLines = (t, ev) => (existsSync(join(t.stateDir, "g.night.jsonl")) ? readFileSync(join(t.stateDir, "g.night.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.event === ev) : []);
-// A rule item's build, as the model would write it: rule 805 in block 800 holding the voted draft, its module (with the attribute the entry's
+// A rule item's build, as the model would write it: a new rule (FR, the next free number in block 800 of the template it builds on, so a starter rule added later cannot collide with it) in block 800 holding the voted draft, its module (with the attribute the entry's
 // needsBuild key waits for) and its tests. `also` adds more edits (another rule's text, for the scope check).
+const FR = String(Math.max(...[...md.matchAll(/^### (8\d\d) /gm)].map((m) => Number(m[1]))) + 1);
+const FR2 = String(Number(FR) + 1); // a second new rule, for the scope check
 const FLOWER_DRAFT = "A Flower smells of what its scent says.";
 const FLOWER = { kind: "entry", name: "Flower", catalogKind: "item", attrs: { scent: "sweet" }, needsBuild: ["scent"] };
-const MOD805 = '// Rule 805, Flowers.\nimport { defineRule } from "promptocracy/engine";\n\n/** The attribute a Flower\'s scent is (805.1). */\nexport const attributes = [{ key: "scent", type: "text", kinds: ["item"] }];\n\nexport default defineRule({ rule: 805 });\n';
-const TEST805 = 'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport rule, { attributes } from "./805.ts";\ntest("805.1: an item has a scent", () => {\n  assert.equal(rule.rule, 805);\n  assert.deepEqual(attributes.map((a) => a.key), ["scent"]);\n});\n';
-const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", "## 900. Actions", `### 805 Flowers [m]\n**805.1** ${FLOWER_DRAFT}\n\n## 900. Actions`] }, { write: ["rules/805.ts", MOD805] }, { write: ["rules/805.test.ts", TEST805] }, ...also], result: { outcome: "built" } });
+const MOD805 = '// Rule 805, Flowers.\nimport { defineRule } from "promptocracy/engine";\n\n/** The attribute a Flower\'s scent is (805.1). */\nexport const attributes = [{ key: "scent", type: "text", kinds: ["item"] }];\n\nexport default defineRule({ rule: 805 });\n'.replaceAll("805", FR);
+const TEST805 = 'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport rule, { attributes } from "./805.ts";\ntest("805.1: an item has a scent", () => {\n  assert.equal(rule.rule, 805);\n  assert.deepEqual(attributes.map((a) => a.key), ["scent"]);\n});\n'.replaceAll("805", FR);
+const build805 = (also = []) => ({ action: "ops", ops: [{ replace: ["RULES.md", "## 900. Actions", `### ${FR} Flowers [m]\n**${FR}.1** ${FLOWER_DRAFT}\n\n## 900. Actions`] }, { write: [`rules/${FR}.ts`, MOD805] }, { write: [`rules/${FR}.test.ts`, TEST805] }, ...also], result: { outcome: "built" } });
 
 section("the runner", async () => {
 // ---- the runner -----------------------------------------------------------------------------------------------------
@@ -1152,9 +1154,9 @@ console.log("the night's builds");
   // A rule item: one model call (moderator/BUILD.md); the rule's text, module and tests are committed with the entry, in one commit.
   const t = await night({ scenario: { build: { W2: build805() } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: FLOWER_DRAFT }], { title: "Flower" })] }) } });
   const b = t.claims[0]?.builds?.[0], files = g(["show", "--name-only", "--format=", "main"], t.repo.bare).trim().split("\n").sort();
-  check("rule item: built, with made [I1, 805]", b?.outcome === "built" && J(b.made) === J(["I1", "805"]), J(t.claims[0]?.builds));
-  check("rule item: the one commit has catalog.json, RULES.md, rules/805.ts, its test and game.json", J(files) === J(["RULES.md", "catalog.json", "game.json", "rules/805.test.ts", "rules/805.ts"]) && log(t.repo.bare)[0] === "W2: Flower (day 1, commission)", J([files, log(t.repo.bare)]));
-  check("rule item: the voted draft is in RULES.md word for word and the entry keeps its scent (the attribute rule 805 defines)", g(["show", "main:RULES.md"], t.repo.bare).includes(`**805.1** ${FLOWER_DRAFT}`) && J(catalogOn(t.repo.bare)[0].attrs) === J({ scent: "sweet" }) && catalogOn(t.repo.bare)[0].madeBy === "W2", J(catalogOn(t.repo.bare)));
+  check(`rule item: built, with made [I1, ${FR}]`, b?.outcome === "built" && J(b.made) === J(["I1", FR]), J(t.claims[0]?.builds));
+  check(`rule item: the one commit has catalog.json, RULES.md, rules/${FR}.ts, its test and game.json`, J(files) === J(["RULES.md", "catalog.json", "game.json", `rules/${FR}.test.ts`, `rules/${FR}.ts`]) && log(t.repo.bare)[0] === "W2: Flower (day 1, commission)", J([files, log(t.repo.bare)]));
+  check(`rule item: the voted draft is in RULES.md word for word and the entry keeps its scent (the attribute rule ${FR} defines)`, g(["show", "main:RULES.md"], t.repo.bare).includes(`**${FR}.1** ${FLOWER_DRAFT}`) && J(catalogOn(t.repo.bare)[0].attrs) === J({ scent: "sweet" }) && catalogOn(t.repo.bare)[0].madeBy === "W2", J(catalogOn(t.repo.bare)));
   const c = t.claude.calls().find((x) => x.ticket === "W2");
   check("rule item: the model runs restricted with file tools only, on the BUILD prompt, with no secret in its environment", c && c.build && c.restricted && c.tools === "Read,Edit,Write,Glob,Grep" && !c.env.some((k) => k !== "CLAUDE_CODE_OAUTH_TOKEN" && /TOKEN|CLOUDFLARE|GITHUB|GH_|ANTHROPIC|SECRET|KEY|PROMPTOCRACY/i.test(k)), J(c && { build: c.build, tools: c.tools }));
   check("rule item: the model is told the entry's id and madeBy (so its code can find it), and gets no brief", /"id": "I1"/.test(c?.buildPrompt ?? "") && /"madeBy": "W2"/.test(c?.buildPrompt ?? "") && !/A brief\./.test(c?.buildPrompt ?? ""), (c?.buildPrompt ?? "").slice(-1200));
@@ -1221,10 +1223,10 @@ console.log("the night's builds");
 }
 {
   // Preflight P2: a rule that is new tonight must hold one of the ticket's drafts; a heading (with a module) that no rule item asked for is refused.
-  const extra = [{ replace: ["RULES.md", "\n## 900. Actions", "\n### 806 Extra [m]\n\n## 900. Actions"] }, { write: ["rules/806.ts", '// Rule 806.\nimport { defineRule } from "promptocracy/engine";\n\nexport default defineRule({ rule: 806 });\n'] }];
+  const extra = [{ replace: ["RULES.md", "\n## 900. Actions", `\n### ${FR2} Extra [m]\n\n## 900. Actions`] }, { write: [`rules/${FR2}.ts`, `// Rule ${FR2}.\nimport { defineRule } from "promptocracy/engine";\n\nexport default defineRule({ rule: ${FR2} });\n`] }];
   const t = await night({ scenario: { build: { W2: build805(extra) } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: FLOWER_DRAFT }])] }) } });
   const b = t.claims[0]?.builds?.[0];
-  check("scope: a new rule 806 that holds no draft of the ticket is refused (failed, naming it), nothing committed", b?.outcome === "failed" && /rule 806 is new but holds no draft of W2/.test(b.reason) && log(t.repo.bare)[0] === "day 0", J(b));
+  check(`scope: a new rule ${FR2} that holds no draft of the ticket is refused (failed, naming it), nothing committed`, b?.outcome === "failed" && new RegExp(`rule ${FR2} is new but holds no draft of W2`).test(b.reason) && log(t.repo.bare)[0] === "day 0", J(b));
 }
 {
   // Preflight P2: the model can't run at all (the CLI fails, no result file): the moderator's trouble, not the ticket's. no_time, no strike (803.4).
@@ -1364,7 +1366,7 @@ section("M2: every passed item lands (rule 107.10): the landing ladder, the last
   const ONE = [FLOWER, { kind: "rule", draft: FLOWER_DRAFT }];
   const t = await night({ scenario: { build: { W2: { action: "ops", ops: [], result: { outcome: "needs_engine", note: "a give action" }, last: { ops: stale.ops, result: { outcome: "built", dormant: [{ part: "give the Flower away", needs: "a give action" }] } } } } }, state: { job: job([], { builds: [W(2, ONE, { title: "Flower" })] }) } });
   const b = t.claims[0]?.builds?.[0], body = g(["log", "-1", "--format=%B", "main"], t.repo.bare);
-  check("M2 build: needs_engine lands dormant on the last rung: built, not waiting, with made [I1, 805]", b?.outcome === "built" && J(b.made) === J(["I1", "805"]), J(t.claims[0]?.builds));
+  check(`M2 build: needs_engine lands dormant on the last rung: built, not waiting, with made [I1, ${FR}]`, b?.outcome === "built" && J(b.made) === J(["I1", FR]), J(t.claims[0]?.builds));
   check("M2 build: the commit has the Dormant trailer and Ticket trailer", /^Dormant \(rule 107\.9/m.test(body) && /give the Flower away \(needs: a give action\)/.test(body) && /^Ticket: W2$/m.test(body), body);
   const f = t.notes.find((x) => /owed-W2/.test(x)), text = f ? readFileSync(join(t.notifyDir, f), "utf8") : "";
   check("M2 build: an owed-W2 notification names the need, with no player text", !!f && /a give action/.test(text) && !/Flower\b.*smells/.test(text), J(t.notes));
@@ -1373,12 +1375,12 @@ section("M2: every passed item lands (rule 107.10): the landing ladder, the last
   check("M2 build: not_built is asked again, and the ticket is built", t2.claims[0]?.builds?.[0]?.outcome === "built", J(t2.claims[0]?.builds));
   // W8-shaped: the voted draft is cut mid-sentence; the build finishes it, marked, and says so
   const CUT = "A Flower smells of";
-  const finishing = { action: "ops", ops: [{ replace: ["RULES.md", "## 900. Actions", `### 805 Flowers [m]\n**805.1** ${CUT} what its scent says. [interpreted: W2]\n\n## 900. Actions`] }, { write: ["rules/805.ts", MOD805] }, { write: ["rules/805.test.ts", TEST805] }], result: { outcome: "built", interpretations: [{ what: "finished the cut sentence as 'what its scent says'", why: "the draft stopped after 'smells of'", clause: "805.1" }] } };
+  const finishing = { action: "ops", ops: [{ replace: ["RULES.md", "## 900. Actions", `### ${FR} Flowers [m]\n**${FR}.1** ${CUT} what its scent says. [interpreted: W2]\n\n## 900. Actions`] }, { write: [`rules/${FR}.ts`, MOD805] }, { write: [`rules/${FR}.test.ts`, TEST805] }], result: { outcome: "built", interpretations: [{ what: "finished the cut sentence as 'what its scent says'", why: "the draft stopped after 'smells of'", clause: `${FR}.1` }] } };
   const t3 = await night({ scenario: { build: { W2: finishing } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: CUT }], { title: "Flower" })] }) } });
   const b3 = t3.claims[0]?.builds?.[0], body3 = g(["log", "-1", "--format=%B", "main"], t3.repo.bare);
-  check("M2 build: a cut draft finished with a tagged sentence is built, the voted words first, and the commit lists the reading", b3?.outcome === "built" && /\*\*805\.1\*\* A Flower smells of what its scent says\. \[interpreted: W2\]/.test(g(["show", "main:RULES.md"], t3.repo.bare)) && /^Interpreted \(rule 107\.9/m.test(body3) && /finished the cut sentence/.test(body3), J([t3.claims[0]?.builds, body3]));
+  check("M2 build: a cut draft finished with a tagged sentence is built, the voted words first, and the commit lists the reading", b3?.outcome === "built" && new RegExp(`\\*\\*${FR}\\.1\\*\\* A Flower smells of what its scent says\\. \\[interpreted: W2\\]`).test(g(["show", "main:RULES.md"], t3.repo.bare)) && /^Interpreted \(rule 107\.9/m.test(body3) && /finished the cut sentence/.test(body3), J([t3.claims[0]?.builds, body3]));
   // the same finish with no tag is refused by the scope check (and never lands)
-  const t4 = await night({ scenario: { build: { W2: { ...finishing, ops: [{ replace: ["RULES.md", "## 900. Actions", `### 805 Flowers [m]\n**805.1** ${CUT} what its scent says.\n\n## 900. Actions`] }, ...finishing.ops.slice(1)] } } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: CUT }], { title: "Flower" })] }) } });
+  const t4 = await night({ scenario: { build: { W2: { ...finishing, ops: [{ replace: ["RULES.md", "## 900. Actions", `### ${FR} Flowers [m]\n**${FR}.1** ${CUT} what its scent says.\n\n## 900. Actions`] }, ...finishing.ops.slice(1)] } } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: CUT }], { title: "Flower" })] }) } });
   check("M2 build: the same finish with no tag fails the scope check", t4.claims[0]?.builds?.[0]?.outcome === "failed" && /must end in \[interpreted: W2\]/.test(t4.claims[0].builds[0].reason ?? "") , J(t4.claims[0]?.builds));
 }
 });
