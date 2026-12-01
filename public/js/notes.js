@@ -20,6 +20,14 @@ export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
       notes = notes.concat(m.data.notes); next = m.data.next;
     }
     S.data = { ...r.data, notes, next }; S.err = "";
+    watch();
+  }
+  // Gremlin answers a post that names him (rule 805.2): while a post of mine is marked reply_pending, ask again every 2.5 s (the server stops marking it after a minute) and paint his comment when it lands.
+  let timer = null;
+  const pending = () => !!S.data && S.data.notes.some((n) => n.reply_pending || n.comments.some((c) => c.reply_pending));
+  function watch() {
+    if (timer || !pending()) return;
+    timer = setTimeout(async () => { timer = null; await load(); redraw(); }, 2500);
   }
   /** @rule 805.1 */
   async function more() {
@@ -33,20 +41,21 @@ export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
   // A post's rule numbers ("rule 402", "clause 402.1") become rule pills; the rest is plain text.
   const withPills = (s) => esc(s).replace(/\b(rules?|clauses?) (\d{3}(?:\.\d+)?)\b/g, (m, w, n) => `${w} ${rpill(n)}`);
   const author = (x) => (x.by ? pill(x.by, false) : `<span class="plpill npc">${x.author === "gremlin" ? "Gremlin" : "Chalant"}</span>`);
+  const wait = (x) => (x.reply_pending ? `<p class="mnote gwait" role="status">Gremlin is looking at it…</p>` : "");
   const stamp = (x) => `<span class="mnote mono">${x.day ? `Day ${esc(x.day)} · ` : ""}${esc(when(x.at))}</span>`;
   const off = () => S.busy || !S.data.can.post.allowed;
   const reason = () => (S.data.can.post.allowed ? "" : `<p class="mnote">${esc(S.data.can.post.reason || "")}</p>`);
 
   /** @rule 805.1 */
   function note(n) {
-    const comments = n.comments.length ? `<ul class="ncomments">${n.comments.map((c) => `<li class="ncomment" data-comment="${esc(c.id)}">${author(c)}${stamp(c)}<p>${withPills(c.body)}</p></li>`).join("")}</ul>` : "";
+    const comments = n.comments.length ? `<ul class="ncomments">${n.comments.map((c) => `<li class="ncomment" data-comment="${esc(c.id)}">${author(c)}${stamp(c)}<p>${withPills(c.body)}</p>${wait(c)}</li>`).join("")}</ul>` : "";
     let reply = "";
     if (me()) {
       reply = S.open === n.id
         ? `<div class="pf nbform"><label for="nbC${esc(n.id)}">Comment</label><textarea id="nbC${esc(n.id)}" data-nbc="${esc(n.id)}" rows="2" maxlength="2000"${off() ? " disabled" : ""}>${esc(S.draft[n.id] || "")}</textarea>${reason()}<div class="row"><button class="btn small ghost" type="button" data-nb="comment" data-id="${esc(n.id)}"${off() ? " disabled" : ""}>Post</button></div></div>`
         : `<button type="button" class="linkbtn" data-nb="open" data-id="${esc(n.id)}">Comment</button>`;
     }
-    return `<li class="nnote" data-note-id="${esc(n.id)}"><div class="nhead">${author(n)}${stamp(n)}</div><p class="nbody">${withPills(n.body)}</p>${comments}${reply}</li>`;
+    return `<li class="nnote" data-note-id="${esc(n.id)}"><div class="nhead">${author(n)}${stamp(n)}</div><p class="nbody">${withPills(n.body)}</p>${wait(n)}${comments}${reply}</li>`;
   }
   /** @rule 805.1 */
   function html() {

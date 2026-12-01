@@ -1,6 +1,6 @@
-// Migration 0032 (notes and comments, rule 805): proved on a database that already has data. Everything older is untouched, the new table takes a note and a comment under it, and the table itself
-// refuses what the routes also refuse (a comment on a comment, a comment under another game's note, a player post with no player, a bad length, a bad author kind). Reversible: dropping the table
-// and its trigger leaves the older tables as they were. Run: node tests/notes-migration.mjs. Local D1 only, in a throwaway directory this run creates.
+// Migrations 0032 (notes and comments, rule 805) and 0033 (notes.reply_to, rule 805.2): proved on a database that already has data. Everything older is untouched, the new table takes a note and a comment under it, and the table itself
+// refuses what the routes also refuse (a comment on a comment, a comment under another game's note, a player post with no player, a bad length, a bad author kind). Reversible: dropping the reply_to column, then the table
+// and its trigger, leaves the older tables as they were. Run: node tests/notes-migration.mjs. Local D1 only, in a throwaway directory this run creates.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -17,7 +17,7 @@ const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig32-
 try {
   mkdirSync(pjoin(cfgDir, "m"));
   const all = readdirSync(pjoin(ROOT, "migrations")).filter((f) => f.endsWith(".sql")).sort();
-  const last = all.find((f) => f.startsWith("0032"));
+  const last = all.find((f) => f.startsWith("0032")), reply = all.find((f) => f.startsWith("0033"));
   for (const f of all.filter((f) => f < "0032")) copyFileSync(pjoin(ROOT, "migrations", f), pjoin(cfgDir, "m", f));
   const cfg = pjoin(cfgDir, "wrangler.toml");
   writeFileSync(cfg, `name = "mig"\nmain = "${ROOT}/src/index.ts"\ncompatibility_date = "2026-11-01"\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "promptocracy"\ndatabase_id = "639f045e-df2d-406e-91a4-a1facc4ca2fe"\nmigrations_dir = "${cfgDir}/m"\n`);
@@ -52,6 +52,19 @@ try {
     refused(note(`('g1', NULL, 'chalant', NULL, '', 3, 'x')`)) && refused(note(`('g1', NULL, 'chalant', NULL, '${"x".repeat(2001)}', 3, 'x')`)) && !refused(note(`('g1', NULL, 'chalant', NULL, 'x', 3, 'x')`)) && !refused(note(`('g1', NULL, 'chalant', NULL, '${"x".repeat(2000)}', 3, 'x')`))
     && refused(note(`('g1', NULL, 'robot', NULL, 'x', 3, 'x')`)));
   check("hidden_at is the only thing a hide changes (reversible by hand), and the row stays", !refused(`UPDATE notes SET hidden_at = 'x' WHERE id = ${n1}`) && sql(`SELECT body, hidden_at FROM notes WHERE id = ${n1}`)[0].hidden_at === "x" && !refused(`UPDATE notes SET hidden_at = NULL WHERE id = ${n1}`));
+  // 0033: a nullable column on rows that already exist
+  const rowsBefore = J(sql("SELECT id, game_id, parent_id, author_kind, player_id, body, day, at, hidden_at FROM notes ORDER BY id"));
+  copyFileSync(pjoin(ROOT, "migrations", reply), pjoin(cfgDir, "m", reply));
+  run(["d1", "migrations", "apply", "DB"]);
+  check("0033 adds reply_to and every existing post is unchanged, its reply_to NULL", sql("SELECT name FROM pragma_table_info('notes') WHERE name = 'reply_to'").length === 1
+    && sql("SELECT COUNT(*) AS n FROM notes WHERE reply_to IS NOT NULL")[0].n === 0 && J(sql("SELECT id, game_id, parent_id, author_kind, player_id, body, day, at, hidden_at FROM notes ORDER BY id")) === rowsBefore);
+  check("a Gremlin comment records the post it answers (a note, or a comment) and still obeys the one-level trigger",
+    !refused(`INSERT INTO notes (game_id, parent_id, author_kind, body, day, at, reply_to) VALUES ('g1', ${n1}, 'gremlin', 'answer to the note', 3, 'x', ${n1})`)
+    && sql("SELECT reply_to FROM notes WHERE body = 'answer to the note'")[0].reply_to === n1
+    && refused(`INSERT INTO notes (game_id, parent_id, author_kind, body, at, reply_to) VALUES ('g1', ${c1}, 'gremlin', 'deep', 'x', ${c1})`));
+  sql("ALTER TABLE notes DROP COLUMN reply_to");
+  check("the 0033 down (DROP COLUMN reply_to) leaves every post, the indexes and the trigger", sql("SELECT name FROM pragma_table_info('notes') WHERE name = 'reply_to'").length === 0
+    && sql("SELECT name FROM sqlite_master WHERE name IN ('notes','notes_list','notes_comments','notes_one_level')").length === 4 && sql("SELECT COUNT(*) AS n FROM notes WHERE body = 'answer to the note'")[0].n === 1);
   const down = () => sql("DROP TRIGGER notes_one_level; DROP TABLE notes");
   down();
   check("the down migration (drop the trigger and the table) leaves the older tables as they were", snap() === before && sql("SELECT name FROM sqlite_master WHERE name LIKE 'notes%'").length === 0);

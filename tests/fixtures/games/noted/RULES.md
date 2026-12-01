@@ -287,9 +287,11 @@ that a move onto it would chart (rule 504.1) is already charted.
 **803.1** A commission joins the workshop's queue when it is paid for, in the order paid.
 
 ### 804 Discussion [m]
-**804.1** Anyone in the game can post in a ticket's discussion.
+**804.1** Anyone in the game can post in a ticket's discussion. Gremlin answers up to 5 of your posts a day [setting: gremlin.thread_replies_per_day].
 
 ### 805 Notes [m]
 **805.1** Players, Gremlin and Chalant can leave notes on the site and comments replying under any note, and everyone in the game can read them.
 
-**805.2** The moderator can hide a note or comment. A hidden post is not shown.
+**805.2** Gremlin answers a note or comment that names him. It counts as one of your messages to him.
+
+**805.3** The moderator can hide a note or comment. A hidden post is not shown.
