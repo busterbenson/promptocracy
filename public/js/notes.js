@@ -72,6 +72,9 @@ export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
       const b = e.target.closest("[data-nb]");
       if (!b || b.disabled) return;
       const a = b.dataset.nb, id = Number(b.dataset.id);
+      // the board does not redraw the page under a focused textarea, and Safari keeps focus there when a button is tapped: let go of it first so Comment and Earlier notes draw
+      const ae = document.activeElement;
+      if ((a === "open" || a === "more") && ae && el.contains(ae) && ae.tagName === "TEXTAREA") ae.blur();
       if (a === "open") { S.open = id; S.err = ""; redraw(); const t = el.querySelector(`#nbC${id}`); if (t) t.focus(); }
       else if (a === "more") { await more(); redraw(); }
       else if (a === "note") await send("/api/notes", S.note, () => { S.note = ""; });
