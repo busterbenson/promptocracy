@@ -8,10 +8,18 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
   const S = { data: null, err: "", busy: false, note: "", draft: {}, open: null };
 
-  /** @rule 805.1 */
+  /** Reads the newest notes, and as many older pages as the page already shows, so a refresh or a post never snaps a reader back to the first 30. @rule 805.1 */
   async function load() {
+    const oldest = S.data && S.data.notes.length ? S.data.notes[S.data.notes.length - 1].id : 0;
     const r = await api("/api/notes");
-    if (r.ok) { S.data = r.data; S.err = ""; } else if (r.status !== 404) S.err = (r.data && r.data.error) || "Something went wrong.";
+    if (!r.ok) { if (r.status !== 404) S.err = (r.data && r.data.error) || "Something went wrong."; return; }
+    let { notes, next } = r.data;
+    for (let i = 0; i < 20 && next != null && notes.length && notes[notes.length - 1].id > oldest; i++) {
+      const m = await api(`/api/notes?before=${next}`);
+      if (!m.ok) break;
+      notes = notes.concat(m.data.notes); next = m.data.next;
+    }
+    S.data = { ...r.data, notes, next }; S.err = "";
   }
   /** @rule 805.1 */
   async function more() {
@@ -57,7 +65,7 @@ export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
     S.busy = true; S.err = ""; redraw();
     try {
       const r = await api(path, { body });
-      if (r.ok) { S.data = r.data; done(); } else S.err = (r.data && r.data.error) || "Something went wrong.";
+      if (r.ok) { done(); await load(); } else S.err = (r.data && r.data.error) || "Something went wrong.";
     } finally {
       S.busy = false;
       // the board does not redraw the page under a focused textarea; Safari keeps focus there after a tap on Post, so let go of it first
