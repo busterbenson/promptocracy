@@ -110,6 +110,14 @@ with sync_playwright() as p:
             page.click('#mroot .rdnote [data-act="redraw"]')
             page.wait_for_function("document.querySelectorAll('#mroot .wkart .artthumb').length === 2", timeout=20000)
             check("Redraw adds a second drawing, a different picture, and what was being typed is still there", page.input_value("#wfTitle") == "A frog, edited while it draws" and len({t.get_attribute('src') for t in page.locator('#mroot .wkart .artthumb').all()}) == 2)
+            # The redraw's new prompt must reach the open form: editing another field and saving the form must keep it (Codex P2 on #190)
+            fld = page.locator('#mroot [data-ef="attr"]').first
+            check("the frog's form has a field to edit after the redraw", fld.count() == 1)
+            fld.fill("2")
+            page.click('#mroot [data-w="save"]')
+            page.wait_for_function("document.querySelector('#mroot [data-w=\"save\"]') === null || document.body.textContent.includes('Saved.')", timeout=20000)
+            saved = page.evaluate("async (n) => { const r = await fetch(`/catalogued/api/tickets/${n}`); const j = await r.json(); const t = j.ticket || j; return (t.makes || []).filter((m) => m.kind === 'entry').map((m) => (m.art || {}).prompt); }", W1)
+            check("a field edited after a redraw is saved with the NEW art prompt, not the one from before the redraw", len(saved) == 1 and saved[0] and saved[0].startswith("make it greener: "), str(saved))
             # Save the second: it is the first one kept, so it is the default
             page.locator('#mroot [data-act="save"]').nth(1).click()
             page.wait_for_function("document.querySelectorAll('#mroot .wkart .artstrip li.is-default').length === 1")

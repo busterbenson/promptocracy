@@ -309,6 +309,22 @@ ${catalogHTML()}</div></div>`;
     S.touched = new Set();   // no field has been typed in yet
     return f;
   }
+  /**
+   * A redraw rewrote an entry's art prompt on the ticket: the open form takes the new prompt into what it keeps for that entry, and nothing else,
+   * so a field edited before or after the redraw is saved with the new description (not the one the form opened with). The form's baseline moves
+   * with it when the player had not changed the lists, so a redraw alone does not make the form look edited. @rule 801.2, 801.11
+   */
+  function syncArt(t) {
+    const f = S.form;
+    if (!f || f.n !== t.n) return;
+    const clean = f.was && JSON.stringify(makesBody(f)) === f.was.makes;
+    for (const m of t.makes) {
+      if (m.kind !== "entry") continue;
+      const e = f.entries.find((x) => x.name.trim().toLowerCase() === String(m.name).toLowerCase());
+      if (e && e.keep) e.keep.art = m.art;
+    }
+    if (clean) f.was.makes = JSON.stringify(makesBody(f));
+  }
   /** One entry of the form as a `makes` item: the kind's required fields that are filled, plus what the form keeps. @rule 701.2, 704.1 */
   function entryBody(e) {
     const attrs = { ...(e.keep.attrs || {}) };
@@ -489,7 +505,7 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
       S.artBusy = true; S.artErr[key] = "";
       try {
         const r = await api(`/api/tickets/${encodeURIComponent(n)}/art`, { entry: name, action: el.dataset.act, ...(el.dataset.hash ? { hash: el.dataset.hash } : {}), ...(redraw ? { note } : {}) });
-        if (r.ok && r.data && r.data.ticket) { S.detail[n] = r.data.ticket; if (redraw) delete S.rd[el.dataset.rk]; } else S.artErr[key] = (r.data && r.data.error) || "Something went wrong.";
+        if (r.ok && r.data && r.data.ticket) { S.detail[n] = r.data.ticket; syncArt(r.data.ticket); if (redraw) delete S.rd[el.dataset.rk]; } else S.artErr[key] = (r.data && r.data.error) || "Something went wrong.";
       } finally { S.artBusy = false; }
       paintArt(n);
       watchArt(n);
@@ -588,6 +604,7 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
       const lists = typed.has("entries");   // the entries and their rules are sent together or not at all (a half-refreshed pair would look edited)
       for (const k of Object.keys(fresh)) if (k !== "n" && k !== "was" && !typed.has(k) && !(lists && k === "entries")) S.form[k] = fresh[k];
       if (!lists) S.form.was = fresh.was;
+      else syncArt(t);   // the entries the player edited stay as typed, but a redraw from the chat's slip rewrote an art prompt on the ticket
       S.touched = typed;
     }
     if (cards.isOpen && cards.isOpen()) cards.redraw();
