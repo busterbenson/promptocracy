@@ -13,7 +13,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "58c46d3b76be6a1b8a21f2b09754578e907000d7b374f2795c1363990b537746"
+   "question_sha256": "bb5eba2b5c5017d9498522db837b9b3b247498cfc5641dc52ee700bc16c39c89"
   },
   {
    "id": "h2h-pine-nano-2",
@@ -27,7 +27,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "58c46d3b76be6a1b8a21f2b09754578e907000d7b374f2795c1363990b537746"
+   "question_sha256": "bb5eba2b5c5017d9498522db837b9b3b247498cfc5641dc52ee700bc16c39c89"
   },
   {
    "id": "h2h-pine-dev-1",
@@ -41,7 +41,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "58c46d3b76be6a1b8a21f2b09754578e907000d7b374f2795c1363990b537746"
+   "question_sha256": "bb5eba2b5c5017d9498522db837b9b3b247498cfc5641dc52ee700bc16c39c89"
   },
   {
    "id": "h2h-pine-dev-2",
@@ -55,7 +55,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "58c46d3b76be6a1b8a21f2b09754578e907000d7b374f2795c1363990b537746"
+   "question_sha256": "bb5eba2b5c5017d9498522db837b9b3b247498cfc5641dc52ee700bc16c39c89"
   },
   {
    "id": "h2h-pine-dev-3",
@@ -69,7 +69,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "58c46d3b76be6a1b8a21f2b09754578e907000d7b374f2795c1363990b537746"
+   "question_sha256": "bb5eba2b5c5017d9498522db837b9b3b247498cfc5641dc52ee700bc16c39c89"
   },
   {
    "id": "h2h-pine-nano-3",
@@ -83,7 +83,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "58c46d3b76be6a1b8a21f2b09754578e907000d7b374f2795c1363990b537746"
+   "question_sha256": "bb5eba2b5c5017d9498522db837b9b3b247498cfc5641dc52ee700bc16c39c89"
   },
   {
    "id": "h2h-well-nano-1",
@@ -97,7 +97,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "06cf672a7e621cc66f502f815b3b7c4357a5e6be9adf5169016b69c65b2a3e74"
+   "question_sha256": "5c12415058a042d75a911df04713b5e08c9b90079592c2887914d56467ff8a42"
   },
   {
    "id": "h2h-well-dev-1",
@@ -111,7 +111,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "06cf672a7e621cc66f502f815b3b7c4357a5e6be9adf5169016b69c65b2a3e74"
+   "question_sha256": "5c12415058a042d75a911df04713b5e08c9b90079592c2887914d56467ff8a42"
   },
   {
    "id": "h2h-well-dev-2",
@@ -125,7 +125,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "06cf672a7e621cc66f502f815b3b7c4357a5e6be9adf5169016b69c65b2a3e74"
+   "question_sha256": "5c12415058a042d75a911df04713b5e08c9b90079592c2887914d56467ff8a42"
   },
   {
    "id": "h2h-well-nano-2",
@@ -139,7 +139,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "06cf672a7e621cc66f502f815b3b7c4357a5e6be9adf5169016b69c65b2a3e74"
+   "question_sha256": "5c12415058a042d75a911df04713b5e08c9b90079592c2887914d56467ff8a42"
   },
   {
    "id": "h2h-well-dev-3",
@@ -153,7 +153,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "06cf672a7e621cc66f502f815b3b7c4357a5e6be9adf5169016b69c65b2a3e74"
+   "question_sha256": "5c12415058a042d75a911df04713b5e08c9b90079592c2887914d56467ff8a42"
   },
   {
    "id": "h2h-well-nano-3",
@@ -167,7 +167,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "06cf672a7e621cc66f502f815b3b7c4357a5e6be9adf5169016b69c65b2a3e74"
+   "question_sha256": "5c12415058a042d75a911df04713b5e08c9b90079592c2887914d56467ff8a42"
   },
   {
    "id": "h2h-owl-nano-1",
@@ -265,7 +265,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "06cf672a7e621cc66f502f815b3b7c4357a5e6be9adf5169016b69c65b2a3e74"
+   "question_sha256": "5c12415058a042d75a911df04713b5e08c9b90079592c2887914d56467ff8a42"
   },
   {
    "id": "tile-base-bog-9b",
@@ -557,9 +557,9 @@
    "human": "F",
    "check": {
     "answer": "no",
-    "reason": "It reads as a generic or redwood-like tree with drooping yellow-green clumps, not clearly a ponderos"
+    "reason": "Drawn as a tall tree with drooping yellow-green foliage that reads more like a sequoia or redwood th"
    },
-   "question_sha256": "bc37842d66dc23c8e2b4aa6ddd28f3428c265ada0f4e895eb4b505c1367fe358"
+   "question_sha256": "adc47c002c2ae99728d74a657bfad05c0c4cd4c18bdb45b4cbb8d9167c5c5c88"
   },
   {
    "id": "tile-r1-beach-dev",
@@ -599,9 +599,9 @@
    "human": "F",
    "check": {
     "answer": "no",
-    "reason": "The stylized tree has a bright yellow crown that doesn't clearly read as a ponderosa pine, so the ex"
+    "reason": "Drawn as a generic cartoon tree with a yellow crown and green tufts, not clearly recognizable as a p"
    },
-   "question_sha256": "bc37842d66dc23c8e2b4aa6ddd28f3428c265ada0f4e895eb4b505c1367fe358"
+   "question_sha256": "adc47c002c2ae99728d74a657bfad05c0c4cd4c18bdb45b4cbb8d9167c5c5c88"
   },
   {
    "id": "extra-climb5-l123-pine-2",
@@ -613,9 +613,9 @@
    "human": "F",
    "check": {
     "answer": "no",
-    "reason": "the tree reads as a giant sequoia or redwood, with its broad dense crown and reddish trunk, not a cl"
+    "reason": "The drawing looks more like a giant sequoia or redwood than a ponderosa pine, so someone seeing it c"
    },
-   "question_sha256": "bc37842d66dc23c8e2b4aa6ddd28f3428c265ada0f4e895eb4b505c1367fe358"
+   "question_sha256": "adc47c002c2ae99728d74a657bfad05c0c4cd4c18bdb45b4cbb8d9167c5c5c88"
   },
   {
    "id": "extra-climb5-l123-pine-2-redraw",
@@ -627,9 +627,9 @@
    "human": "F",
    "check": {
     "answer": "no",
-    "reason": "The drawing looks more like a generic or palm-like tree than a clearly identifiable ponderosa pine, "
+    "reason": "The foliage looks like drooping palm-like fronds rather than a clearly recognizable ponderosa pine, "
    },
-   "question_sha256": "bc37842d66dc23c8e2b4aa6ddd28f3428c265ada0f4e895eb4b505c1367fe358"
+   "question_sha256": "adc47c002c2ae99728d74a657bfad05c0c4cd4c18bdb45b4cbb8d9167c5c5c88"
   },
   {
    "id": "extra-climb5-l123-pine-3",
@@ -641,9 +641,9 @@
    "human": "F",
    "check": {
     "answer": "no",
-    "reason": "The tree reads more like a giant sequoia or redwood, with a tall orange trunk and clumped foliage, t"
+    "reason": "the tree looks more like a giant sequoia than a ponderosa pine, so a viewer would not confidently na"
    },
-   "question_sha256": "bc37842d66dc23c8e2b4aa6ddd28f3428c265ada0f4e895eb4b505c1367fe358"
+   "question_sha256": "adc47c002c2ae99728d74a657bfad05c0c4cd4c18bdb45b4cbb8d9167c5c5c88"
   },
   {
    "id": "extra-climb5-l123-pine-3-redraw",
@@ -655,9 +655,9 @@
    "human": "F",
    "check": {
     "answer": "no",
-    "reason": "The tree looks more like a sequoia or redwood, with a tall tapering trunk and tufted foliage, so som"
+    "reason": "It reads more like a sequoia or generic conifer with yellow foliage than a clearly identifiable pond"
    },
-   "question_sha256": "bc37842d66dc23c8e2b4aa6ddd28f3428c265ada0f4e895eb4b505c1367fe358"
+   "question_sha256": "adc47c002c2ae99728d74a657bfad05c0c4cd4c18bdb45b4cbb8d9167c5c5c88"
   },
   {
    "id": "h2h-teapot-dev-1",
@@ -671,7 +671,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "c296d7f3302b7757d4cbe5ba572c97592ac4ee0f0bcffccde9a36ef6c529007a"
+   "question_sha256": "4eeac3b683dc9464565ae51b98e607bae82737342df534a961afe4c2ece5eb97"
   },
   {
    "id": "h2h-teapot-dev-2",
@@ -685,7 +685,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "c296d7f3302b7757d4cbe5ba572c97592ac4ee0f0bcffccde9a36ef6c529007a"
+   "question_sha256": "4eeac3b683dc9464565ae51b98e607bae82737342df534a961afe4c2ece5eb97"
   },
   {
    "id": "h2h-teapot-nano-2",
@@ -696,10 +696,10 @@
    "words": "a copper teapot",
    "human": "F",
    "check": {
-    "answer": "no",
-    "reason": "The teapot is orange-brown and looks more like glazed clay or terracotta than copper, so someone see"
+    "answer": "yes",
+    "reason": ""
    },
-   "question_sha256": "c296d7f3302b7757d4cbe5ba572c97592ac4ee0f0bcffccde9a36ef6c529007a"
+   "question_sha256": "4eeac3b683dc9464565ae51b98e607bae82737342df534a961afe4c2ece5eb97"
   },
   {
    "id": "h2h-teapot-nano-3",
@@ -713,7 +713,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "c296d7f3302b7757d4cbe5ba572c97592ac4ee0f0bcffccde9a36ef6c529007a"
+   "question_sha256": "4eeac3b683dc9464565ae51b98e607bae82737342df534a961afe4c2ece5eb97"
   },
   {
    "id": "h2h-teapot-dev-3",
@@ -727,7 +727,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "c296d7f3302b7757d4cbe5ba572c97592ac4ee0f0bcffccde9a36ef6c529007a"
+   "question_sha256": "4eeac3b683dc9464565ae51b98e607bae82737342df534a961afe4c2ece5eb97"
   },
   {
    "id": "h2h-sign-dev-1",
@@ -741,7 +741,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "05a5febbbb2b2a37109f254ccb27449a0c2f15bcc6aa15658a553f92d5c81773"
+   "question_sha256": "ba0a2376e2abab05056c2e7dff53e87832ac06950c000fa9c90636ded971f6f4"
   },
   {
    "id": "h2h-teapot-nano-1",
@@ -752,10 +752,10 @@
    "words": "a copper teapot",
    "human": "F",
    "check": {
-    "answer": "no",
-    "reason": "It reads as a brown clay or terracotta teapot with a matte finish; the copper material isn't clearly"
+    "answer": "yes",
+    "reason": ""
    },
-   "question_sha256": "c296d7f3302b7757d4cbe5ba572c97592ac4ee0f0bcffccde9a36ef6c529007a"
+   "question_sha256": "4eeac3b683dc9464565ae51b98e607bae82737342df534a961afe4c2ece5eb97"
   },
   {
    "id": "h2h-sign-nano-1",
@@ -769,7 +769,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "05a5febbbb2b2a37109f254ccb27449a0c2f15bcc6aa15658a553f92d5c81773"
+   "question_sha256": "ba0a2376e2abab05056c2e7dff53e87832ac06950c000fa9c90636ded971f6f4"
   },
   {
    "id": "h2h-sign-dev-2",
@@ -783,7 +783,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "05a5febbbb2b2a37109f254ccb27449a0c2f15bcc6aa15658a553f92d5c81773"
+   "question_sha256": "ba0a2376e2abab05056c2e7dff53e87832ac06950c000fa9c90636ded971f6f4"
   },
   {
    "id": "h2h-sign-dev-3",
@@ -797,7 +797,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "05a5febbbb2b2a37109f254ccb27449a0c2f15bcc6aa15658a553f92d5c81773"
+   "question_sha256": "ba0a2376e2abab05056c2e7dff53e87832ac06950c000fa9c90636ded971f6f4"
   },
   {
    "id": "h2h-sign-nano-3",
@@ -811,7 +811,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "05a5febbbb2b2a37109f254ccb27449a0c2f15bcc6aa15658a553f92d5c81773"
+   "question_sha256": "ba0a2376e2abab05056c2e7dff53e87832ac06950c000fa9c90636ded971f6f4"
   },
   {
    "id": "h2h-sign-nano-2",
@@ -825,7 +825,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "05a5febbbb2b2a37109f254ccb27449a0c2f15bcc6aa15658a553f92d5c81773"
+   "question_sha256": "ba0a2376e2abab05056c2e7dff53e87832ac06950c000fa9c90636ded971f6f4"
   },
   {
    "id": "h2h-retime-teapot-dev-1",
@@ -839,7 +839,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "c296d7f3302b7757d4cbe5ba572c97592ac4ee0f0bcffccde9a36ef6c529007a"
+   "question_sha256": "4eeac3b683dc9464565ae51b98e607bae82737342df534a961afe4c2ece5eb97"
   },
   {
    "id": "h2h-retime-sign-nano-1",
@@ -853,7 +853,7 @@
     "answer": "yes",
     "reason": ""
    },
-   "question_sha256": "05a5febbbb2b2a37109f254ccb27449a0c2f15bcc6aa15658a553f92d5c81773"
+   "question_sha256": "ba0a2376e2abab05056c2e7dff53e87832ac06950c000fa9c90636ded971f6f4"
   },
   {
    "id": "h2h-retime-sign-dev-1",
@@ -865,9 +865,9 @@
    "human": "F",
    "check": {
     "answer": "no",
-    "reason": "The sign has legible characters '1F2A4' painted on it, so it is not free of writing."
+    "reason": "The sign has legible text, the code 1F2A4, which the prompt did not ask for."
    },
-   "question_sha256": "05a5febbbb2b2a37109f254ccb27449a0c2f15bcc6aa15658a553f92d5c81773"
+   "question_sha256": "ba0a2376e2abab05056c2e7dff53e87832ac06950c000fa9c90636ded971f6f4"
   },
   {
    "id": "h2h-retime-teapot-nano-1-redraw",
@@ -879,9 +879,9 @@
    "human": "F",
    "check": {
     "answer": "no",
-    "reason": "It clearly shows a teapot with no face, limbs, or writing, but its reddish-brown glossy look reads m"
+    "reason": "It is an inanimate teapot with no face, limbs or writing, but its matte orange-brown look reads more"
    },
-   "question_sha256": "c296d7f3302b7757d4cbe5ba572c97592ac4ee0f0bcffccde9a36ef6c529007a"
+   "question_sha256": "4eeac3b683dc9464565ae51b98e607bae82737342df534a961afe4c2ece5eb97"
   },
   {
    "id": "h2h-retime-teapot-nano-2-redraw",
@@ -893,9 +893,9 @@
    "human": "F",
    "check": {
     "answer": "no",
-    "reason": "It is clearly a teapot with no face, limbs, or writing, but its orange-brown finish reads as clay or"
+    "reason": "It is clearly a teapot with no face, limbs, or text, but its matte orange-brown finish reads as clay"
    },
-   "question_sha256": "c296d7f3302b7757d4cbe5ba572c97592ac4ee0f0bcffccde9a36ef6c529007a"
+   "question_sha256": "4eeac3b683dc9464565ae51b98e607bae82737342df534a961afe4c2ece5eb97"
   },
   {
    "id": "tile-holdout-snow-9b",

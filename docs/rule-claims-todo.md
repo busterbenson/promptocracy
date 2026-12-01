@@ -35,17 +35,17 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 50: `tmpKey`
 - line 55: `artCutKey`
-- line 311: `nanoRequest`
-- line 332: `scrub`
-- line 334: `fail`
-- line 336: `timedOut`
-- line 347: `n`
-- line 357: `crcTable`
-- line 358: `crc32`
-- line 359: `u32`
-- line 360: `chunk`
-- line 366: `stubPngWith`
-- line 386: `concat`
+- line 313: `nanoRequest`
+- line 334: `scrub`
+- line 336: `fail`
+- line 338: `timedOut`
+- line 349: `n`
+- line 359: `crcTable`
+- line 360: `crc32`
+- line 361: `u32`
+- line 362: `chunk`
+- line 368: `stubPngWith`
+- line 388: `concat`
 
 ## src/lib/art.ts (6)
 
