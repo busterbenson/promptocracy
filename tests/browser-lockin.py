@@ -65,12 +65,13 @@ with sync_playwright() as p:
         W = PL[who][1]
         open_chat(page, w)
         slip = text(page, SLIP)
-        check(f"{tag}: the ticket slip shows {W}, its picture, Redraw, an enabled Lock it in and Open {W}, with a DRAFT stamp", W in slip and "DRAFT" in stamp(page) and vis(page, SLIP + " img.mkart") and page.locator(SLIP + ' [data-c="redraw"]').count() == 1 and page.locator(SLIP + ' [data-c="lockt"]').is_enabled() and f"Open {W}" in slip, slip)
-        check(f"{tag}: the slip's buttons are a finger's height (44 px): Lock it in {height(page, SLIP + ' [data-c=lockt]'):.0f}, Redraw {height(page, SLIP + ' [data-c=redraw]'):.0f}, Open {height(page, SLIP + ' .linkbtn'):.0f}", min(height(page, SLIP + " [data-c=lockt]"), height(page, SLIP + " [data-c=redraw]"), height(page, SLIP + " .linkbtn")) >= 43.5)
+        check(f"{tag}: the ticket slip shows {W}, its picture, Redraw, an enabled Lock it in and Open {W}, with a DRAFT stamp", W in slip and "DRAFT" in stamp(page) and vis(page, SLIP + " img.mkart") and page.locator(SLIP + ' [data-c="rdopen"]').count() == 1 and page.locator(SLIP + ' [data-c="lockt"]').is_enabled() and f"Open {W}" in slip, slip)
+        check(f"{tag}: the slip's buttons are a finger's height (44 px): Lock it in {height(page, SLIP + ' [data-c=lockt]'):.0f}, Redraw {height(page, SLIP + ' [data-c=rdopen]'):.0f}, Open {height(page, SLIP + ' .linkbtn'):.0f}", min(height(page, SLIP + " [data-c=lockt]"), height(page, SLIP + " [data-c=rdopen]"), height(page, SLIP + " .linkbtn")) >= 43.5)
         check(f"{tag}: the slip carries no caption or hint (no figcaption, no helper paragraph)", page.locator(SLIP + " figcaption, " + SLIP + " .hint, " + SLIP + " p:not(.err)").count() == 0)
         shot(page, f"slip-draft-{tag}"); sideways(page, w, f"{tag} the slip")
         # ---- Redraw from the slip: a new picture
         before = shown_src(page)
+        page.click(SLIP + ' [data-c="rdopen"]'); page.fill(SLIP + " .rdnote input", "a little different")   # Redraw asks what to change (rule 801.11)
         page.click(SLIP + ' [data-c="redraw"]')
         page.wait_for_function("(b) => { const i = document.querySelector('#chatLog .slip img.mkart'); return i && i.getAttribute('src') !== b && i.complete && i.naturalWidth > 0; }", arg=before, timeout=25000)
         check(f"{tag}: Redraw on the slip draws it again: a different picture lands on the slip", shown_src(page) != before)
@@ -79,7 +80,7 @@ with sync_playwright() as p:
         slip = text(page, SLIP)
         check(f"{tag}: Lock it in on the slip locks it: LOCKED stamp, On tomorrow's ballot, Unlock, and no card opened", "On tomorrow's ballot" in slip and page.locator(SLIP + ' [data-c="unlockt"]').is_enabled() and page.locator(SLIP + ' [data-c="lockt"]').count() == 0 and not card_open(page), slip)
         check(f"{tag}: the strip's {W} pill says Proposed", "Proposed" in text(page, f'#chatcol .ch-row .it[data-n="{W}"]'), text(page, "#chatcol .ch-row"))
-        check(f"{tag}: a locked slip has no Redraw", page.locator(SLIP + ' [data-c="redraw"]').count() == 0)
+        check(f"{tag}: a locked slip has no Redraw", page.locator(SLIP + ' [data-c="rdopen"]').count() == 0 and page.locator(SLIP + ' [data-c="redraw"]').count() == 0)
         shot(page, f"slip-locked-{tag}")
         page.click(SLIP + ' [data-c="unlockt"]'); page.wait_for_function("document.querySelector('#chatLog .slip .cstamp').textContent.trim() === 'DRAFT'")
         check(f"{tag}: Unlock on the slip puts it back to DRAFT, with Lock it in again", page.locator(SLIP + ' [data-c="lockt"]').is_enabled())
@@ -107,11 +108,12 @@ with sync_playwright() as p:
         before = shown_src(page)
         thumbs = lambda: page.locator("#mroot .wkart .artstrip li").count()
         n_before = thumbs()
-        page.click('#mroot [data-w="art"][data-act="redraw"]')
+        page.click('#mroot [data-w="rdopen"]'); page.fill("#mroot .rdnote input", "a little different")   # Redraw asks what to change (rule 801.11)
+        page.click('#mroot .rdnote [data-act="redraw"]')
         # The strip already holds a Save button before the new drawing lands: the first drawing of the entry was never kept (only the newest was, at lock-in), so
         # waiting on a Save button alone is not waiting on the Redraw. Wait for the strip to grow by one and for the Redraw to be over (Redraw offered again, no
         # "Drawing" state), then act on the NEW drawing's own buttons, by its hash.
-        page.wait_for_function("(n) => document.querySelectorAll('#mroot .wkart .artstrip li').length > n && !document.querySelector('#mroot .wkart .estate[role=status]') && !!document.querySelector('#mroot [data-w=\"art\"][data-act=\"redraw\"]')", arg=n_before, timeout=25000)
+        page.wait_for_function("(n) => document.querySelectorAll('#mroot .wkart .artstrip li').length > n && !document.querySelector('#mroot .wkart .estate[role=status]') && !!document.querySelector('#mroot [data-w=\"rdopen\"]')", arg=n_before, timeout=25000)
         new_li = page.locator("#mroot .wkart .artstrip li").last
         new_hash = new_li.locator('[data-act="save"]').get_attribute("data-hash")
         check(f"{tag}: Redraw on the card adds a drawing beside the one kept at lock-in, and the slip in the chat still shows the kept one (801.2)", shown_src(page) == before and thumbs() == n_before + 1 and bool(new_hash) and page.locator("#mroot .wkart .is-default").count() == 1)
@@ -184,6 +186,7 @@ with sync_playwright() as p:
     if not vis(page, SLIP): page.click(f'#chatcol .ch-row .it[data-n="{PL["jo"][1]}"]'); page.wait_for_selector(SLIP)
     page.wait_for_function("document.querySelector('#chatLog .slip img.mkart') && document.querySelector('#chatLog .slip img.mkart').naturalWidth > 0")
     before = shown_src(page)
+    page.click(SLIP + ' [data-c="rdopen"]'); page.fill(SLIP + " .rdnote input", "a little different")
     page.click(SLIP + ' [data-c="redraw"]')
     page.wait_for_selector(SLIP + " .err")
     check("390-light: at the daily cap Redraw shows the server's sentence and the picture does not change", "today" in text(page, SLIP + " .err").lower() and shown_src(page) == before, text(page, SLIP + " .err"))

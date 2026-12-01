@@ -22,7 +22,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const lines = (s) => String(s || "").split("\n").map((x) => x.trim()).filter(Boolean);
 
 export function createWorkshop({ api, me, pill, rpill, when, canCommission, refresh, cards, chat }) {
-  const S = { artErr: {}, cat: { kinds: [], required: {}, registry: {}, entries: [] }, flavorOpen: {}, list: [], total: 0, counts: {}, view: "main", all: { rows: [], next: null, state: "", err: "" }, detail: {}, form: null, touched: new Set(), busy: false, err: "", note: "", openErr: "", draftPost: {}, askCancel: "" };
+  const S = { artErr: {}, rd: {}, cat: { kinds: [], required: {}, registry: {}, entries: [] }, flavorOpen: {}, list: [], total: 0, counts: {}, view: "main", all: { rows: [], next: null, state: "", err: "" }, detail: {}, form: null, touched: new Set(), busy: false, err: "", note: "", openErr: "", draftPost: {}, askCancel: "" };
 
   /** @rule 801.2 */
   async function load() {
@@ -100,11 +100,11 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
     const a = (v && v.art) || {};
     if (Array.isArray(a.drawings)) {
       const list = a.drawings.filter((d) => HASH.test(d.hash || ""));
-      return { shown: HASH.test(a.shown || "") ? a.shown : null, shownCut: !!(list.find((d) => d.hash === a.shown) || {}).cut, state: a.state || "none", prompt: a.prompt || "", list };
+      return { shown: HASH.test(a.shown || "") ? a.shown : null, shownCut: !!(list.find((d) => d.hash === a.shown) || {}).cut, state: a.state || "none", prompt: a.prompt || "", reason: a.reason || "", list };
     }
     const list = (a.saved || []).filter((d) => HASH.test(d.key || "")).map((d) => ({ hash: d.key, saved: true, default: d.key === a.default, cut: !!d.cut }));
     const first = list.find((d) => d.default) || list[0];
-    return { shown: first ? first.hash : null, shownCut: !!(first && first.cut), state: "ready", prompt: a.prompt || "", list: first ? [first, ...list.filter((d) => d !== first)] : list };
+    return { shown: first ? first.hash : null, shownCut: !!(first && first.cut), state: "ready", prompt: a.prompt || "", reason: "", list: first ? [first, ...list.filter((d) => d !== first)] : list };
   }
   /** The art slot: the drawing the entry shows, or until one exists a creature's board piece, or a neutral tile with the kind's letter. @rule 701.1 */
   function artTile(v, big) {
@@ -121,16 +121,23 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
     return `<ul class="artstrip" aria-label="Drawings">${a.list.map((d) => `<li${d.default ? ' class="is-default"' : ""}><img class="artthumb${cutCls(d.cut)}" src="${artUrl(d.hash, d.cut)}" alt="" loading="lazy">${d.default ? '<span class="pill kchip">Default</span>' : d.saved ? `<span class="estate">Saved</span>${can ? `<button type="button" class="btn ghost small" ${who} data-act="default" data-hash="${d.hash}">Make default</button>` : ""}` : can ? `<button type="button" class="btn ghost small" ${who} data-act="save" data-hash="${d.hash}">Save</button>` : ""}</li>`).join("")}</ul>`;
   }
   /**
-   * The drawing block of one entry: the picture or its state (Drawing, Drawing failed), Redraw for the requester, and the strip of drawings
-   * made (the requester's: Save, Default) or saved (everyone's). The default is marked. @rule 801.2
+   * The drawing block of one entry: the picture or its state (Drawing, Drawing failed) with why it failed, Redraw for the requester, and the strip of
+   * drawings made (the requester's: Save, Default) or saved (everyone's). The default is marked. Redraw opens a labelled field and sends nothing until
+   * it holds words: the player says what to change (rule 801.11). @rule 801.2, 801.11
    */
   function artInner(v, can, name) {
-    const a = artOf(v), err = S.artErr[name.toLowerCase()] || "";
+    const a = artOf(v), key = name.toLowerCase(), err = S.artErr[key] || "";
+    const cur = cards.current(), rk = `${cur && cur.kind === "ticket" ? cur.key : ""}|${key}`;
     const who = `data-w="art" data-name="${esc(name)}"`;
     const state = a.state === "drawing" ? '<span class="estate" role="status">Drawing</span>' : a.state === "failed" ? '<span class="estate" role="status">Drawing failed</span>' : "";
-    const redraw = can && a.prompt && a.state !== "drawing" ? `<button type="button" class="btn ghost small" ${who} data-act="redraw">Redraw</button>` : "";
+    const canRedraw = can && a.prompt && a.state !== "drawing";
+    const note = Object.hasOwn(S.rd, rk) ? S.rd[rk] : null;
+    const redraw = !canRedraw ? "" : note === null
+      ? `<button type="button" class="btn ghost small" data-w="rdopen" data-rk="${esc(rk)}" data-name="${esc(name)}">Redraw</button>`
+      : `<div class="rdnote"><label for="rd-${esc(rk)}">What should change?</label><input type="text" id="rd-${esc(rk)}" data-rd="${esc(rk)}" maxlength="200" value="${esc(note)}" autocomplete="off"><div class="rdgo"><button type="button" class="btn small" ${who} data-act="redraw" data-rk="${esc(rk)}"${note.trim() ? "" : " disabled"}>Redraw</button><button type="button" class="linkbtn" data-w="rdcancel" data-rk="${esc(rk)}" data-name="${esc(name)}">Cancel</button></div></div>`;
+    const why = canRedraw && a.reason ? `<p class="mnote rdwhy" role="status">${esc(a.reason)}</p>` : "";
     const strip = stripHTML(a, can, who, can ? 0 : 1);
-    return `<div class="artbox">${artTile(v, false)}<div class="artact">${state}${redraw}</div></div>${err ? `<p class="notice err" role="alert">${esc(err)}</p>` : ""}${strip}`;
+    return `<div class="artbox">${artTile(v, false)}<div class="artact">${state}${note === null ? redraw : ""}</div></div>${why}${note === null ? "" : redraw}${err ? `<p class="notice err" role="alert">${esc(err)}</p>` : ""}${strip}`;
   }
   /** One entry's drawing block, wrapped so it can be repainted alone (a drawing that lands must not disturb what the player is typing). @rule 801.2 */
   const artBlock = (v, can, name) => `<div class="wkart" data-artfor="${esc(name.toLowerCase())}">${artInner(v, can, name)}</div>`;
@@ -468,13 +475,21 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
       await refresh();
       return;
     }
+    if (a === "rdopen" || a === "rdcancel") {
+      const rk = el.dataset.rk || "";
+      if (a === "rdopen") S.rd[rk] = S.rd[rk] || ""; else delete S.rd[rk];
+      S.artErr[(el.dataset.name || "").toLowerCase()] = "";
+      if (n) paintArt(n);
+      if (a === "rdopen") { const f = document.querySelector("#mroot input[data-rd]"); if (f) f.focus(); }
+      return;
+    }
     if (a === "art") {
-      const name = el.dataset.name || "", key = name.toLowerCase();
-      if (!n || S.artBusy) return;
+      const name = el.dataset.name || "", key = name.toLowerCase(), redraw = el.dataset.act === "redraw", note = redraw ? String(S.rd[el.dataset.rk] || "").trim() : "";
+      if (!n || S.artBusy || (redraw && !note)) return;
       S.artBusy = true; S.artErr[key] = "";
       try {
-        const r = await api(`/api/tickets/${encodeURIComponent(n)}/art`, { entry: name, action: el.dataset.act, ...(el.dataset.hash ? { hash: el.dataset.hash } : {}) });
-        if (r.ok && r.data && r.data.ticket) S.detail[n] = r.data.ticket; else S.artErr[key] = (r.data && r.data.error) || "Something went wrong.";
+        const r = await api(`/api/tickets/${encodeURIComponent(n)}/art`, { entry: name, action: el.dataset.act, ...(el.dataset.hash ? { hash: el.dataset.hash } : {}), ...(redraw ? { note } : {}) });
+        if (r.ok && r.data && r.data.ticket) { S.detail[n] = r.data.ticket; if (redraw) delete S.rd[el.dataset.rk]; } else S.artErr[key] = (r.data && r.data.error) || "Something went wrong.";
       } finally { S.artBusy = false; }
       paintArt(n);
       watchArt(n);
@@ -557,6 +572,10 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
     } else if (el.id === "wkPost") {
       const cur = cards.current();
       if (cur && cur.kind === "ticket") S.draftPost[cur.key] = el.value;
+    } else if (el.dataset && el.dataset.rd !== undefined && el.closest && el.closest("#mroot")) {   // the redraw's note in the card (the chat window's has its own, same key): kept in the state, and Redraw waits for words (rule 801.11)
+      S.rd[el.dataset.rd] = el.value;
+      const box = el.closest(".rdnote"), go = box && box.querySelector('[data-act="redraw"]');
+      if (go) go.disabled = !el.value.trim();
     }
   }
 

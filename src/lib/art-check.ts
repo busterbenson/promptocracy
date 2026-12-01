@@ -2,7 +2,7 @@
 // are the pure parts in src/lib/art.js; this is the one place a model is shown a picture. It uses the agents' API (src/lib/agent.ts:
 // the key only in a header, a hard timeout, no prompt or picture logged) and the cheapest model that reads images.
 // A check that errors, times out or is refused is "unchecked" and never a pass. Its cost is counted in the month's budget like any call.
-import { CHECK_MODEL, CHECK_SCHEMA, DESCRIBE_MODEL, checkQuestion, describeAsk, readVerdict, shortDetails } from "./art.js";
+import { CHECK_MODEL, CHECK_SCHEMA, DESCRIBE_MODEL, MAX_PROMPT, REWRITE_MODEL, REWRITE_TIMEOUT_MS, checkQuestion, describeAsk, readRewrite, readVerdict, rewriteAsk, shortDetails } from "./art.js";
 import { callModel, logCall } from "./agent";
 import { Env } from "./util";
 
@@ -70,4 +70,33 @@ export async function describeFor(env: Env, game: { id: string }, tz: string, pl
   }
   await logCall(env, game, tz, Date.now(), { player_id: playerId, agent: "gremlin", purpose: "art_describe", model, outcome: "ok", ms: r.ms, usage: r.usage });
   return shortDetails(r.text);
+}
+
+/**
+ * The redraw's rewrite (rule 801.11): one small model call that turns the entry's current art prompt, why its last drawing failed (plain words)
+ * and the player's note into the entry's new art prompt. {ok: true, prompt} or {ok: false, reason}; a failure draws nothing and costs no message. Never
+ * throws. The call is logged as `art_rewrite` with its usage, so the month's budget counts it where the drawings and the looks are counted.
+ * ART_REWRITE_STUB (the tests only; never set in production): "fail" makes the call fail. With the tests' image stand-in (ART_STUB) and no
+ * model stub (ART_CHECK_STUB=model) the rewrite is the note and the old prompt joined, so a test can tell what was stored.
+ */
+export async function rewriteFor(env: Env, game: { id: string }, tz: string, playerId: string | null, a: { kind: string | null; name: string; prompt: string; why: string; note: string }): Promise<{ ok: true; prompt: string } | { ok: false; reason: string }> {
+  if (env.ART_REWRITE_STUB === "fail") return { ok: false, reason: "stub fail" };
+  if (env.ART_STUB && env.ART_CHECK_STUB !== "model") { const p = readRewrite(`${a.note}: ${a.prompt}`); return p ? { ok: true, prompt: p } : { ok: false, reason: "stub empty" }; }
+  const t0 = Date.now();
+  let r;
+  try {
+    r = await callModel(env, {
+      model: REWRITE_MODEL, maxTokens: 2000, effort: "low", timeoutMs: REWRITE_TIMEOUT_MS,   // Haiku sometimes thinks first (up to ~450 tokens, seen live): 400 ran out before any text
+      system: "You rewrite the one-sentence description a game gives an image model, changing only what the player asked to change. You answer with the sentence and nothing else.",
+      messages: [{ role: "user", content: rewriteAsk({ kind: a.kind, name: a.name, prompt: a.prompt, why: a.why, note: a.note }) }],
+    });
+  } catch { r = null; }
+  if (!r || !r.ok) {
+    const reason = r && !r.ok ? r.reason : "error";
+    await logCall(env, game, tz, Date.now(), { player_id: playerId, agent: "gremlin", purpose: "art_rewrite", model: REWRITE_MODEL, outcome: "failed", ms: Date.now() - t0, reason, usage: r && !r.ok ? r.usage : undefined });
+    return { ok: false, reason };
+  }
+  await logCall(env, game, tz, Date.now(), { player_id: playerId, agent: "gremlin", purpose: "art_rewrite", model: REWRITE_MODEL, outcome: "ok", ms: r.ms, usage: r.usage });
+  const prompt = readRewrite(r.text);
+  return prompt && prompt.length <= MAX_PROMPT ? { ok: true, prompt } : { ok: false, reason: "no new description" };
 }

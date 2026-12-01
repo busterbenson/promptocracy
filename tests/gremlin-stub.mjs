@@ -73,7 +73,7 @@ export function createStub() {
       };
   GENERAL_SYNTH["SYNTH-C-ESC"] = SYNTH["SYNTH-C-ESC"];   // an escalation asked outside any ticket (tests/threads.mjs)
   const calls = [];                                 // every request the stub saw
-  const stubState = { check: null, mode: "ok", excuse: "ok", before: null, script: [], looks: [], drafter: null, retry: null, retryFail: false };   // looks: the answers to the next pictures shown to the model (the art check), "yes" | "no" | "500" | "garbled" | "hang"; an empty list answers yes   // script: answers for the next thread calls, in order (the browser test's natural wording)
+  const stubState = { check: null, mode: "ok", excuse: "ok", before: null, script: [], looks: [], rewrite: null, drafter: null, retry: null, retryFail: false };   // looks: the answers to the next pictures shown to the model (the art check), "yes" | "no" | "500" | "garbled" | "hang"; an empty list answers yes   // script: answers for the next thread calls, in order (the browser test's natural wording)
   const stubModel = createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c);
     const body = JSON.parse(Buffer.concat(chunks).toString());
@@ -81,7 +81,7 @@ export function createStub() {
     const lastText = typeof last === "string" ? last : last.map((b) => b.text ?? "").join("\n");
     const sys = typeof body.system === "string" ? body.system : (body.system || []).map((b) => b.text).join("\n");
     // which request this is: the general conversation, the ticket's (and the thread's), the small model's excuse, or the drafter (a system prompt that is none of his)
-    const kind = sys.includes("You check one proposed change") ? "check" : sys.includes("You are Gremlin, a scrappy workshop gremlin") ? "excuse" : sys.includes("WHAT YOU DO HERE (the conversation outside any ticket)") ? "general" : sys.includes("You are Gremlin") ? "ticket" : Array.isArray(last) && last.some((b) => b?.type === "image") || /^You describe how things look/.test(sys) ? "art" : "drafter";
+    const kind = sys.includes("You check one proposed change") ? "check" : sys.includes("You are Gremlin, a scrappy workshop gremlin") ? "excuse" : sys.includes("WHAT YOU DO HERE (the conversation outside any ticket)") ? "general" : sys.includes("You are Gremlin") ? "ticket" : Array.isArray(last) && last.some((b) => b?.type === "image") || /^You describe how things look/.test(sys) || /^You rewrite the one-sentence description/.test(sys) ? "art" : "drafter";
     calls.push({ model: body.model, kind, key: req.headers["x-api-key"], body, lastText, sys });
     if (stubState.before && kind !== "drafter") { const f = stubState.before; stubState.before = null; f(); }   // a hook that runs while the "model" is thinking (the tests move the clock)
     const send = (status, o) => { res.statusCode = status; res.setHeader("content-type", "application/json"); res.end(J(o)); };
@@ -92,6 +92,13 @@ export function createStub() {
       if (look === "500") return send(500, { error: {} });
       if (look === "garbled") return send(200, { content: [{ type: "text", text: "I think so?" }], stop_reason: "end_turn", usage: { input_tokens: 1500, output_tokens: 5 } });
       return send(200, { content: [{ type: "text", text: J({ answer: look, reason: look === "yes" ? "it is" : "stub says no" }) }], stop_reason: "end_turn", usage: { input_tokens: 1500, output_tokens: 12 } });
+    }
+    // the redraw's rewrite (src/lib/art-check.ts rewriteFor): stubState.rewrite is its answer ("500" and "hang" fail it), a fixed sentence by default
+    if (/^You rewrite the one-sentence description/.test(String(body.system ?? ""))) {
+      const r = stubState.rewrite;
+      if (r === "hang") return;
+      if (r === "500") return send(500, { error: {} });
+      return send(200, { content: [{ type: "text", text: r || "STUB-REWRITE a small green frog seen from the side" }], stop_reason: "end_turn", usage: { input_tokens: 220, output_tokens: 25 } });
     }
     // the description before a drawing (src/lib/art-check.ts describeFor): a fixed plain description, never an excuse
     if (/^You describe how things look/.test(String(body.system ?? ""))) return send(200, { content: [{ type: "text", text: "STUB-DETAILS a round green shape with two dark spots" }], stop_reason: "end_turn", usage: { input_tokens: 120, output_tokens: 20 } });

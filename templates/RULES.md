@@ -332,6 +332,8 @@ that a move onto it would chart (rule 504.1) is already charted.
 
 **801.10** You can cancel your commission while it's Ready or on hold. Nothing is paid, and the ticket closes.
 
+**801.11** While a commission is a draft you can redraw any of its entries. You tell Gremlin what to change, and he rewrites the entry's description from your words and from why the last drawing failed, then draws it again. A redraw without your words isn't made, and it costs one of your messages (106.7). A drawing that failed says why.
+
 ### 802 Limits [m]
 **802.1** Nothing the workshop builds can share players' private information, weaken the site's security, break the law, or reach outside this game.
 
