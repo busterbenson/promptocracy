@@ -11,5 +11,5 @@
   "night.apply_minutes": 20,
   "night.apply_effort": "medium",
   "proposals.per_day": 3,
-  "gremlin.thread_replies_per_day": 5
+  "gremlin.thread_replies_per_day": 6
 }

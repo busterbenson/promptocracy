@@ -15,6 +15,7 @@ const envKey = (base, slug) => `${base}_${slug.toUpperCase().replace(/-/g, "_")}
 
 /** The post as it would go, or {error}: the body trimmed (as the route trims it), 1..2000 characters, the note a whole number above 0. @rule 805.1 */
 export function plan({ slug, note, body }) {
+  if (!/^[a-z0-9][a-z0-9-]*$/i.test(String(slug ?? ""))) return { error: `"${slug}" is not a game slug.` };   // it goes into the URL the token is sent to
   const text = String(body ?? "").replace(/\r\n?/g, "\n").trim();
   if (!text) return { error: "The body is empty: write something to post." };
   if (text.length > BODY_MAX) return { error: `The body is ${text.length} characters; a post is at most ${BODY_MAX}.` };

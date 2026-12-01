@@ -166,8 +166,9 @@ export function finishNoteReply(env: Env, game: any, player: { id: string }, pos
     async write(say, later) {
       const ins = await env.DB.prepare(
         `INSERT INTO notes (game_id, parent_id, author_kind, player_id, body, day, at, reply_to) SELECT g.id, ?, 'gremlin', NULL, ?, NULLIF(g.day, 0), ?, ? FROM games g
-         WHERE g.id = ? AND g.status != 'over' AND ${lockOpenSql} AND EXISTS (SELECT 1 FROM notes n WHERE n.id = ? AND n.game_id = g.id AND n.parent_id IS NULL AND n.hidden_at IS NULL)`,
-      ).bind(top, say, nowIso(later), postId, game.id, ...lockOpenBinds(later), top).run();
+         WHERE g.id = ? AND g.status != 'over' AND ${lockOpenSql} AND EXISTS (SELECT 1 FROM notes n WHERE n.id = ? AND n.game_id = g.id AND n.parent_id IS NULL AND n.hidden_at IS NULL)
+         AND EXISTS (SELECT 1 FROM notes n WHERE n.id = ? AND n.game_id = g.id AND n.hidden_at IS NULL)`,   // the note AND the post he answers are still shown
+      ).bind(top, say, nowIso(later), postId, game.id, ...lockOpenBinds(later), top, postId).run();
       return ins?.meta?.changes > 0;
     },
   });

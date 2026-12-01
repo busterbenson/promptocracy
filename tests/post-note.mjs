@@ -15,6 +15,7 @@ check("args: the slug, --note, --body, --apply; --dry-run wins over --apply; a f
   (() => { const a = parseArgs(["rick", "--note", "4", "--body", "hi", "--apply"]); return a.slug === "rick" && a.note === "4" && a.body === "hi" && a.apply === true; })()
   && parseArgs(["rick", "--apply", "--dry-run"]).apply === false && !!parseArgs(["rick", "--body"]).error && !!parseArgs(["rick", "--wat"]).error && !!parseArgs(["--apply"]).error && !!parseArgs(["a", "b"]).error);
 check("the plan trims the body as the route does and carries note only for a comment", plan({ slug: "r", body: "  hi \r\n" }).payload.body === "hi" && !("note" in plan({ slug: "r", body: "hi" }).payload) && plan({ slug: "r", body: "hi", note: "7" }).payload.note === 7);
+check("a slug that is not a slug (a path, a query) is refused: the token goes to that URL", !!plan({ slug: "a/b", body: "hi" }).error && !!plan({ slug: "a?b", body: "hi" }).error && !plan({ slug: "rickshaw-1", body: "hi" }).error);
 check("empty, whitespace-only, 2001 characters and a bad note id are refused; 2000 is fine", [plan({ slug: "r", body: "" }), plan({ slug: "r", body: " \n " }), plan({ slug: "r", body: "x".repeat(BODY_MAX + 1) }), ...["0", "-1", "1.5", "abc", ""].map((note) => plan({ slug: "r", body: "hi", note }))].every((p) => p.error) && !plan({ slug: "r", body: "x".repeat(BODY_MAX) }).error);
 
 const TOKEN = "mod-token-0123456789abcdefghij";

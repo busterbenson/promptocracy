@@ -5,9 +5,12 @@ import { createHash } from "node:crypto";
 import { createStub } from "./gremlin-stub.mjs";
 import { client, connect, createGame, d1, freePort, join, migrate, newState, startRulesStub, startServer, tool, ROOT, mcp } from "./lib.mjs";
 import { readFileSync } from "node:fs";
+import { namesGremlin } from "../src/lib/gremlin.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
+check("namesGremlin: the word in any case, 's and punctuation count; gremlins, gremlinesque, empty and null do not",
+  ["Gremlin?", "hey GREMLIN", "gremlin's turn", "(gremlin)", "ask the Gremlin."].every(namesGremlin) && !["gremlins", "Gremlinesque", "", null, undefined, "no one here"].some(namesGremlin));
 const state = newState();
 let srv, stub;
 const { calls, stubState, stubModel } = createStub();
@@ -206,25 +209,30 @@ try {
     await ana.post("/noted/api/notes", { body: "Gremlin, SYNTH-T-REPLY hide me" });
     await settled();
     check("a note the moderator hides while he is thinking gets no answer under it", gremlins().length === gBefore && tcalls(anaId).at(-1).outcome === "dropped");
+    const cNote = noteId;
+    stubState.before = () => d1(state, "UPDATE notes SET hidden_at = 'x' WHERE body LIKE '%hide this comment%'");
+    await ana.post(`/noted/api/notes/${cNote}/comments`, { body: "Gremlin, SYNTH-T-REPLY hide this comment" });
+    await settled();
+    check("a COMMENT the moderator hides while he is thinking gets no answer either (the note stays shown)", gremlins().length === gBefore && tcalls(anaId).at(-1).outcome === "dropped" && !gremlins().some((r) => r.reply_to !== null && rows().find((x) => x.id === r.reply_to)?.hidden_at));
   }
 
-  // the fixture game's cap is 5 a day (settings.json, gremlin.thread_replies_per_day): Ana has used 4 (the dropped ones count), Bo 2
+  // the fixture game's cap is 6 a day (settings.json, gremlin.thread_replies_per_day): Ana has used 5 (the dropped ones count), Bo 2
   const capDate = tcalls(boId)[0].local_date;
   const sixth = await ana.post("/noted/api/notes", { body: "Gremlin, SYNTH-T-REPLY my fifth call" });
   await settled();
-  check("the call that reaches the cap is still answered (the fifth of five)", sixth.status === 200 && tcalls(anaId).length === 5 && gremlins().length === gBefore + 1);
+  check("the call that reaches the cap is still answered (the sixth of six)", sixth.status === 200 && tcalls(anaId).length === 6 && gremlins().length === gBefore + 1);
   const nModel = model().length, nG = gremlins().length;
   const atCap = await ana.post("/noted/api/notes", { body: "Gremlin, SYNTH-T-REPLY at my cap" });
   await settled();
   check("over the cap there is no answer and no error to the poster: 200, the note is posted, no model call, no new row, no comment",
-    atCap.status === 200 && atCap.data.ok && !atCap.data.error && atCap.data.notes[0].body.includes("at my cap") && model().length === nModel && tcalls(anaId).length === 5 && gremlins().length === nG, JSON.stringify([atCap.status, model().length, nModel, tcalls(anaId).length, gremlins().length, nG]));
-  for (const w of ["W3", "W4"]) d1(state, `INSERT INTO agent_calls (game_id, player_id, agent, purpose, model, outcome, cost_micro, reason, local_date, at) VALUES ('${gid}', '${boId}', 'gremlin', 'thread', 'claude-sonnet-5-5', 'ok', 0, '${w}', '${capDate}', '2026-03-08T18:00:00.000Z')`);
-  const b5 = await bo.post("/noted/api/notes", { body: "Gremlin, SYNTH-T-REPLY after two ticket answers" });
+    atCap.status === 200 && atCap.data.ok && !atCap.data.error && atCap.data.notes[0].body.includes("at my cap") && model().length === nModel && tcalls(anaId).length === 6 && gremlins().length === nG, JSON.stringify([atCap.status, model().length, nModel, tcalls(anaId).length, gremlins().length, nG]));
+  for (const w of ["W3", "W4", "W5"]) d1(state, `INSERT INTO agent_calls (game_id, player_id, agent, purpose, model, outcome, cost_micro, reason, local_date, at) VALUES ('${gid}', '${boId}', 'gremlin', 'thread', 'claude-sonnet-5-5', 'ok', 0, '${w}', '${capDate}', '2026-03-08T18:00:00.000Z')`);
+  const b5 = await bo.post("/noted/api/notes", { body: "Gremlin, SYNTH-T-REPLY after three ticket answers" });
   await settled();
   const nG2 = gremlins().length, b6 = await bo.post("/noted/api/notes", { body: "Gremlin, SYNTH-T-REPLY once more" });
   await settled();
-  check("ticket discussions and notes share one counter: Bo's two ticket answers used two of his five, so his note after them is answered (the fifth) and the next is not",
-    b5.status === 200 && b6.status === 200 && tcalls(boId).length === 5 && nG2 === nG + 1 && gremlins().length === nG2, JSON.stringify([tcalls(boId).length, nG, nG2, gremlins().length]));
+  check("ticket discussions and notes share one counter: Bo's three ticket answers used three of his six, so his note after them is answered (the sixth) and the next is not",
+    b5.status === 200 && b6.status === 200 && tcalls(boId).length === 6 && nG2 === nG + 1 && gremlins().length === nG2, JSON.stringify([tcalls(boId).length, nG, nG2, gremlins().length]));
 
   console.log("AI clients (MCP)");
   const tok = await connect(A, "noted", bo, SITE);
