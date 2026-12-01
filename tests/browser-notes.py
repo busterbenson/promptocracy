@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 from browser_launch import launch
 
-base, out, cookie = sys.argv[1:4]
+base, out, cookie, deep_cookie = sys.argv[1:5]
 host = urlparse(base).hostname
 failed = []
 
@@ -109,6 +109,21 @@ with sync_playwright() as p:
                     shot(page, f"notes-locked-{tag}")
                     page.unroute("**/shop/api/notes")
             check(f"{tag}: no console errors", not errors, str(errors)); c.close()
+    # a comment under a note past the first page of 30: Earlier notes shows it, the comment lands under it, and the older pages stay on screen
+    c, page, errors = new_page(b, 390, 844, "light", deep_cookie, slug="deep")
+    away_chat(page)
+    page.click("#tab-notes"); page.wait_for_selector("#p-notes .nnote")
+    check("deep: the first page is 30 notes, newest first, and the oldest is not drawn yet", page.locator("#p-notes .nnote").count() == 30 and page.locator("#p-notes .nnote", has_text="Deep note 01").count() == 0 and "35 notes" in page.locator("#tab-notes").inner_text())
+    page.click('#p-notes [data-nb="more"]'); page.wait_for_function("document.querySelectorAll('#p-notes .nnote').length === 35")
+    oldest = page.locator("#p-notes .nnote", has_text="Deep note 01")
+    check("deep: Earlier notes draws the other five, the oldest last, and the button is gone", page.locator("#p-notes .nnote").count() == 35 and oldest.count() == 1 and page.locator("#p-notes .nnote").last.inner_text().find("Deep note 01") >= 0 and page.locator('#p-notes [data-nb="more"]').count() == 0)
+    oldest.locator('[data-nb="open"]').click(); page.wait_for_selector("#p-notes textarea[data-nbc]")
+    page.fill("#p-notes textarea[data-nbc]", "Eve answers the oldest.")
+    page.click('#p-notes [data-nb="comment"]')
+    page.wait_for_function("[...document.querySelectorAll('#p-notes .nnote')].find(n => n.textContent.includes('Deep note 01')).querySelectorAll('.ncomment').length === 1")
+    page.wait_for_timeout(300)
+    check("deep: the comment on the oldest note (past the first 30) is under it, and the 35 notes are still shown after the reload", "Eve answers the oldest." in page.locator("#p-notes .nnote", has_text="Deep note 01").locator(".ncomment").inner_text() and page.locator("#p-notes .nnote").count() == 35 and page.locator('#p-notes [data-nb="more"]').count() == 0)
+    check("deep: no console errors", not errors, str(errors)); c.close()
     # a game with no postNote rule has no Notes tab
     c, page, errors = new_page(b, 1280, 900, "light", None, slug="mover", wait=None)
     check("mover (no rule 805): no Notes tab, and /api/notes is 404", page.locator("#tab-notes").count() == 0 and page.evaluate("fetch('/mover/api/notes').then(r => r.status)") == 404)

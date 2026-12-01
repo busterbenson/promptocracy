@@ -10,7 +10,7 @@ export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
 
   /** Reads the newest notes, and as many older pages as the page already shows, so a refresh or a post never snaps a reader back to the first 30. @rule 805.1 */
   async function load() {
-    const oldest = S.data && S.data.notes.length ? S.data.notes[S.data.notes.length - 1].id : 0;
+    const oldest = S.data && S.data.notes.length ? S.data.notes[S.data.notes.length - 1].id : Infinity;   // the first read stops at one page
     const r = await api("/api/notes");
     if (!r.ok) { if (r.status !== 404) S.err = (r.data && r.data.error) || "Something went wrong."; return; }
     let { notes, next } = r.data;
