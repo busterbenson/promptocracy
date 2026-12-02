@@ -5,6 +5,7 @@ export { defineRule, refuse, effects, HOOKS, ACTION_KINDS } from "./hooks.js";
 export { chartOffsets, chartedAround, withinSteps, tileLabel, validCoord } from "../lib/geometry.js";
 export { DIAGONAL_MOVES, SHARED_TILES } from "../lib/board-rules.js";
 export { structureAt } from "./capabilities/structures.js";
+export { SPELL_EFFECTS } from "./capabilities/item-spells.js";
 export const ENGINE_VERSION = 1;
 
 /**

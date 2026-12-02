@@ -26,6 +26,12 @@ export type Ctx = {
   /** The structures on the board (rule 701.5). Find the one on a tile with structureAt(). */
   structures: readonly Structure[];
   /** The tiles players' pieces moved off by their own move today, in order (rule 504.2). Empty again when the next day begins, and in the night. Every move is listed, living or Ghost, whatever the tile: filtering is the rule's job. */
+  /** Who first found each item: {item id: player ref}, for every item a player has been given (capability first-finder; rule 704.1). */
+  firstFinders: Readonly<Record<string, string>>;
+  /** The names holders gave items: {item id: {name, by: player ref, day}} (capability item-names; rule 704.1). */
+  itemNames: Readonly<Record<string, { name: string; by: string; day: number | null }>>;
+  /** Spells (capability item-spells; rule 704.1): `written` are waiting to be cast (their words are never in ctx), `active` were cast last night and last the day the night opened and the night that ends it. */
+  spells: { written: ReadonlyArray<{ id: number; entry: string; caster: string; effect: string }>; active: ReadonlyArray<{ id: number; entry: string; caster: string; target: string; effect: string; castNight: number }> };
   leftToday: ReadonlyArray<{ x: number; y: number; z: number; player: string }>;
   /** What every player did today, oldest first, read before the action being checked (capability today; rules 504.2, 704.1). Empty again when the next day begins, and in the night.
    *  gives: each give of an item, to a player or to a creature (with the creature's catalog entry). pickups: each item a rule gave a player after an action (a Flower picked up). moves: each tile a piece left by its own move. */
@@ -73,10 +79,14 @@ export type Effect =
   | { type: "chart"; tiles: Tile[] }
   /** afterAction, onJoin or night: gives the player `count` of a catalog item (rule 704.1), recorded as held and logged in History. A rule's way to hand out an item (picking one up, a start pack, a daily gift). At night they hold it when the next day begins, and the next night rule sees it in ctx.players[i].items. `once: "<id>"` (lower case letters, digits, dashes, at most 40) gives it to each player at most once ever, however many times and from wherever the grant is returned (capability item-grants). */
   | { type: "grant"; player: string; entry: string; count: number; once?: string }
-  /** onEnacted, applyAction, or afterAction (rule 401): the player's score changes by `delta` (History: "+3: <reason>"). After an action it is written in that action's own batch. */
+  /** onEnacted, applyAction, afterAction or night (rule 401): the player's score changes by `delta` (History: "+3: <reason>"). After an action it is written in that action's own batch. At night a score never goes below 0 (a change of 0 writes nothing). */
   | { type: "points"; player: string; delta: number; reason: string }
   /** afterAction or night (capability heal; rules 601.1, 601.4): a living player gets up to `hearts` (1 to 20) hearts back, never above hearts.start and never for a player who is not living; a heal that changes nothing writes nothing. */
   | { type: "heal"; player: string; hearts: number }
+  /** night only (capability item-pass; rule 704.1): one of the item `entry` goes from the player `from`, who must hold it, to the different player `to`, without a give action. Not a give (ctx.today.gives never lists it). Logged in the item moves and in History. */
+  | { type: "moveItem"; entry: string; from: string; to: string }
+  /** night only (capability item-spells; rule 704.1): casts the written spell `spell` (an id from ctx.spells.written) on the player `target` (never its writer), or on no one (null). It is then in ctx.spells.active from the next day. History shows its name, text and effect. */
+  | { type: "castSpell"; spell: number; target: string | null }
   | { type: "log"; template: string; args: Record<string, unknown> }
   | { type: "champion"; player: string; reason: string }
   /** afterAction after a give_creature only, and only for the creature that was given the item (capability creature-items): the creature's count of the item `entry` goes down by 1 (rule 704.1). It must hold one, counting a give in the same action; otherwise the effect is refused. */
@@ -140,6 +150,10 @@ export type Hooks = {
   /** Whether `poster` may leave a note or a comment on the site (rule 805.1; capability notes). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined` says nothing; a post needs one rule that
    *  answers null and none that refuses. The text is never passed and a rule can't read posts. A game with no module for this hook has no Notes page. A post is not a turn action: actionAllowed is not asked. */
   postNote?(ctx: Ctx, poster: Actor, post: NotePost): Refusal | null | undefined;
+  /** Whether `namer` may name the item `entry` (rule 704.1; capability item-names). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined` says nothing. The name is never passed. A holder can name an item kind once, the site checks the name and shows it with the item. A game with no module for this hook has no naming of items. */
+  nameItem?(ctx: Ctx, namer: Actor, entry: string): Refusal | null | undefined;
+  /** Whether `writer` may write a spell on the item `entry` (rule 704.1; capability item-spells). Answered as giveItem is. The words are never passed. The site allows one waiting spell per holder and item, and checks the name, text and effect. A game with no module for this hook has no spells. */
+  writeSpell?(ctx: Ctx, writer: Actor, entry: string): Refusal | null | undefined;
   /** An action type (rule 103.5). A module has both or neither; its type id is unique in the game. */
   actionType?(): ActionType;
   /** Does the action when a passed action proposal of this module's type is applied. Only points effects. Answer refuse(...) when the
@@ -171,10 +185,14 @@ export const effects: {
   appear(entry: string, tile: { x: number; y: number; z?: number }): Effect;
   /** night only: put a structure entry on the board; `tile` is the lowest x and y of its footprint (rule 701.5). */
   place(entry: string, tile: { x: number; y: number; z?: number }): Effect;
-  /** afterAction, onJoin or night: give `player` `count` (default 1) of the item entry (rule 704.1). `opts.once` names a grant that reaches each player at most once ever (capability item-grants). */
   /** afterAction or night: take a structure off the board (rule 701.5). `target` is {structure: id}, an id from ctx.structures. Refused when it is not on the board. */
   remove(target: { structure: number }): Effect;
+  /** afterAction, onJoin or night: give `player` `count` (default 1) of the item entry (rule 704.1). `opts.once` names a grant that reaches each player at most once ever (capability item-grants). */
   grant(player: string, entry: string, count?: number, opts?: { once?: string }): Effect;
+  /** night only: pass one `entry` item from the player `from` (who holds it) to the different player `to`, without a give action (rule 704.1; capability item-pass). */
+  moveItem(entry: string, from: string, to: string): Effect;
+  /** night only: cast the written spell `spell` (an id from ctx.spells.written) on `target`, never its writer, or on no one (null) (rule 704.1; capability item-spells). */
+  castSpell(spell: number, target?: string | null): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature eats one of the item `entry` it holds (rule 704.1; capability creature-items). Refused when it holds none, counting a give in the same action. */
   eat(creature: number, entry: string): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */
@@ -187,6 +205,8 @@ export const effects: {
   rise(player: string): Effect;
   gameOver(ending: "paradox" | "last_standing" | "everyone_dead", player: string | null, reason: string): Effect;
 };
+/** The fixed menu a written spell's effect is picked from (rule 704.1; capability item-spells). */
+export const SPELL_EFFECTS: ReadonlyArray<{ readonly id: "points_up" | "heal" | "extra_step" | "bite_safe" | "points_down" | "fewer_step" | "no_give"; readonly label: string; readonly kind: "good" | "unpleasant" }>;
 export const HOOKS: Readonly<Record<string, { mode: "veto" | "sequence" | "decide"; wired: boolean }>>;
 export const ACTION_KINDS: readonly string[];
 export function chartOffsets(radius: number): number[][];

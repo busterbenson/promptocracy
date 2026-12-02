@@ -911,3 +911,18 @@ button[aria-busy="true"]::after{content:"";display:inline-block;box-sizing:borde
 .gbar .gb-today{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-family:var(--font-mono);font-size:.64rem;color:var(--ink-muted)}
 .gbar .gb-p{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;padding:0 2px;cursor:pointer}
 @media (max-width:899.98px){.gbarw{padding:0 16px 12px}}
+
+/* An item's card: the name a holder gave it, who found it first, "Name it" and writing a spell (item-powers.js; rule 704.1). One column, 44px controls, on a phone first. */
+.ipw{display:grid;gap:14px;margin:14px 0}
+.ipw h3{margin:0 0 4px;font-size:1rem}
+.ipw .btn,.ipw .linkbtn{min-height:44px}
+.ipw .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.ipw .ptext{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.ipspell{display:grid;gap:12px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.ipmenu{display:grid;gap:10px;grid-template-columns:1fr}
+.ipeff{display:grid;gap:6px}
+.ipeff legend{margin-bottom:4px}
+.ipopt{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 12px;background:var(--sea);border:1.5px solid var(--line);border-radius:12px;cursor:pointer}
+.ipopt:has(input:checked){border-color:var(--accent)}
+.ipopt input{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--accent)}
+@media (min-width:700px){.ipmenu{grid-template-columns:1fr 1fr}}
