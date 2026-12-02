@@ -2,13 +2,14 @@
 // draft, 0 of 3 left; turn ended; the midnight lock; Gremlin out; no bar for a visitor or before Start), the Propose menu (one entry: Propose opens Gremlin, who works out
 // the kind), the cards that open under the bar (Lock it in, Unlock, Open in Gremlin), a rule card's one Propose button,
 // an action drafted by Gremlin and locked in from his slip, and the direct rule form when he can't be reached. A real `wrangler dev` on a throwaway LOCAL D1 with a local
-// stub for the model (tests/gremlin-stub.mjs): the live API is never called. Set PROPOSE_BAR_SHOTS=<dir> to keep the screenshots. Run: node tests/propose-bar-browser.mjs
+// stub for the model (tests/gremlin-stub.mjs): the live API is never called. Set PROPOSE_BAR_SHOTS=<dir> to keep the screenshots, PROPOSE_BAR_MODES=<mode,mode> to run only those modes. Run: node tests/propose-bar-browser.mjs
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createStub } from "./gremlin-stub.mjs";
 import { PYTHON, ROOT, createGame, d1, freePort, join, migrate, newState, startPlaying, startRulesStub, startServer } from "./lib.mjs";
 
+const ONLY = process.env.PROPOSE_BAR_MODES ? process.env.PROPOSE_BAR_MODES.split(",") : null;
 const shots = process.env.PROPOSE_BAR_SHOTS || "";
 if (shots) mkdirSync(shots, { recursive: true });
 const state = newState();
@@ -43,11 +44,13 @@ try {
   ok(await P.Eve.post("/shop/api/end-turn", {}), "eve end turn");
   const cookie = (c, slug = "shop") => [...c.jar].find(([k]) => k === `s|/${slug}`)[1];
   const go = async (mode, base) => {
+    if (ONLY && !ONLY.includes(mode)) return;   // PROPOSE_BAR_MODES=sweep,sweep-many runs just those modes
     const r = await run(PYTHON, [ROOT + "/tests/browser-propose-bar.py", base, shots || "-", mode, ...["Ada", "Bo", "Cy", "Dee", "Eve"].map((n) => cookie(P[n])), cookie(gus, "setup")], { timeout: 280000, maxBuffer: 1 << 22 })
       .catch((e) => { if (e.stdout) process.stdout.write(e.stdout); throw e; });
     process.stdout.write(r.stdout);
   };
   await go("main", srv.base);
+  await go("sweep", srv.base);
   // Gremlin out: the same server without the model key (a restart; the sessions live in the database)
   await srv.stop();
   srv = await startServer(state, SRV_PORT, noKey);
@@ -55,6 +58,7 @@ try {
   // A game with a high daily limit (proposals.per_day is at most 10): ten slots on a phone wrap inside the bar, they never push Propose off the screen
   d1(state, `UPDATE games SET settings = json_set(settings, '$."proposals.per_day"', 10) WHERE slug = 'shop'`);
   await go("many", srv.base);
+  await go("sweep-many", srv.base);
   d1(state, `UPDATE games SET settings = json_set(settings, '$."proposals.per_day"', 3) WHERE slug = 'shop'`);
   // The midnight lock (rule 107.1), by the flag the cron sets
   d1(state, "UPDATE games SET phase = 'locked' WHERE slug = 'shop'");

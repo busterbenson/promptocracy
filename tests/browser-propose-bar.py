@@ -336,6 +336,49 @@ with sync_playwright() as p:
             if w == 390: shot(page, "bar-ten-390-light")
             c.close()
 
+    # ============================================================ sweep: nothing in the turn bar leaves its cell, at any width from 360 to 1600
+    # Dott's report (2026-12-02): at a mid desktop width the "103.2" pill of the Propose cell sat on the End turn button. Every box in a cell (elements AND the text
+    # inside them, which an element's own box does not show) must lie inside the cell, and no two cells may overlap. "sweep" is the daily limit of 3; "sweep-many" is ten
+    # (its circles wrap inside the cell). Ada and Bo (a draft and a locked-in proposal) are the two bars the fixture has; light every 20 px, dark at a few widths.
+    if mode in ("sweep", "sweep-many"):
+        OVER = """() => {
+            const cells = [...document.querySelectorAll('#pzone .tklist > li.tkstep, #pzone .tklist > li.tkend')], out = [], T = 0.6;
+            const inside = (r, c) => r.left >= c.left - T && r.right <= c.right + T && r.top >= c.top - T && r.bottom <= c.bottom + T;
+            const fmt = (n, r, c) => `${n} [${Math.round(r.left)},${Math.round(r.right)}] outside its cell [${Math.round(c.left)},${Math.round(c.right)}]`;
+            const rects = cells.map((c) => c.getBoundingClientRect());
+            cells.forEach((cell, i) => {
+                const c = rects[i];
+                const w = document.createTreeWalker(cell, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+                for (let n = w.nextNode(); n; n = w.nextNode()) {
+                    let r, name;
+                    if (n.nodeType === 3) { if (!n.textContent.trim()) continue; const g = document.createRange(); g.selectNodeContents(n); r = g.getBoundingClientRect(); name = 'text "' + n.textContent.trim().slice(0, 14) + '"'; }
+                    else { if (getComputedStyle(n).display === 'none' || n.closest('.pmenu')) continue; r = n.getBoundingClientRect(); name = n.tagName.toLowerCase() + '.' + (n.className || ''); }
+                    if (r.width && !inside(r, c)) out.push(fmt(name, r, c));
+                }
+                for (let j = i + 1; j < cells.length; j++) { const d = rects[j]; if (Math.min(c.right, d.right) - Math.max(c.left, d.left) > T && Math.min(c.bottom, d.bottom) - Math.max(c.top, d.top) > T) out.push(`cell ${i} overlaps cell ${j}`); }
+            });
+            const tk = document.querySelector('#pzone .tk').getBoundingClientRect();
+            rects.forEach((c, i) => { if (!inside(c, tk)) out.push(`cell ${i} leaves the panel`); });
+            return [cells.length, out];
+        }"""
+        widths = list(range(360, 1601, 20))
+        for who, cookie in (("Ada", ada_c), ("Bo", bo_c)):
+            if mode == "sweep-many" and who == "Bo": continue
+            c, page, errors = new_page(b, 360, 900, "light", cookie)
+            bad = []
+            for w in widths:
+                for scheme in (["light", "dark"] if w in (360, 640, 1000, 1100, 1120, 1280, 1600) else ["light"]):
+                    page.emulate_media(color_scheme=scheme); page.set_viewport_size({"width": w, "height": 900}); page.wait_for_timeout(90)
+                    n, o = page.evaluate(OVER)
+                    if n != 3 and n != 4: o = [f"{n} cells"]
+                    if o: bad.append(f"{w} {scheme}: " + "; ".join(o[:4]))
+            check(f"{mode} {who}: from 360 to 1600 px nothing in the turn bar leaves its cell and no cell overlaps another (End turn included)", not bad, " | ".join(bad[:6]) + (f" ... {len(bad)} widths" if bad else ""))
+            if out != "-":
+                (page.click('#chatcol [data-c="min"]') if page.locator('#chatcol [data-c="min"]').is_visible() else None)   # the open chat floats over the panel's right side
+                for w, scheme in [(1040, "light"), (1080, "light"), (1080, "dark"), (1120, "light"), (1280, "light"), (1280, "dark"), (390, "light"), (390, "dark")]:
+                    page.emulate_media(color_scheme=scheme); page.set_viewport_size({"width": w, "height": 900}); page.wait_for_timeout(150); tshot(page, f"sweep-{mode}-{who}-{w}-{scheme}")
+            check(f"{mode} {who}: no page errors", not errors, str(errors)); c.close()
+
     # ============================================================ locked: the midnight lock
     if mode == "locked":
         c, page, errors = new_page(b, 1280, 900, "light", bo_c)

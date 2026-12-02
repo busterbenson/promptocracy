@@ -339,7 +339,7 @@ ${S.ui.err ? `<p class="notice err" role="alert">${withPills(S.ui.err)}</p>` : "
     const off = fz || full;
     const ended = !!day().you.ended, label = (proposed && fz) || left === 0 ? "Proposed" : ended ? "No proposal" : "Propose";
     const notLiving = !fz && full && day().you.state && day().you.state !== "living";   // a Ghost or the dead: the reason (202.5, 603.1) in place of the count
-    const count = notLiving ? esc(can().reason || "") : fz || left === null ? "" : `<b>${esc(left)}</b> of ${esc(limit)} left <span class="rpill">103.2</span>`;   // a plain pill: it sits inside the Propose button, and a button may not hold a button
+    const count = notLiving ? esc(can().reason || "") : fz || left === null ? "" : `<span class="tkn"><b>${esc(left)}</b> of ${esc(limit)} left</span> <span class="rpill">103.2</span>`;   // a plain pill: it sits inside the Propose button, and a button may not hold a button
     const marks = `<span class="tkmarks${limit > 4 ? " many" : ""}">${marksHTML(limit, items, draft, fz)}</span>`;
     const mb = canOpen ? `<button type="button" class="tkmb" data-p="bar-open" aria-expanded="${open}" aria-label="Your proposals">${marks}</button>` : `<span class="tkmb static">${marks}</span>`;
     const menu = S.bar.menu && !off;

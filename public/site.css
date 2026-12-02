@@ -847,7 +847,8 @@ button.pill[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 16%,
 .tkm.no{border:1.5px solid var(--line);color:var(--ink-muted)}
 .tktxt{display:flex;flex-direction:column;min-width:0;line-height:1.2;gap:2px}
 .tklab{font-weight:700;font-size:1.02rem;white-space:nowrap}
-.tkdet{font-family:var(--font-mono);font-size:.64rem;color:var(--ink-muted);white-space:nowrap;display:flex;align-items:center;gap:6px}
+.tkdet{font-family:var(--font-mono);font-size:.64rem;color:var(--ink-muted);white-space:nowrap;display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0}   /* wraps, never overflows: where a cell is narrow (a desktop window of about 1000 to 1100 px) the rule pill drops under "3 of 3 left" (it sat on End turn, 2026-12-02) */
+.tkn{white-space:nowrap}
 .tkdet b{color:var(--ink);font-size:.74rem}
 .tkgo .go{margin-left:auto;font-family:var(--font-mono);font-size:.8rem;color:var(--ink-muted);flex:none}
 .tkmb{display:flex;align-items:center;padding:0 0 0 10px;background:transparent;border:0;border-radius:11px 0 0 11px;cursor:pointer;min-height:56px}
