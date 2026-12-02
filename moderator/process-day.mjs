@@ -1913,13 +1913,13 @@ async function runPass(opts) {
     let artCommit = null;
     if (opts.catalogArt !== false) {
       try {
-        const ar = await catalogArtPass({ dir, call: (entry) => api("POST", "catalog-art", { entry }, CATALOG_ART_CALL_MS), left: () => deadline - CLAIM_MARGIN_MIN * 60_000 - now(), git, check: (d) => checkGame(d, "catalog art"), log, dryRun: opts.dryRun, max: opts.catalogArtMax, minLeftMs: opts.catalogArtMinLeftMs });
+        const ar = await catalogArtPass({ dir, call: (entry) => api("POST", "catalog-art", { entry }, CATALOG_ART_CALL_MS), left: () => deadline - CLAIM_MARGIN_MIN * 60_000 - now(), git, check: (d) => checkGame(d, "catalog art"), log, dryRun: opts.dryRun, max: opts.catalogArtMax, minLeftMs: opts.catalogArtMinLeftMs, day: job.day });
         artCommit = ar.commit ?? null;
         log({ event: "catalog_art_pass", ...(ar.would ? { would: ar.would.map((x) => x.id) } : { drawn: ar.drawn.map((x) => x.id), failed: ar.failed.map((x) => x.id), deferred: ar.deferred, commit: ar.commit, ...(ar.error ? { error: ar.error } : {}) }) });
         const said = opts.dryRun ? "" : reportOf(ar);
         if (said) notifyFile(notifyDir, `catalog-art-day-${job.day}`, `Promptocracy ${slug}: catalog art, day ${job.day}`, said);
       } catch (e) {
-        git(["checkout", "--", "catalog.json"], dir, { allowFail: true });
+        git(["checkout", "HEAD", "--", "catalog.json"], dir, { allowFail: true });   // from HEAD: a failed commit leaves the file staged, and a plain checkout restores from the index
         log({ event: "catalog_art_error", error: String(e?.message || e).slice(0, 300) });
       }
     }

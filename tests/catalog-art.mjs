@@ -100,6 +100,15 @@ try {
   const cron = await fetch(`${srv.base}/__scheduled?cron=15+3+*+*+*`, { signal: AbortSignal.timeout(30000) }); await cron.text();
   check("the sweep cron runs and leaves the entry's picture, its cut and its objects row (it only ever looks at the hashes of tickets it sweeps)", cron.status === 200 && !!r2Get(state, artKey(forced.data.key)) && d1(state, `SELECT COUNT(*) AS n FROM art_objects WHERE hash = '${forced.data.key}'`)[0].n === 1);
 
+  console.log("a call that ran past the stale line and was taken over does not overwrite the newer one");
+  await srv.stop(); srv = await startSrv("delay");
+  const slow = ask({ id: "I9", name: "Teapot", kind: "item", madeBy: "P14" });
+  for (let i = 0; i < 60 && !rowOf("I9"); i++) await new Promise((r) => setTimeout(r, 100));
+  d1(state, `UPDATE catalog_art SET started_at = '2026-11-10T19:00:07.000Z' WHERE game_id = '${gid}' AND entry_id = 'I9'`);   // a newer call took the stale row over
+  const late = await slow;
+  check("its late answer is 409 and leaves the newer call's row as it was (still pending, no hash, no prompt)", late.status === 409 && rowOf("I9").state === "pending" && rowOf("I9").hash === null && rowOf("I9").started_at === "2026-11-10T19:00:07.000Z", J([late, rowOf("I9")]));
+  await srv.stop(); srv = await startSrv("page");
+
   console.log("a drawing that fails its look is kept and reported, never redrawn by itself");
   await srv.stop(); srv = await startSrv("page", ["ART_CHECK_STUB=fail"]);
   const artN = calls("art").length, f = await ask({ id: "I2", name: "Gold coins", kind: "item", madeBy: "P5" });

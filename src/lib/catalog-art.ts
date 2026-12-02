@@ -79,10 +79,10 @@ export async function catalogArt(ctx: Ctx): Promise<Response> {
     ON CONFLICT (game_id, entry_id) DO UPDATE SET name = excluded.name, kind = excluded.kind, state = 'pending', prompt = NULL, look = NULL, hash = NULL, reason = NULL, model = NULL, started_at = excluded.started_at, ended_at = NULL
     WHERE catalog_art.state != 'pending' OR catalog_art.started_at < ?`).bind(game.id, e.id, e.name, e.kind, nowIso(nowMs), nowIso(nowMs - DRAWING_STALE_MS)).run();
   if (!((reserve as any)?.meta?.changes > 0)) return json({ error: `${e.id} is being drawn already.` }, 409);
-  const t0 = Date.now(), model = modelOf(env);
+  const t0 = Date.now(), model = modelOf(env), startedAt = nowIso(nowMs);
   let drew = false;
   const fail = async (reason: string, billed = false) => {
-    await env.DB.prepare("UPDATE catalog_art SET state = 'failed', reason = ?, ended_at = ? WHERE game_id = ? AND entry_id = ? AND state = 'pending'").bind(reason.slice(0, 120), nowIso(Date.now()), game.id, e.id).run().catch(() => {});
+    await env.DB.prepare("UPDATE catalog_art SET state = 'failed', reason = ?, ended_at = ? WHERE game_id = ? AND entry_id = ? AND state = 'pending' AND started_at = ?").bind(reason.slice(0, 120), nowIso(Date.now()), game.id, e.id, startedAt).run().catch(() => {});
     await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art", model, outcome: "failed", ms: Date.now() - t0, reason, ...(isNano(model) && (billed || drew) ? { cost_micro: artCostMicro(model) } : {}) });
     return json({ error: plainReason("failed", reason) || "The image model drew nothing.", id: e.id }, 502);
   };
@@ -96,10 +96,12 @@ export async function catalogArt(ctx: Ctx): Promise<Response> {
     let note = out.verdict === "fail" ? `${CHECK_FAILED}${out.reason}` : out.verdict === "unchecked" ? `unchecked: ${out.reason}` : null;
     await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art", model, outcome: "ok", ms: Date.now() - t0, cost_micro: artCostMicro(model), usage: (out.made as any).usage });
     // the cut-out, as for any drawing: recorded, kept, never redrawn (a creature or a structure whose cut fails says so, as on a ticket)
-    const cut = await ensureCut(env, hash, e.kind);
+    const cut = await ensureCut(env, hash, e.kind).catch(() => ({ state: "error" }));
     if (out.looked && !note && CUT_FAILED.includes(cut.state) && CUT_JUDGED.includes(e.kind)) note = `${CHECK_FAILED}cut: ${cut.state}`;
-    await env.DB.prepare("UPDATE catalog_art SET state = 'done', prompt = ?, look = ?, hash = ?, reason = ?, model = ?, ended_at = ? WHERE game_id = ? AND entry_id = ?")
-      .bind(w.prompt, w.look, hash, note ? note.slice(0, 120) : null, env.ART_STUB ? `stub:${env.ART_STUB}` : model, nowIso(Date.now()), game.id, e.id).run();
+    // only while the row is still THIS call's (its own started_at): a call that ran past DRAWING_STALE_MS may have been taken over, and its late answer must not overwrite the newer one
+    const done: any = await env.DB.prepare("UPDATE catalog_art SET state = 'done', prompt = ?, look = ?, hash = ?, reason = ?, model = ?, ended_at = ? WHERE game_id = ? AND entry_id = ? AND state = 'pending' AND started_at = ?")
+      .bind(w.prompt, w.look, hash, note ? note.slice(0, 120) : null, env.ART_STUB ? `stub:${env.ART_STUB}` : model, nowIso(Date.now()), game.id, e.id, startedAt).run();
+    if (!(done?.meta?.changes > 0)) return json({ error: `${e.id} was taken over by a newer call while this one drew; ask again.`, id: e.id }, 409);
     const row: any = await env.DB.prepare("SELECT * FROM catalog_art WHERE game_id = ? AND entry_id = ?").bind(game.id, e.id).first();
     return json(replyOf(row, { existing: false }));
   } catch (err: any) {

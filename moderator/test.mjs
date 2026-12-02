@@ -1451,9 +1451,18 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
 {
   // the draw cap and the time left
   const t = await night({ ...proposal({ catalogArt: drawn() }), opts: { audit: false, catalogArt: true, catalogArtMax: 1 } });
-  check("catalog art: at most the cap's worth of drawings a night; the rest wait (and are named in the log)", t.state.artCalls.length === 1 && mainCatalog(t)[0].art && !mainCatalog(t)[1].art && J(nightLines(t, "catalog_art_pass")[0]?.deferred) === J(["S1"]));
+  check("catalog art: at most the cap's worth of drawings a night; the rest wait (and are named in the log)", t.state.artCalls.length === 1 && !mainCatalog(t)[0].art && mainCatalog(t)[1].art && J(nightLines(t, "catalog_art_pass")[0]?.deferred) === J(["I1"]));
   const t2 = await night({ ...proposal({ catalogArt: drawn() }), opts: { audit: false, catalogArt: true, catalogArtMinLeftMs: 99 * 3600_000 } });
   check("catalog art: with less time left than a draw needs before the claim, nothing is asked", (t2.state.artCalls ?? []).length === 0 && t2.r.status === "claimed" && mainCatalog(t2).every((e) => !e.art));
+  check("catalog art: night 1 with the cap on starts one place along (S1 first), so an entry that never draws cannot starve the ones behind it", J(t.state.artCalls.map((c) => c.entry.id)) === J(["S1"]));
+  {
+    const repoR = gameRepo(), dirR = join(repoR.base, "rot");
+    g(["clone", "-q", repoR.bare, dirR], repoR.base);
+    writeFileSync(join(dirR, "catalog.json"), `${J([1, 2, 3].map((n) => ({ id: `I${n}`, name: `Thing ${n}`, kind: "item", attrs: {}, madeBy: "P1" })), null, 2)}\n`);
+    const tried = async (day) => { const ids = []; await catalogArtPass({ dir: dirR, call: async (e) => { ids.push(e.id); return { status: 502, body: { error: "x" } }; }, git: (a, cwd) => g(a, cwd), check: () => ({ ok: true }), max: 1, day }); return ids[0]; };
+    check("catalog art: with three entries and a cap of one, nights 1, 2, 3 and 4 try I2, I3, I1, I2: every entry gets its turn", J([await tried(1), await tried(2), await tried(3), await tried(4)]) === J(["I2", "I3", "I1", "I2"]));
+    check("catalog art: under the cap the order is the catalog's, whatever the day", J(await (async () => { const ids = []; await catalogArtPass({ dir: dirR, call: async (e) => { ids.push(e.id); return { status: 502, body: { error: "x" } }; }, git: (a, cwd) => g(a, cwd), check: () => ({ ok: true }), max: 6, day: 2 }); return ids; })()) === J(["I1", "I2", "I3"]));
+  }
   const t3 = await night({ ...proposal({ catalogArt: drawn() }), opts: { audit: false, catalogArt: true, dryRun: true } });
   check("catalog art: a dry run of the night asks the Worker nothing and writes no art", (t3.state.artCalls ?? []).length === 0 && t3.r.status === "dry-run");
   const t4 = await night({ ...proposal({ catalogArt: drawn() }) });
