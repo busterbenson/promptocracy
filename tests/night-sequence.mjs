@@ -191,5 +191,29 @@ console.log("remove at night: a later rule no longer sees the structure");
   check("applying the joined list once gives the same ops and structures as running the rules one at a time", J(same.ops) === J(res.ops) && J(same.structures) === J(res.structures));
 }
 
+// ---- 6. heal and place under at night (capabilities heal, structures) ---------------------------------------------------------------------
+console.log("heal and place under at night: a later rule sees the hearts and the structure; the cap is hearts.start");
+{
+  const catalog = [{ id: "S1", kind: "structure", name: "Shade", attrs: { size: { w: 1, h: 1 } } }, { id: "C1", kind: "creature", name: "Blob", attrs: { temper: "hostile", hearts: 3 } }];
+  let seen = null;
+  const a = { rule: 610, night: () => [effects.heal("a", 2), effects.heal("b", 5), effects.heal("c", 1), effects.place("S1", t(0, 0), { under: true })] };
+  const b = { rule: 611, night: (ctx) => { seen = ctx; return [effects.heal("a", 1)]; } };
+  const rules = assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, a, b]);
+  const players = () => [P("a", 0, 0, { hearts: 1 }), P("b", 2, 2, { hearts: 1 }), P("c", 3, 3, { state: "dead", hearts: 0, deadDay: 2 })];
+  const base = { day: 4, now: "x", settings: getSettings({ "hearts.start": 4 }), catalog, tiles: grid, rng: () => 0 };
+  const ctx0 = makeContext({ ...base, players: players(), creatures: [] });
+  const board = createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 1, players: players(), creatures: [], maxHearts: 4 });
+  const joined = runNight(rules, board, { ctx: ctx0, base, info: { applied: [] } });
+  const res = board.result();
+  check("rule 611 saw rule 610's heal in ctx.players[i].hearts (a: 1 + 2 = 3) and the Shade under a's piece in ctx.structures", seen.players.find((p) => p.ref === "a").hearts === 3 && seen.structures.length === 1 && seen.structures[0].x === 0 && seen.players.find((p) => p.ref === "a").x === 0, J(seen.players.map((p) => p.hearts)));
+  check("heal stops at the max (hearts.start 4): a is 3 + 1 = 4, b is 1 + 5 capped to 4; c is dead and stays at 0 with no op; the ops say what really changed, tagged in order",
+    J(res.ops.filter((o) => o.op === "heal").map((o) => [o.player, o.hearts, o.from, o.left])) === J([["a", 2, 1, 3], ["b", 3, 1, 4], ["a", 1, 3, 4]]) && res.players.find((p) => p.ref === "c").hearts === 0 && res.players.find((p) => p.ref === "c").state === "dead");
+  check("the Shade is placed under the piece on its tile: one place op, the piece has not moved", res.ops.filter((o) => o.op === "place").length === 1 && res.players.find((p) => p.ref === "a").x === 0 && res.structures.length === 1);
+  const same = applyBoard({ n: 4, effects: joined, tiles: grid, catalog: ctx0.catalog, nextId: 1, players: players(), creatures: [], maxHearts: 4 });
+  check("applying the joined list once gives the same ops and players as running the rules one at a time", J(same.ops) === J(res.ops) && J(same.players) === J(res.players));
+  const bitten = applyBoard({ n: 4, effects: [effects.bite({ player: "a" }, 1), effects.heal("a", 1)], tiles: grid, catalog, nextId: 1, players: [P("a", 0, 0, { hearts: 3 })], creatures: [] });
+  check("without maxHearts the cap is 3: a bite then a heal ends at 3, and a heal at 3 is nothing", bitten.players[0].hearts === 3 && applyBoard({ n: 4, effects: [effects.heal("a", 1)], tiles: grid, catalog, nextId: 1, players: [P("a", 0, 0, { hearts: 3 })], creatures: [] }).ops.length === 0);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

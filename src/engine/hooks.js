@@ -216,7 +216,7 @@ const isInt = (n) => Number.isSafeInteger(n);
 const isStr = (s, max = 400) => typeof s === "string" && s.length > 0 && s.length <= max;
 export const EFFECT_TYPES = Object.freeze(["chart", "grant", "points", "log", "champion", "appear", "step", "move", "bite", "rest", "rise", "game_over", ...Object.keys(capabilityEffects())]);
 export const ENDINGS = Object.freeze(["paradox", "last_standing", "everyone_dead"]);
-export const APPLIED_EFFECTS = Object.freeze(["chart", "grant", ...Object.entries(capabilityEffects()).filter(([, e]) => e.afterAction).map(([k]) => k)]);
+export const APPLIED_EFFECTS = Object.freeze(["chart", "grant", "points", ...Object.entries(capabilityEffects()).filter(([, e]) => e.afterAction).map(([k]) => k)]);
 // What the night's hooks may return, and the engine applies at the unlock (src/lib/day.ts): points when a change takes
 // effect (rule 401) and the Era won at the end of the night (rule 402).
 export const NIGHT_EFFECTS = Object.freeze(["points", "champion", "grant", "appear", "step", "move", "bite", "rest", "rise", "game_over", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]);
