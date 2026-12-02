@@ -1,6 +1,6 @@
 // The "inside a building" rule (public/js/inside.js), no browser: what counts as a building, who is inside, who may see.
 // Run: node tests/inside.mjs
-import { isBuilding, insideOf, occupantsOf, visibleBuildingOf, canSeeInside } from "../public/js/inside.js";
+import { isBuilding, insideOf, occupantsOf, visibleBuildingOf, canSeeInside, stepOnto } from "../public/js/inside.js";
 let bad = 0;
 const check = (name, ok) => { console.log((ok ? "  ok    " : "  FAIL  ") + name); if (!ok) bad++; };
 const house = { id: 1, name: "House", w: 2, h: 2, at: { x: 1, y: 1, z: 0 } };
@@ -19,4 +19,14 @@ check("the hut's occupant is Cy", occupantsOf(hut, board).map((o) => o.piece.nam
 check("a piece's building as the viewer sees it", visibleBuildingOf(board.pieces[0], board, {}) === house && visibleBuildingOf(board.pieces[3], board, {}) === null);
 check("canSeeInside is the one place that decides who may see (today: all)", canSeeInside({}, house, {}, board) === true);
 check("no structures, no board: nothing is inside, nothing throws", insideOf(at(0, 0), undefined) === null && occupantsOf(house, {}).length === 0);
+// stepOnto: where "Enter the House" / "Step onto the Flower" lands
+const tiles = []; for (let x = -4; x <= 4; x++) for (let y = -4; y <= 4; y++) tiles.push({ x, y, z: 0 });
+const R = { move_distance: 1, diagonal_moves: true, shared_tiles: false };
+const none = () => false;
+check("stepOnto: from (0,1) the House's nearest tiles tie at (1,1) and (1,2); the order is y then x, so (1,1)", JSON.stringify(stepOnto(house, at(0, 1), tiles, R, none).tile) === JSON.stringify({ x: 1, y: 1, z: 0 }));
+check("stepOnto: a tile with a piece on it is skipped, the next free one is taken", (stepOnto(house, at(0, 1), tiles, R, (t) => t.x === 1 && t.y === 1).tile || {}).y === 2);
+check("stepOnto: all reachable tiles taken is 'No free tile'; shared tiles would allow it", stepOnto(house, at(0, 1), tiles, R, (t) => t.x === 1).reason === "No free tile" && !!stepOnto(house, at(0, 1), tiles, { ...R, shared_tiles: true }, () => true).tile);
+check("stepOnto: out of reach is 'Too far'; on its tile it is 'Already inside' (a building) or 'Already here'", stepOnto(house, at(-3, -3), tiles, R, none).reason === "Too far" && stepOnto(house, at(2, 2), tiles, R, none).reason === "Already inside" && stepOnto(flower, at(-3, -3), tiles, R, none).reason === "Already here");
+check("stepOnto: a 1x1 thing is that one tile; no diagonals means a diagonal is too far; a wider move_distance reaches the House's far side", stepOnto(flower, at(-2, -3), tiles, R, none).tile.x === -3 && stepOnto(flower, at(-2, -2), tiles, { ...R, diagonal_moves: false }, none).reason === "Too far" && stepOnto(house, at(-1, 1), tiles, { ...R, move_distance: 2 }, none).tile.x === 1);
+check("stepOnto: another level, or a tile that is not charted, is not reachable", stepOnto(house, at(0, 1, 1), tiles, R, none).reason === "Too far" && stepOnto(house, at(0, 1), [], R, none).reason === "Too far");
 process.exit(bad ? 1 : 0);

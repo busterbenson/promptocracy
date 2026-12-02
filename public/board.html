@@ -84,7 +84,7 @@
   import { createCards } from "/js/cards.js";
   import { createBallot } from "/js/ballot.js";
   import { mini, playerPill, hexOf } from "/js/people.js";
-  import { insideOf, isBuilding, occupantsOf, visibleBuildingOf } from "/js/inside.js";
+  import { insideOf, isBuilding, occupantsOf, stepOnto, visibleBuildingOf } from "/js/inside.js";
 import { rulingsHTML } from "/js/rulings.js";
 import { createWorkshop } from "/js/workshop.js";
   import { createYours } from "/js/yours.js";
@@ -569,12 +569,30 @@ import { createNotes } from "/js/notes.js";
   /** @rule 701.5, 704.1 */
   function structureRows(c, chip, row) {
     const rows = [row("Size", `${esc(c.w)}×${esc(c.h)} tiles`, chip("704.1")), row("At", esc(noLevel(c.at.label)), chip("701.5"))];
+    const go = stepAction(c);   // the move onto it, first: the card is where you decide to go (the tap on its tile opens this card, it does not move)
+    if (go) rows.unshift(`<div class="cs"><dt>Move</dt><dd>${go}</dd></div>`);
     // Inside (public/js/inside.js): who is in this building, as far as the viewer can see; each opens that player's or creature's card. No row when nobody is.
     const who = isBuilding(c) ? occupantsOf(c, BOARD, viewer()) : [];
     if (who.length) rows.push(row("Inside", who.map(o => o.kind === "player"
       ? playerPill({ name: o.piece.name, color: o.piece.color, shape: o.piece.shape }, { you: !!ME && !!ME.player && o.piece.color.key === myKey() }).replace("<button ", "<button data-direct=\"1\" ")
       : `<button type="button" class="plpill" data-direct="1" data-icreature="${esc(o.piece.id)}">${esc(o.piece.name)}</button>`).join(" "), ""));
     return rows;
+  }
+  // "Enter the House" / "Step onto the Flower" on a structure's card (Rickshaw 608: structures block nothing). The same move as the move bar's: a click goes to makeMove. Shown to a living
+  // player who has a piece on the board and whose day is on; a disabled button carries its reason beside it. Visitors and anyone who can't move at all see nothing.
+  function stepReason() {
+    if (!DAY || !DAY.you || !DATA || DATA.game.status !== "playing" || !myPiece()) return null;
+    const m = myMove();
+    if (m.ok) return "";
+    return DAY.you.moved ? "Already moved" : DAY.you.ended ? "Turn ended" : DAY.locked ? "Day closing" : null;
+  }
+  const stepTarget = o => stepOnto(o, myPiece(), BOARD.tiles, BOARD.rules, t => piecesAt(t).length > 0);
+  function stepAction(o) {
+    const why = stepReason();
+    if (why === null) return "";
+    const label = `${isBuilding(o) ? "Enter" : "Step onto"} the ${esc(o.name)}`, tg = why ? null : stepTarget(o);
+    const reason = why || (tg.tile && canMoveTo(tg.tile) ? "" : tg.reason || "Too far");
+    return `<button type="button" class="btn small stepbtn" data-stepto="${esc(o.id)}"${reason ? " disabled" : ""}>${label}</button>${reason ? ` <span class="mnote">${esc(reason)}</span>` : ""}`;
   }
   /** @rule 602.1, 602.3, 602.4, 602.5, 601, 704.1 */
   function creatureRows(c, chip, row) {
@@ -694,7 +712,9 @@ import { createNotes } from "/js/notes.js";
     const text = (r.data && r.data.error) || "Something went wrong.";
     SEL = null; if (VIEW) VIEW.select(null, null);
     await refresh();
-    const m = $("movebar"); const p = document.createElement("p"); p.className = "notice err"; p.setAttribute("role", "alert"); p.textContent = text; m.prepend(p);
+    const p = document.createElement("p"); p.className = "notice err"; p.setAttribute("role", "alert"); p.textContent = text;
+    const card = CARDS && CARDS.isOpen() && $("mroot").querySelector(".mcard dl");   // a move made from a card says what went wrong there, where the eye is
+    if (card) card.insertAdjacentElement("afterend", p); else $("movebar").prepend(p);
   });
   function select(q, r) {
     // a piece's tile opens that player's card (S1-PLY-03); a tile you may move to is picked (a pending move); any other tile is not
@@ -718,6 +738,12 @@ import { createNotes } from "/js/notes.js";
     if (TAB === "summary") drawBook();
   }
   document.addEventListener("click", async e => {
+    const st = e.target.closest("[data-stepto]");
+    if (st && !st.disabled) {   // the card's "Enter the House" / "Step onto the Flower": the nearest tile of it you can reach, through the move bar's own move
+      const o = BOARD && BOARD.structures.find(q => String(q.id) === st.dataset.stepto), tg = o && stepTarget(o);
+      if (tg && tg.tile && canMoveTo(tg.tile)) await makeMove(tg.tile, st);
+      return;
+    }
     const gi = e.target.closest("[data-giveitem]");
     if (gi && !gi.disabled) {
       await hold(gi, async () => {

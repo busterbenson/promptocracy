@@ -34,3 +34,20 @@ export function visibleBuildingOf(piece, board, viewer = {}) {
   const o = insideOf(piece, board.structures);
   return o && canSeeInside(viewer, o, { kind: "player", piece }, board) ? o : null;
 }
+
+/**
+ * Where a move onto a structure would land, from the card ("Enter the House", "Step onto the Flower"). Structures block nothing (Rickshaw 608), so any of its charted
+ * tiles you can reach is a move. Returns { tile } (the nearest reachable free tile, ties broken by y then x so it is the same every time) or { reason } for a disabled
+ * button: "Already inside" / "Already here" (your piece is on one of its tiles), "Too far" (none in reach), "No free tile" (some in reach, all taken).
+ * `me` is your piece ({ at }), `tiles` the charted tiles ({ x, y, z }), `rules` the board's ({ move_distance, diagonal_moves, shared_tiles }), `occupied(tile)` whether a piece stands there.
+ */
+export function stepOnto(o, me, tiles, rules, occupied = () => false) {
+  const mine = (tiles || []).filter((t) => covers(o, t));
+  if (!me || !rules || !mine.length) return { reason: "Too far" };
+  if (mine.some((t) => t.x === me.at.x && t.y === me.at.y && t.z === me.at.z)) return { reason: isBuilding(o) ? "Already inside" : "Already here" };
+  const steps = (t) => { const dx = Math.abs(t.x - me.at.x), dy = Math.abs(t.y - me.at.y); return rules.diagonal_moves ? Math.max(dx, dy) : dx + dy; };
+  const reach = mine.filter((t) => t.z === me.at.z && steps(t) <= rules.move_distance);
+  if (!reach.length) return { reason: "Too far" };
+  const free = reach.filter((t) => rules.shared_tiles || !occupied(t)).sort((a, b) => steps(a) - steps(b) || a.y - b.y || a.x - b.x);
+  return free.length ? { tile: free[0] } : { reason: "No free tile" };
+}

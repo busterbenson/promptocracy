@@ -14,7 +14,7 @@
 //   b.screenPos(x, y)         page coordinates of a tile's centre (tests use this to click it)
 //   b.recenter(meKey)         back to the whole island, or onto the viewer's piece
 import { insideOf, occupantsOf } from "/js/inside.js";
-import { HW, HH, DEPTH, ensureDefs, pieceSVG, creatureSVG, creatureArtSVG, structureArtSVG, structureArt, creatureZ, cutBoardArt } from "/js/pieces.js";
+import { HW, HH, DEPTH, ensureDefs, pieceSVG, creatureSVG, creatureArtSVG, structureArtSVG, structureArt, structureMarkerSVG, structureMarker, creatureZ, cutBoardArt } from "/js/pieces.js";
 
 export const LONG_PRESS_MS = 500;
 const f1 = (n) => n.toFixed(1);
@@ -99,7 +99,7 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
   // A structure's drawing stands among them, its front corner on its front tile: what is in front of it draws over it, what is
   // behind it is hidden by it, and a piece standing on one of its tiles draws in front of it, so it is never lost inside.
   const creatures = (board.creatures || []).filter((c) => c.at.z === 0 && !insideOf(c, structures));
-  const drawn = structures.filter((o) => structureArtSVG(o));
+  const drawn = structures;   // every structure stands: its drawing, or a neutral marker when it has none
   const onStructure = (at) => drawn.find((o) => at.x >= o.at.x && at.x < o.at.x + o.w && at.y >= o.at.y && at.y < o.at.y + o.h);
   // an occupant draws just in front of its structure, and the occupants keep their own back-to-front order among themselves
   const depth = ({ p, c, o }) => { if (o) return o.at.x + o.at.y; const at = (p || c).at, on = onStructure(at), d = at.x + at.y; return on ? on.at.x + on.at.y - .5 + (d - on.at.x - on.at.y) / 64 : d; };
@@ -113,7 +113,7 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
   for (const { p, c, o } of standing) {
     if (o) {
       const at = P(o.at.x, o.at.y);
-      s += `<g class="structure-art" data-structure="${o.id}" transform="translate(${f1(at[0])},${f1(at[1])})">${structureArtSVG(o)}</g>`;
+      s += `<g class="structure-art" data-structure="${o.id}" transform="translate(${f1(at[0])},${f1(at[1])})">${structureArtSVG(o) || structureMarkerSVG(o)}</g>`;
     } else if (p) {
       const at = P(p.at.x + .5, p.at.y + .5);
       s += `<g class="piece" data-piece="${esc(p.color.key)}" transform="translate(${f1(at[0])},${f1(at[1])})">${pieceSVG({ shape: p.shape, color: p.color, mirrored: !!p.mirrored, state: p.state, part: "art" })}</g>`;
@@ -133,7 +133,7 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
   // the fitted view takes in every standing structure's picture, which can rise above the land's own bounds
   const box = bbox(new Set([...charted, ...ring(charted, 1)]));
   for (const o of drawn) {
-    const a = structureArt(o), f = P(o.at.x, o.at.y), top = f[1] + a.y;
+    const a = structureArt(o), f = P(o.at.x, o.at.y), top = f[1] + (a ? a.y : structureMarker(o).top);
     if (top < box.y) { box.h += box.y - top; box.y = top; }
   }
   return { markup: s, box, tiles };

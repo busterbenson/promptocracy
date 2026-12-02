@@ -139,6 +139,18 @@ export function structureArtSVG(o) {
   const at = structureArt(o);
   return at && `<image class="sart-img" data-art="${o.art}" href="${stanceOf(o).href}" x="${at.x.toFixed(2)}" y="${at.y.toFixed(2)}" width="${at.w.toFixed(2)}" height="${at.h.toFixed(2)}" preserveAspectRatio="${at.fit}"/>`;
 }
+// A structure with no drawing (a Flower, the Chest: an entry nobody has drawn yet) is a neutral marker standing on its footprint, the board's version of the
+// card's `.arttile`: a plate carrying the first letter of its entry (the same letter the card's tile shows) on a floor ellipse, sized to the footprint. Cut and stance code never sees it (no `.sart-img`).
+/** { r, cx, cy, top } of the marker, relative to the structure's front corner: the plate's radius and centre, and the top of it. */
+export function structureMarker(o) {
+  const r = 8 + 3 * (o.w + o.h), cx = (o.w - o.h) / 2 * HW, floor = -(o.w + o.h) / 2 * HH;
+  return { r, cx, cy: floor - r - 2, floor, top: floor - 2 * r - 2 };
+}
+export function structureMarkerSVG(o) {
+  const m = structureMarker(o), letter = String(o.entry || o.kind || o.name || "?").trim().charAt(0).toUpperCase() || "?";
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  return `<g class="smark"><ellipse class="smark-floor" cx="${m.cx.toFixed(1)}" cy="${m.floor.toFixed(1)}" rx="${(m.r * 1.05).toFixed(1)}" ry="${(m.r * .45).toFixed(1)}"/><circle class="smark-plate" cx="${m.cx.toFixed(1)}" cy="${m.cy.toFixed(1)}" r="${m.r}"/><text class="smark-letter" x="${m.cx.toFixed(1)}" y="${(m.cy + m.r * .38).toFixed(1)}" text-anchor="middle" style="font-size:${(m.r * 1.1).toFixed(1)}px">${esc(letter)}</text></g>`;
+}
 /** Where a structure's picture goes, relative to its front corner: { x, y, w, h, fit }, or null with no drawing. Cut, its floor
  *  ellipse is centred on the footprint's centre and its base spans STRUCTURE_FILL of the footprint's width (the House, Buster
  *  2026-11-28: "feels more like a 1x2 house than a 2x2 house"); before the cut, the whole picture is as wide as the footprint. */
