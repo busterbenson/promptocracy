@@ -1,0 +1,24 @@
+[
+ {
+  "id": "I1",
+  "name": "Flower",
+  "kind": "item",
+  "attrs": {
+   "acquired": "713"
+  },
+  "flavor": {},
+  "madeBy": "W4",
+  "day": 0
+ },
+ {
+  "id": "I2",
+  "name": "DIY Spellbook",
+  "kind": "item",
+  "attrs": {
+   "acquired": "713"
+  },
+  "flavor": {},
+  "madeBy": "W15",
+  "day": 0
+ }
+]

@@ -37,6 +37,7 @@ import * as apiDay from "./routes/api-day";
 import * as apiEndTurn from "./routes/api-end-turn";
 import * as apiGiveHeart from "./routes/api-give-heart";
 import * as apiGiveItem from "./routes/api-give-item";
+import * as apiItemPowers from "./routes/api-item-powers";
 import * as apiGiveCreature from "./routes/api-give-creature";
 import * as apiNotes from "./routes/api-notes";
 import * as apiVotes from "./routes/api-votes";
@@ -65,7 +66,7 @@ type Methods = { get?: Handler; post?: Handler };
 const API: Record<string, Methods> = {
   game: apiGame, me: apiMe, join: apiJoin, login: apiLogin, logout: apiLogout,
   turn: apiTurn, rules: apiRules, "rule-history": apiRuleHistory, notifications: apiNotifications, board: apiBoard, action: apiAction,
-  day: apiDay, "end-turn": apiEndTurn, "give-heart": apiGiveHeart, "give-item": apiGiveItem, "give-creature": apiGiveCreature, notes: apiNotes, proposals: apiProposals, history: apiHistory, tickets: apiTickets, catalog: apiCatalog, votes: apiVotes, ballot: apiBallot, invite: apiInvite, start: apiStart, era: apiEra,
+  day: apiDay, "end-turn": apiEndTurn, "give-heart": apiGiveHeart, "give-item": apiGiveItem, "name-item": { post: apiItemPowers.name }, "write-spell": { post: apiItemPowers.spell }, "give-creature": apiGiveCreature, notes: apiNotes, proposals: apiProposals, history: apiHistory, tickets: apiTickets, catalog: apiCatalog, votes: apiVotes, ballot: apiBallot, invite: apiInvite, start: apiStart, era: apiEra,
 };
 
 const secure = (res: Response) => {
@@ -227,6 +228,8 @@ async function route(request: Request, env: Env, execCtx: ExecutionContext): Pro
   if (sub === "art" && segs.length === 3) { ctx.params.hash = segs[2]; return run(apiArt, method, ctx); }
   // /<slug>/art/<sha256>/cut: the same drawing with its page taken off (rule 801.2); a cut-out can change (a new cutter version), so it is not immutable
   if (sub === "art" && segs.length === 4 && segs[3] === "cut") { ctx.params.hash = segs[2]; return run({ get: apiArt.cut }, method, ctx); }
+  // /api/items/<id>: an item's card facts, its given name and what the viewer may do with it (rule 704.1)
+  if (sub === "api" && segs.length === 4 && segs[2] === "items") { ctx.params.id = segs[3]; return run({ get: apiItemPowers.one }, method, ctx); }
   // /api/catalog/<id>: one catalog entry (rule 701.1)
   if (sub === "api" && segs.length === 4 && segs[2] === "catalog") { ctx.params.id = segs[3]; return run({ get: apiCatalog.one }, method, ctx); }
   // /api/chat/<agent>: a player's private chat with Gremlin (rules 106.2, 106.3, 106.7). Starling is gone (one helper, 2026-11-24): a tab opened before the deploy

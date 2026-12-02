@@ -19,8 +19,12 @@ import itemGrants from "./item-grants.js";
 import notes from "./notes.js";
 import heal from "./heal.js";
 import today from "./today.js";
+import firstFinder from "./first-finder.js";
+import itemNames from "./item-names.js";
+import itemSpells from "./item-spells.js";
+import itemPass from "./item-pass.js";
 
-export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, itemGrants, notes, heal, today]);
+export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, itemGrants, notes, heal, today, firstFinder, itemNames, itemSpells, itemPass]);
 
 /** @rule 101 */
 const merge = (pick) => Object.assign({}, ...CAPABILITIES.map(pick));

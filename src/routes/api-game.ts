@@ -2,6 +2,7 @@
 import { getPlayer } from "../lib/auth";
 import { hasNotes, itemEntriesOf, loadHeld, stateOf } from "../engine/host";
 import { eraView } from "../lib/eras";
+import { itemLabel, loadItemNames } from "../lib/spellbook";
 import { Ctx, colorOf, json, seatLimit } from "../lib/util";
 
 /** @rule 102, 106.5, 402.1, 404, 601, 603.1, 805.1 */
@@ -9,11 +10,11 @@ export const get = async ({ env, data, request }: Ctx) => {
   const g = data.game!;
   const viewer = await getPlayer(env, request, g);
   // What each player holds (rule 704.1): public, like hearts. Each item with its name and the rule that gives it (its `acquired` attribute).
-  const held = await loadHeld(env, g.id), catalog = itemEntriesOf(g);
+  const held = await loadHeld(env, g.id), catalog = itemEntriesOf(g), given = await loadItemNames(env, g.id);
   /** @rule 704.1 */
   const itemsOf = (h: Record<string, number>) => Object.entries(h).flatMap(([entry, count]) => {
     const e = catalog.find((c) => c.id === entry);
-    return e && count > 0 ? [{ entry, name: e.name ?? entry, count, acquired: (e.attrs as any)?.acquired ?? null }] : [];
+    return e && count > 0 ? [{ entry, name: itemLabel(e.name ?? entry, given[entry]), count, acquired: (e.attrs as any)?.acquired ?? null }] : [];
   });
   const players = (
     await env.DB.prepare(

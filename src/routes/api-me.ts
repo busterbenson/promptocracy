@@ -1,4 +1,5 @@
-import { stateOf } from "../engine/host";
+import { itemEntriesOf, loadHeld, stateOf } from "../engine/host";
+import { effectLabel, itemLabel, loadItemNames } from "../lib/spellbook";
 import { getPlayer } from "../lib/auth";
 import { Ctx, colorOf, json } from "../lib/util";
 import { COLS, FROM, ticketView } from "../lib/ticket-view";
@@ -24,6 +25,7 @@ export const items = async ({ env, request, data }: Ctx) => {
   const game = data.game!;
   const p = await getPlayer(env, request, game);
   if (!p) return json({ error: "Not logged in." }, 401);
+  const held0 = (await loadHeld(env, game.id))[p.id] ?? {};
   const props = (await env.DB.prepare(
     `SELECT q.*, p.display_name AS name, p.color FROM proposals q JOIN players p ON p.game_id = q.game_id AND p.id = q.player_id
      WHERE q.game_id = ? AND q.player_id = ? AND q.kind != 'commission' AND (q.status != 'draft' OR q.day_proposed = ?)
@@ -32,5 +34,11 @@ export const items = async ({ env, request, data }: Ctx) => {
   const tix = (await env.DB.prepare(
     `SELECT ${COLS} ${FROM} WHERE t.game_id = ? AND t.player_id = ? ORDER BY t.updated_at DESC, t.number DESC LIMIT ${ITEMS_MAX}`,
   ).bind(game.id, p.id).all()).results as any[];
-  return json({ proposals: props.map((r) => view(r, p.id)), tickets: tix.map((r) => ticketView(r, p.id)), score: p.score });
+  // The items you hold (rule 704.1), under the name a holder gave them, each with the spell you have written and not yet cast (private to you until the night casts it).
+  const given = await loadItemNames(env, game.id), spells = (await env.DB.prepare("SELECT entry_id, name, effect FROM item_spells WHERE game_id = ? AND caster_id = ? AND cast_night IS NULL").bind(game.id, p.id).all()).results as any[];
+  const held = itemEntriesOf(game).filter((e) => (held0[e.id] ?? 0) > 0).map((e) => {
+    const sp = spells.find((x) => x.entry_id === e.id);
+    return { entry: e.id, name: itemLabel(e.name ?? e.id, given[e.id]), count: held0[e.id], spell: sp ? { name: sp.name, effect: effectLabel(sp.effect) ?? sp.effect } : null };
+  });
+  return json({ proposals: props.map((r) => view(r, p.id)), tickets: tix.map((r) => ticketView(r, p.id)), score: p.score, held });
 };

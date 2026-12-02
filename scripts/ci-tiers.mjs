@@ -32,7 +32,7 @@ export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/death.m
   "tests/start.mjs", "tests/proposals.mjs", "tests/proposals-per-day.mjs", "tests/votes.mjs", "tests/moderator.mjs", "tests/builder.mjs", "tests/carry.mjs",
   "tests/actions.mjs", "tests/chat.mjs", "tests/gremlin.mjs", "tests/gremlin-general.mjs", "tests/threads.mjs", "tests/entries.mjs", "tests/open-work.mjs",
   "tests/workshop.mjs", "tests/ticket-hold.mjs", "tests/notes.mjs", "tests/post-note.mjs", "tests/yours.mjs", "tests/history.mjs", "tests/eras.mjs",
-  "tests/catalog.mjs", "tests/item-grants.mjs", "tests/give-item.mjs", "tests/creature-items.mjs", "tests/structure-remove.mjs", "tests/heal-today-under.mjs",
+  "tests/catalog.mjs", "tests/item-grants.mjs", "tests/spellbook.mjs", "tests/spellbook-server.mjs", "tests/spellbook-migration.mjs", "tests/give-item.mjs", "tests/creature-items.mjs", "tests/structure-remove.mjs", "tests/heal-today-under.mjs",
   "tests/inside.mjs", "tests/art.mjs", "tests/art-cuts.mjs", "tests/art-addr.mjs", "tests/cutout.mjs", "tests/rule-history.mjs", "tests/keep-newest.mjs", "tests/art-sweep.mjs",
   "tests/chat-bar.mjs", "moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs",
   "tests/workshop-migration.mjs", "tests/eras-migration.mjs", "tests/actions-migration.mjs", "tests/notes-migration.mjs", "tests/one-gremlin-migration.mjs",
@@ -40,7 +40,7 @@ export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/death.m
 export const BROWSER = ["tests/chrome.mjs", "tests/chat-browser.mjs", "tests/structures-browser.mjs", "tests/tiles-browser.mjs", "tests/death-browser.mjs",
   "tests/enter-browser.mjs", "tests/inside-browser.mjs", "tests/eras-browser.mjs", "tests/workshop-browser.mjs", "tests/propose-bar-browser.mjs",
   "tests/creature-card-browser.mjs", "tests/notes-browser.mjs", "tests/yours-browser.mjs", "tests/history-browser.mjs", "tests/lockin-browser.mjs",
-  "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/creature-items-browser.mjs",
+  "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/spellbook-browser.mjs", "tests/creature-items-browser.mjs",
   "tests/ticket-hold-browser.mjs", "tests/notifications-browser.mjs", "tests/art-browser.mjs", "tests/cut-views-browser.mjs", "tests/stale-tab.mjs"];
 // The PR tier is a critical SUBSET, kept small on purpose (Buster, 2026-12-02: "the key is speed of iteration, not running as many tests as we
 // can"): CORE, the suites the changed files map to, and SMOKE_COUNT smoke browser suites (the top of BROWSER). Everything else runs on main and daily.
@@ -56,8 +56,9 @@ export const PATH_MAP = [
   [/^public\/js\/inside\.js$/, B("inside-browser", "enter-browser")],
   [/^public\/js\/notes\.js$/, B("notes-browser")],
   [/^public\/js\/history\.js$/, B("history-browser")],
-  [/^public\/js\/yours\.js$/, B("yours-browser")],
-  [/^public\/js\/workshop\.js$/, B("workshop-browser", "ticket-hold-browser")],
+  [/^public\/js\/yours\.js$/, B("yours-browser", "spellbook-browser")],
+  [/^public\/js\/item-powers\.js$/, B("spellbook-browser", "workshop-browser")],
+  [/^public\/js\/workshop\.js$/, B("workshop-browser", "ticket-hold-browser", "spellbook-browser")],
   [/^public\/js\/(propose|ballot)\.js$/, B("propose-bar-browser", "lockin-browser")],
   [/^public\/js\/(cutout|art-addr|floor-ellipse)\.js$/, B("art-browser", "cut-views-browser")],
   [/^public\/js\/(people|pieces|pieces-data|cards)\.js$/, B("creature-card-browser", "give-item-browser", "creature-items-browser")],
@@ -68,7 +69,7 @@ export const PATH_MAP = [
   [/^public\/[^/]+\.css$/, B("chrome", "tiles-browser")],
   [/^src\/lib\/(art|cut)[^/]*$/, B("art-browser", "cut-views-browser")],
   [/^src\/lib\/(chat|gremlin[^/]*|thread)\.(js|ts)$/, B("chat-browser", "threads-browser")],
-  [/^src\/lib\/(items|creature-items|pieces)\.(ts|json)$/, B("give-item-browser", "creature-items-browser")],
+  [/^src\/lib\/(items|creature-items|pieces|spellbook)\.(ts|json)$/, B("give-item-browser", "creature-items-browser", "spellbook-browser")],
   [/^src\/lib\/eras\.ts$/, B("eras-browser")],
   [/^src\/lib\/notify\.ts$/, B("notifications-browser")],
   [/^src\/lib\/(build|builds|board|board-rules|geometry)[^/]*$/, B("structures-browser", "tiles-browser", "chrome")],
