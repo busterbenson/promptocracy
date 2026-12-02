@@ -476,8 +476,19 @@ button.me[aria-expanded="true"]{border-color:var(--ink)}
   .scol{display:contents}
   .sgrid .sw.cat,.sgrid .sw.prp{order:1}
 }
+/* The tab row at a phone or tablet width: a grid of equal cells, three to a row, so every tab is on the screen (Summary Rulebook Workshop / Notes History Your Stuff) and nothing scrolls sideways. A count sits under its label. Six cells in the grid: a tab takes two; with 5 children the last two take three each, with 4 children each takes three (two by two). The visitor's "Day N" is a child too, the last cell. */
+@media (max-width:860px){
+  .btabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;overflow:hidden;touch-action:auto;align-items:stretch;border-bottom:0}
+  .btabs>*{grid-column:span 2}
+  .btabs:has(>:nth-child(5):last-child)>:nth-child(n+4),.btabs:has(>:nth-child(4):last-child)>*{grid-column:span 3}
+  .btab{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:5px;min-height:56px;padding:12px 4px 9px;margin-bottom:0;font-size:1.2rem;background:linear-gradient(var(--line),var(--line)) bottom/100% 1.5px no-repeat}
+  .btab[aria-selected="true"]{font-size:1.2rem}
+  .btab:focus-visible{outline-offset:-3px}
+  .btab .cnt{margin:0;font-size:.64rem}
+  .btabs .bday{margin:0;padding:15px 4px 9px;text-align:right;background:linear-gradient(var(--line),var(--line)) bottom/100% 1.5px no-repeat}
+}
 @media (max-width:640px){
-  .btabs{gap:16px;padding:0 16px}.btab{font-size:1.2rem}.btab[aria-selected="true"]{font-size:1.4rem}.btab .cnt{margin-left:4px;font-size:.58rem}.btabs .bday{order:-1;margin-left:0}
+  .btabs{padding:0 16px}
   .sgrid,.cbox,.hdays{padding:0 16px}
   .bsh,.legend,.toolbar,.sheet{padding-left:16px;padding-right:16px}.sheet{margin:0 16px}
   .brow{padding:8px 16px 10px;scroll-padding:0 16px}
@@ -565,16 +576,22 @@ button.pill[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 16%,
 .tposts p{flex:1 1 100%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .plpill.npc{border:1.5px solid var(--accent);color:var(--accent);border-radius:999px;padding:1px 10px;font-weight:700;font-size:.82rem}
 /* The Notes page (rule 805.1): the composer, the notes newest first, the comments under each one level in. */
-.notes{display:flex;flex-direction:column;gap:14px;padding:4px 0}
-.nbform{max-width:none;display:flex;flex-direction:column;gap:6px}
-.nbform textarea{font:inherit;color:inherit;background:var(--sea);border:1.5px solid var(--line);border-radius:10px;padding:8px;min-width:0;width:100%;box-sizing:border-box;resize:vertical}
-.nlist,.ncomments{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
-.nnote{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.npage{display:flex;flex-direction:column;gap:16px;padding:0 24px;max-width:900px;min-width:0}
+.nbform{max-width:none;display:flex;flex-direction:column;gap:8px}
+.npage>.nbform{padding:14px 16px}
+.nbform textarea{font:inherit;color:inherit;background:var(--sea);border:1.5px solid var(--line);border-radius:10px;padding:10px;min-width:0;width:100%;box-sizing:border-box;resize:vertical}
+.nbform .btn{min-height:44px}
+.nlist,.ncomments{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.nnote{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.nempty{min-height:88px;margin:0;border:1.5px dashed var(--line);border-radius:14px}
 .nhead,.ncomment{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
-.nbody,.ncomment p{flex:1 1 100%;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.ncomments{margin-left:24px;padding-left:12px;border-left:2px solid var(--line)}
-.nnote .linkbtn{align-self:flex-start;margin-top:0}
-@media (max-width:560px){.ncomments{margin-left:12px;padding-left:8px}}
+.nhead .mnote,.ncomment .mnote{font-size:.7rem}
+.nbody,.ncomment p{flex:1 1 100%;margin:0;font-size:.95rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.ncomments{margin-left:8px;padding:2px 0 2px 14px;border-left:2px solid var(--line);gap:14px}
+.nnote .nbform{border:0;padding:0;background:transparent}
+.nnote .linkbtn,.npage>.linkbtn{align-self:flex-start;margin:-6px 0 -12px;min-height:44px;min-width:44px;padding:0 12px 0 0;font-size:.72rem;text-align:left}
+.npage>.linkbtn{margin:0;padding:0 12px}
+@media (max-width:640px){.npage{padding:0 16px}.npage>.nbform,.nnote{padding:12px 14px}.ncomments{margin-left:4px;padding-left:10px}}
 .wkform,.wkpost{max-width:none}
 .wkform input,.wkform select,.wkform textarea,.wkpost textarea{font:inherit;color:inherit;background:var(--sea);border:1.5px solid var(--line);border-radius:10px;padding:8px;min-width:0;width:100%;box-sizing:border-box}
 .wkform input[type=number]{max-width:8em}
