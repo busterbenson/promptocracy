@@ -12,15 +12,15 @@ import { dayOpenBinds } from "./day";
 import { EDIT_GUARD } from "./tickets.js";
 import { Ctx, Env, nowIso } from "./util";
 
-export type Draw = { game: any; player: any; ticket: any; name: string; prompt: string; kind: string | null; attrs: any; tz: string; drawId: number; mode: "new" | "redraw" | "recheck" };
+export type Draw = { game: any; player: any; ticket: any; name: string; prompt: string; kind: string | null; attrs: any; tz: string; drawId: number; mode: "new" | "redraw" };
 
-/** What a kept drawing that failed its look says on its draw row. Only a draw that says CHECK_FAILED is redrawn (redrawFailed); the redraw
- * that fails too says RECHECK_FAILED, so a drawing is redrawn once and never twice. */
+/** What a kept drawing that failed its look says on its draw row. Nothing redraws it by itself (Buster, 2026-12-01: "a re-roll on a prompt that
+ * didn't work isn't helpful and probably wastes tokens"): the player's Redraw, which asks what to change, is the way forward. */
 export const CHECK_FAILED = "check failed: ";
-export const RECHECK_FAILED = "check failed again: ";
-/** The kinds whose drawing is redrawn once when its cut fails (no white page, the figure touches the frame, a mostly white figure), as for a failed
- * look: their picture is what the board stands on its floor. An item or a feature keeps its cut state and is shown as drawn. @rule 801.2 */
-export const REDRAW_ON_CUT = ["creature", "structure"];
+/** The kinds whose drawing counts as failed when its cut fails (no white page, the figure touches the frame, a mostly white figure): their picture is
+ * what the board stands on its floor, so the draw says so (`check failed: cut: <state>`). An item or a feature keeps its cut state and is shown as
+ * drawn. @rule 801.2 */
+export const CUT_JUDGED = ["creature", "structure"];
 
 /** The entries of a ticket's `makes` that a drawing can be asked for. @rule 801.2 */
 export const entriesOf = (makes: any[]) =>
@@ -108,9 +108,32 @@ export async function queueNew(ctx: Ctx, game: any, player: any, ticket: any, ma
 }
 
 /**
+ * One picture and its look, the same for a ticket's drawing (draw) and a catalog entry's (src/lib/catalog-art.ts): the description of how the words look
+ * (describeFor), one call to the image model, one look by the kind's question. Returns drawChecked's {made, verdict, reason} and `looked` (a look was
+ * possible: the tests' image stand-in is not looked at unless ART_CHECK_STUB says how, and then nothing is described either). Throws when nothing was
+ * drawn, with `billed` on the error when the model may still have charged for it. @rule 801.2
+ */
+export async function makePicture(env: Env, a: { game: any; tz: string; playerId: string | null; kind: string | null; attrs: any; prompt: string }) {
+  const model = modelOf(env), size = sizeFor(a.kind, a.attrs);
+  const looked = !(env.ART_STUB && !env.ART_CHECK_STUB);
+  const t1 = Date.now();
+  const details = looked ? await describeFor(env, a.game, a.tz, a.playerId, a.kind, a.prompt, DESCRIBE_TIMEOUT_MS) : "";
+  const make = (ms: number): Promise<{ bytes: Uint8Array; type: string; usage?: any }> => {
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483647, prompt = stylePrompt(a.kind, a.attrs, a.prompt, details);
+    return Promise.race([
+      env.ART_STUB ? stubImage(env.ART_STUB, { seed }) : isNano(model) ? runNano(env, { prompt, ...size }, Math.min(DRAW_TIMEOUT_MS, ms)) : runImage(env.AI, model, { prompt, ...size, seed }),
+      new Promise<never>((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { billed: true })), Math.min(DRAW_TIMEOUT_MS, ms))),
+    ]);
+  };
+  const check = !looked ? null : (made: any, ms: number) => lookAt(env, a.game, a.tz, a.playerId, a.kind, a.prompt, made, ms);
+  const out = await drawChecked({ make, check, budgetMs: DRAW_BUDGET_MS - (Date.now() - t1) });
+  return { ...out, looked };
+}
+
+/**
  * One drawing: a description of how Gremlin's words look (describeFor), the model, a look at the picture by its kind's question
  * (src/lib/art-check.ts), the bytes' hash, the picture under tmp/, the rows. The drawing is always kept; its draw row says (reason, state
- * stays done) whether it failed the look (CHECK_FAILED, or RECHECK_FAILED for the redraw redrawFailed made) or was not looked at; a clear
+ * stays done) whether it failed the look (CHECK_FAILED) or was not looked at; a clear
  * pass leaves reason empty. Never throws; a failure to draw is a failed draw. @rule 801.2
  */
 export async function draw(env: Env, j: Draw): Promise<void> {
@@ -123,23 +146,11 @@ export async function draw(env: Env, j: Draw): Promise<void> {
     await logCall(env, j.game, j.tz, Date.now(), { player_id: j.player.id, agent: "gremlin", purpose: "art", model, outcome: "failed", ms: Date.now() - t0, reason, ...(isNano(model) && (billed || drew) ? { cost_micro: artCostMicro(model) } : {}) });
   };
   try {
-    const size = sizeFor(j.kind, j.attrs);
-    // the tests' image stand-in ignores the prompt and is not looked at unless ART_CHECK_STUB says how: then nothing is described either
-    const looked = !(env.ART_STUB && !env.ART_CHECK_STUB);
-    const t1 = Date.now();
-    const details = looked ? await describeFor(env, j.game, j.tz, j.player.id, j.kind, j.prompt, DESCRIBE_TIMEOUT_MS) : "";
-    const make = (ms: number): Promise<{ bytes: Uint8Array; type: string; usage?: any }> => {
-      const seed = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483647, prompt = stylePrompt(j.kind, j.attrs, j.prompt, details);
-      return Promise.race([
-        env.ART_STUB ? stubImage(env.ART_STUB, { seed }) : isNano(model) ? runNano(env, { prompt, ...size }, Math.min(DRAW_TIMEOUT_MS, ms)) : runImage(env.AI, model, { prompt, ...size, seed }),
-        new Promise<never>((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { billed: true })), Math.min(DRAW_TIMEOUT_MS, ms))),
-      ]);
-    };
-    const check = !looked ? null : (made: any, ms: number) => lookAt(env, j.game, j.tz, j.player.id, j.kind, j.prompt, made, j.mode === "recheck" ? 1 : 0, ms);
-    const out = await drawChecked({ make, check, budgetMs: DRAW_BUDGET_MS - (Date.now() - t1) });
+    const out = await makePicture(env, { game: j.game, tz: j.tz, playerId: j.player.id, kind: j.kind, attrs: j.attrs, prompt: j.prompt });
+    const looked = out.looked;
     const made = out.made;
     drew = true;
-    const note = out.verdict === "fail" ? `${j.mode === "recheck" ? RECHECK_FAILED : CHECK_FAILED}${out.reason}` : out.verdict === "unchecked" ? `unchecked: ${out.reason}` : null;
+    const note = out.verdict === "fail" ? `${CHECK_FAILED}${out.reason}` : out.verdict === "unchecked" ? `unchecked: ${out.reason}` : null;
     const hash = await sha256Hex(made.bytes);
     await env.ART.put(tmpKey(hash), made.bytes, { httpMetadata: { contentType: made.type } });
     const now = nowIso(Date.now());
@@ -151,48 +162,15 @@ export async function draw(env: Env, j: Draw): Promise<void> {
     ]);
     await logCall(env, j.game, j.tz, Date.now(), { player_id: j.player.id, agent: "gremlin", purpose: "art", model, outcome: "ok", ms: Date.now() - t0, cost_micro: artCostMicro(model), usage: (made as any).usage });
     // The cut-out (rule 801.2), after the picture and its rows are safe: a slow or failed cut never loses the drawing. A drawing whose cut
-    // fails is a failed look: redrawn once (redrawFailed), when nothing else already failed it and a look judged it (a tests' stand-in model
-    // that is not looked at is not judged).
+    // fails is a failed look, said on the draw (and kept, never redrawn by itself), when nothing else already failed it and a look judged it
+    // (a tests' stand-in model that is not looked at is not judged).
     const cut = await ensureCut(env, hash, j.kind);
-    if (looked && !note && CUT_FAILED.includes(cut.state) && REDRAW_ON_CUT.includes(j.kind ?? "")) {
-      await env.DB.prepare("UPDATE art_draws SET reason = ? WHERE id = ? AND state = 'done' AND reason IS NULL").bind(`${j.mode === "recheck" ? RECHECK_FAILED : CHECK_FAILED}cut: ${cut.state}`, j.drawId).run().catch(() => {});
+    if (looked && !note && CUT_FAILED.includes(cut.state) && CUT_JUDGED.includes(j.kind ?? "")) {
+      await env.DB.prepare("UPDATE art_draws SET reason = ? WHERE id = ? AND state = 'done' AND reason IS NULL").bind(`${CHECK_FAILED}cut: ${cut.state}`, j.drawId).run().catch(() => {});
     }
   } catch (e: any) {
     console.error("art: a drawing failed:", e?.message || "error");
     await fail(String(e?.message || "error"), e?.billed === true);
-  }
-}
-
-/**
- * The redraw after a failed look (rule 801.2). A drawing takes 10-16 s of the 30 s a Worker keeps working after its response, so a second
- * drawing never fits in the Worker that made the first. It is made by the next request that reads the ticket for its requester (the card
- * asks again every 2 s while a drawing is out, so that is seconds later), in that request's own waitUntil: each entry whose LAST draw was
- * kept with a failed look (CHECK_FAILED, for the entry's current prompt) gets one more draw. The reservation is one statement that checks
- * that condition itself, so two reads at once start one redraw. The redraw costs no message (it is the platform's, not the player's) and
- * counts in the month's budget like any drawing; a redraw that fails too says RECHECK_FAILED and is not redrawn again. Only on the
- * requester's own Draft, and only while they could edit it (the day gate, checked in the reservation: no redraw in the midnight lock,
- * after their End turn or once the game is over). Returns how many were started. Never throws.
- */
-export async function redrawFailed(ctx: Ctx, game: any, player: any, ticket: any, makes: any[], tz: string, nowMs: number): Promise<number> {
-  if (!player || ticket.player_id !== player.id || ticket.state !== "Draft") return 0;
-  try {
-    const failed = ((await ctx.env.DB.prepare(`SELECT d.entry_name, d.prompt FROM art_draws d WHERE d.ticket_id = ? AND d.state = 'done' AND d.reason LIKE '${CHECK_FAILED}%' AND d.id = (SELECT MAX(id) FROM art_draws x WHERE x.ticket_id = d.ticket_id AND lower(x.entry_name) = lower(d.entry_name))`).bind(ticket.id).all()).results ?? []) as any[];
-    if (!failed.length || (await overBudget(ctx.env, game, tz, nowMs))) return 0;
-    const jobs: Draw[] = [];
-    for (const e of entriesOf(makes)) {
-      const f = failed.find((x) => x.entry_name.toLowerCase() === e.name.toLowerCase() && x.prompt === e.prompt);
-      if (!f) continue;
-      // reserved only while the entry's last draw is still that failed one: a second read at the same moment inserts nothing
-      // ... and only while the requester could edit the draft themselves (EDIT_GUARD: the day open, their turn not ended, the game playing)
-      const r: any = await ctx.env.DB.prepare(`INSERT OR IGNORE INTO art_draws (game_id, ticket_id, entry_name, prompt, state, started_at) SELECT ?, ?, ?, ?, 'pending', ? WHERE (SELECT reason FROM art_draws WHERE ticket_id = ? AND lower(entry_name) = lower(?) ORDER BY id DESC LIMIT 1) LIKE '${CHECK_FAILED}%' AND EXISTS (SELECT 1 FROM tickets WHERE ${EDIT_GUARD})`)
-        .bind(game.id, ticket.id, f.entry_name, e.prompt, nowIso(nowMs), ticket.id, e.name, ticket.id, player.id, ...dayOpenBinds(game.day, nowMs, player.id)).run();
-      if (r?.meta?.changes > 0) jobs.push({ game, player, ticket, name: e.name, prompt: e.prompt, kind: e.kind, attrs: e.attrs, tz, drawId: Number(r.meta.last_row_id), mode: "recheck" });
-    }
-    if (jobs.length) ctx.waitUntil(Promise.all(jobs.map((j) => draw(ctx.env, j))).then(() => undefined));
-    return jobs.length;
-  } catch (e: any) {
-    console.error("art: the redraw after a failed look could not start:", e?.message || "error");
-    return 0;
   }
 }
 

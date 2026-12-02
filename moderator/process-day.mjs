@@ -30,6 +30,7 @@ import { ART_KEY, ENTRY_ID, KIND_IDS, LIMITS as CATALOG_LIMITS, kindOf, readValu
 import { interpretedTags } from "../src/engine/rulesmd.js";
 export { markOf, prevailing };   // the precedence logic lives in src/lib/rule-check.js (the site's draft check reads it too); kept exported here
 import { isMainRun } from "./schedule.mjs";
+import { CALL_TIMEOUT_MS as CATALOG_ART_CALL_MS, catalogArtPass, reportOf } from "./catalog-art.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const ROOT = resolve(HERE, "..");
@@ -553,6 +554,23 @@ export function proposalCommits(dir) {
     if (ap && !applied.has(Number(ap[1]))) applied.set(Number(ap[1]), { sha, body });
   }
   return { applied, reverted, reverts };
+}
+
+/**
+ * The "Catalog art" commits (rule 701.6) above `sha` on HEAD that have not been reverted, newest first: [{sha, ids}]. A revert of an older commit that
+ * added catalog entries conflicts with them, so the reconcile takes them off first. @rule 701.6
+ */
+export function catalogArtCommitsAbove(dir, sha) {
+  const log = git(["log", "--format=%H%x1f%B%x1e", `${sha}..HEAD`], dir, { allowFail: true }) ?? "";
+  const reverted = new Set(), out = [];
+  for (const rec of log.split("\x1e").map((x) => x.trim()).filter(Boolean)) {
+    const [h, body] = rec.split("\x1f");
+    const rv = /^Reverts-Catalog-Art: ([0-9a-f]{40})$/m.exec(body ?? "");
+    if (rv) { reverted.add(rv[1]); continue; }
+    const ca = /^Catalog-Art: (.+)$/m.exec(body ?? "");
+    if (ca && !reverted.has(h)) out.push({ sha: h, ids: ca[1].split(",").map((x) => x.trim()).filter(Boolean) });
+  }
+  return out;
 }
 
 // ---- the model call ----------------------------------------------------------------------------------------------
@@ -1641,17 +1659,17 @@ async function runPass(opts) {
   const log = (e) => appendFileSync(nightLog, JSON.stringify({ at: new Date(now()).toISOString(), slug, ...e }) + "\n");
   let work = null;
   try {
-    const send = (method, path, body) => fetchImpl(`${opts.api.replace(/\/+$/, "")}/${slug}/api/moderator/${path}`, {
-      method, headers: { authorization: `Bearer ${opts.token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20_000),
+    const send = (method, path, body, timeoutMs = 20_000) => fetchImpl(`${opts.api.replace(/\/+$/, "")}/${slug}/api/moderator/${path}`, {
+      method, headers: { authorization: `Bearer ${opts.token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
     });
-    const api = async (method, path, body) => {
+    const api = async (method, path, body, timeoutMs = 20_000) => {
       let r;
-      try { r = await send(method, path, body); }
+      try { r = await send(method, path, body, timeoutMs); }
       catch (e) {
         // A connection the server closed while it sat idle (the night's reads and its claim can be minutes apart) fails once, as "fetch failed", before the request
         // is read. A read, or the claim (a repeated claim is answered 200), is safe to send again; anything else is not retried.
         if (!/^fetch failed$/.test(String(e?.message)) || !(method === "GET" || /^days\/\d+\/claim$/.test(path))) throw e;
-        r = await send(method, path, body);
+        r = await send(method, path, body, timeoutMs);
       }
       return { status: r.status, body: await r.json().catch(() => ({})) };
     };
@@ -1716,7 +1734,20 @@ async function runPass(opts) {
       if (git(["diff-tree", "--quiet", "--no-commit-id", "-r", `${u.sha}^`, u.sha], dir, { allowFail: true }) !== null) { git(["commit", "-q", "--allow-empty", "-m", u.msg], dir); log(u.event); pushed = true; continue; }
       if (git(["revert", "--no-edit", u.sha], dir, { allowFail: true }) === null) {
         git(["revert", "--abort"], dir, { allowFail: true });
-        throw new Error(`could not revert ${u.what} (${u.sha.slice(0, 7)}) cleanly`);
+        // A "Catalog art" commit on top of it (rule 701.6) edits the entries it added, so the revert conflicts: take those drawings off first,
+        // newest first (they are drawn again for free, the Worker remembers them), then the proposal or ticket. Anything else is a real conflict.
+        const arts = catalogArtCommitsAbove(dir, u.sha);
+        let again = null;
+        for (const a of arts) {
+          if (git(["revert", "--no-edit", a.sha], dir, { allowFail: true }) === null) { git(["revert", "--abort"], dir, { allowFail: true }); again = null; break; }
+          git(["commit", "-q", "--amend", "-m", `Revert catalog art: ${a.ids.join(", ")}\n\nThe night it was drawn on did not go live; the next night puts the drawings back.\n\nReverts-Catalog-Art: ${a.sha}`], dir);
+          log({ event: "reconciled", art: a.ids, reverted: a.sha });
+          again = true;
+        }
+        if (!again || git(["revert", "--no-edit", u.sha], dir, { allowFail: true }) === null) {
+          git(["revert", "--abort"], dir, { allowFail: true });
+          throw new Error(`could not revert ${u.what} (${u.sha.slice(0, 7)}) cleanly`);
+        }
       }
       git(["commit", "-q", "--amend", "-m", u.msg], dir);
       log(u.event);
@@ -1935,6 +1966,23 @@ async function runPass(opts) {
       rulingMade = rn.made; rulingRun = rn;
     }
 
+    // Every entry has a drawing (rule 701.6): the entries that came into catalog.json tonight with none (a proposal's), and any an earlier night
+    // could not draw, are drawn now, each by the Worker, and committed on their own (never inside a proposal's commit: that stays an append).
+    // It never fails the night: whatever it cannot do waits for the next one.
+    let artCommit = null;
+    if (opts.catalogArt !== false) {
+      try {
+        const ar = await catalogArtPass({ dir, call: (entry) => api("POST", "catalog-art", { entry }, CATALOG_ART_CALL_MS), left: () => deadline - CLAIM_MARGIN_MIN * 60_000 - now(), git, check: (d) => checkGame(d, "catalog art"), log, dryRun: opts.dryRun, max: opts.catalogArtMax, minLeftMs: opts.catalogArtMinLeftMs, day: job.day });
+        artCommit = ar.commit ?? null;
+        log({ event: "catalog_art_pass", ...(ar.would ? { would: ar.would.map((x) => x.id) } : { drawn: ar.drawn.map((x) => x.id), failed: ar.failed.map((x) => x.id), deferred: ar.deferred, commit: ar.commit, ...(ar.error ? { error: ar.error } : {}) }) });
+        const said = opts.dryRun ? "" : reportOf(ar);
+        if (said) notifyFile(notifyDir, `catalog-art-day-${job.day}`, `Promptocracy ${slug}: catalog art, day ${job.day}`, said);
+      } catch (e) {
+        git(["checkout", "HEAD", "--", "catalog.json"], dir, { allowFail: true });   // from HEAD: a failed commit leaves the file staged, and a plain checkout restores from the index
+        log({ event: "catalog_art_error", error: String(e?.message || e).slice(0, 300) });
+      }
+    }
+
     // The rule history (rules-history.json): regenerated from the log, in a commit of its own, before the claim names the head and the day tag lands on it.
     const historyCommit = opts.dryRun ? null : commitRuleHistory(dir, { day: job.day, log });
     const head = git(["rev-parse", "HEAD"], dir).trim();
@@ -1943,7 +1991,7 @@ async function runPass(opts) {
     // The builds' outcomes (rule 803.2), only for a job that lists builds (a game whose rules have 803.2).
     const builds = Array.isArray(job.builds) ? built.map(buildOutcome) : null;
     if (opts.dryRun) return { status: "dry-run", outcomes, head, ...(builds ? { builds } : {}) };
-    if (tonight.some((t) => t.applied && !t.resumed) || built.some((t) => t.outcome === "built" && !t.resumed) || rulingMade.some((m) => !m.resumed) || pushed || historyCommit) git(["push", "-q", "origin", "HEAD:main"], dir);
+    if (tonight.some((t) => t.applied && !t.resumed) || built.some((t) => t.outcome === "built" && !t.resumed) || rulingMade.some((m) => !m.resumed) || artCommit || pushed || historyCommit) git(["push", "-q", "origin", "HEAD:main"], dir);
     // A build that needs the engine (rule 803.4) waits for a platform PR, which Chalant opens by day: tell the day session, once per ticket and note.
     for (const t of built.filter((x) => x.outcome === "needs_engine")) {
       const st = readState(stateDir, slug);

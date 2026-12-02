@@ -17,7 +17,7 @@ An **entry** is one thing in the catalog. It has:
 | Id | kind letter + number, next free in its kind: I1, C4, T2, S1, F1 (the v32 draft's 701.3) |
 | Name | "Very large hat" |
 | Kind | one of the kinds (below) |
-| Art | one or more saved drawings (keys in art storage); one is selected and shown by default |
+| Art | one or more saved drawings (keys in art storage); one is selected and shown by default. An entry a commission makes gets its drawings from its ticket; an entry a proposal adds gets one from the night's catalog-art pass (rule 701.6: no entry stays undrawn), and a failed look is kept and reported, never redrawn by itself |
 | Attributes | `{key: value}`, each key defined by a rule |
 | Flavor | `{key: value}`, keys no rule defines; shown, never read by code |
 | Made by | the ticket (W42) and the day it went live |

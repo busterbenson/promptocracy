@@ -12,16 +12,15 @@ export type Look = { verdict: "pass" | "fail" | "unchecked"; reason: string };
 const toBase64 = (b: Uint8Array) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 
 /**
- * Shows one drawing to the model with its kind's question. `attempt` is 0 for the first drawing, 1 for the redraw. ART_CHECK_STUB (the tests
- * only; never set in production) stands in for the model: pass, fail, unchecked, or once (fail the first drawing, pass the redraw); "model"
- * makes the real call (the tests point MODEL_BASE_URL at a recorded stub).
+ * Shows one drawing to the model with its kind's question. ART_CHECK_STUB (the tests
+ * only; never set in production) stands in for the model: pass, fail or unchecked; "model" makes the real call (the tests point MODEL_BASE_URL at a recorded stub).
  * Never throws. @rule 801.2
  */
-export async function lookAt(env: Env, game: { id: string }, tz: string, playerId: string | null, kind: string | null, words: string, made: { bytes: Uint8Array; type: string }, attempt: number, timeoutMs: number): Promise<Look> {
+export async function lookAt(env: Env, game: { id: string }, tz: string, playerId: string | null, kind: string | null, words: string, made: { bytes: Uint8Array; type: string }, timeoutMs: number): Promise<Look> {
   const t0 = Date.now();
   const stub = env.ART_CHECK_STUB;
   if (stub && stub !== "model") {
-    const v = stub === "once" ? (attempt === 0 ? "fail" : "pass") : stub;
+    const v = stub;
     return v === "pass" || v === "fail" || v === "unchecked" ? { verdict: v, reason: v === "pass" ? "" : `stub ${v}` } : { verdict: "unchecked", reason: "stub" };
   }
   if (!env.MODEL_API_KEY) return { verdict: "unchecked", reason: "not checked: no key" };

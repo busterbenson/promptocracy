@@ -194,9 +194,9 @@ export function describeAsk(kind, words) {
 // ---- the check after drawing (rule 801.2) ---------------------------------------------------------------------------------------------
 // The image model has no negative prompt, so a face on a barrel or a figure on a ground tile is caught after the fact: a cheap vision model
 // is shown the drawing and asked the question for the entry's kind. It FAILS by default (only a clear "yes" passes), and a check that errors
-// or times out is "unchecked", never a pass: the drawing is kept either way. A drawing that fails is redrawn ONCE, but not in the same
-// Worker: a drawing takes 10-16 s of the 30 s a Worker keeps working after its response, so a second one never fits. The next read of the
-// ticket by its requester starts it instead (src/lib/art.ts redrawFailed; the card asks again every 2 s while a drawing is out).
+// or times out is "unchecked", never a pass: the drawing is kept either way. A drawing that fails is NOT redrawn by itself (Buster, 2026-12-01:
+// "a re-roll on a prompt that didn't work isn't helpful and probably wastes tokens"); it stays, with its reason, and the player's Redraw (which
+// asks what to change, rule 801.11) is the way forward.
 /** The model that looks at a drawing: the cheapest one that reads images (the same API as the agents, src/lib/agent.ts). */
 export const CHECK_MODEL = "claude-haiku-5-5";
 /**
@@ -235,7 +235,7 @@ export function plainReason(state, reason) {
     return "The image model had an error and drew nothing.";
   }
   if (state === "done") {
-    const m = r.match(/^check failed(?: again)?: (.*)$/);
+    const m = r.match(/^check failed(?: again)?: (.*)$/);   // "again" is only on draws made before 12-01, when a failed look was redrawn once; they still read
     if (!m) return "";
     const cut = m[1].match(/^cut: (\w+)$/);
     if (cut) return `The drawing was made but could not be cut out: ${CUT_WORDS[cut[1]] ?? "the cutter failed"}.`;
@@ -304,7 +304,7 @@ export function readVerdict(text) {
 /**
  * One drawing with its check (rule 801.2). `make(ms)` draws and returns {bytes, type} (it throws on failure, and stops itself at `ms`);
  * `check(made, ms)` returns {verdict: "pass" | "fail" | "unchecked", reason} and never throws; `check` is null when nothing is checked (the
- * tests' image stand-in). One drawing and one look: a fail is redrawn by the NEXT request (src/lib/art.ts redrawFailed), never here. A
+ * tests' image stand-in). One drawing and one look: a fail is kept and reported, never redrawn here or later by itself. A
  * drawing that fails to draw is an error, as it always was. Returns {made, verdict, reason}: verdict "pass", "fail", "unchecked" or
  * "skipped" (no check ran).
  * @rule 801.2
