@@ -30,7 +30,7 @@ export const post = async (ctx: Ctx) => {
   if (!row) return json({ error: "No such creature." }, 404);
   const creatureName = ((bundleFor(game).bundle as any).catalog ?? []).find((e: any) => e.id === row.entry_id)?.name ?? row.entry_id;
   const action = { kind: "give_creature", creature: row.id, entry: item.id };
-  let rule = 0, seenHeld = 0, effectStatements: any[] = [];
+  let rule = 0, seenHeld = 0, seenGives = 0, effectStatements: any[] = [];
   const now = nowIso(nowMs);
   try {
     const given = await loadGiven(env, game.id, player.id, game.day);
@@ -38,6 +38,7 @@ export const post = async (ctx: Ctx) => {
     const r = checkGiveCreature(game, bctx, { ref: player.id }, row.id, item.id);
     if ("error" in r) return json({ error: r.error }, r.status);
     rule = r.rule;
+    seenGives = bctx.today.gives.filter((g: any) => g.to.creature !== undefined).length;   // the gives to creatures today the rules saw (capability `today`): the batch below holds only while no other has landed
     seenHeld = bctx.creatures.find((c: any) => c.id === row.id)?.items?.[item.id] ?? 0;
     effectStatements = afterActionStatements(env, game, bctx, { ref: player.id }, action, now);
   } catch (e) {
@@ -53,9 +54,10 @@ export const post = async (ctx: Ctx) => {
                 AND COALESCE((SELECT i.count FROM player_items i WHERE i.game_id = g.id AND i.player_id = ? AND i.entry_id = ?), 0) >= 1
                 AND EXISTS (SELECT 1 FROM creatures c WHERE c.game_id = g.id AND c.id = ? AND c.gone_day IS NULL AND c.hearts IS ?)
                 AND COALESCE((SELECT k.count FROM creature_items k WHERE k.game_id = g.id AND k.creature_id = ? AND k.entry_id = ?), 0) = ?
+                AND (SELECT COUNT(*) FROM creature_item_moves m WHERE m.game_id = g.id AND m.kind = 'give' AND m.day = g.day) = ?
                 THEN ? ELSE NULL END, ?, g.day, 'day', 'creatureGiven', json_object('from', ?, 'creature', ?, 'entry', ?), ?
          FROM games g WHERE g.id = ?`,
-      ).bind(...dayOpenBinds(game.day, nowMs, player.id), player.id, item.id, row.id, row.hearts, row.id, item.id, seenHeld, text, now, player.id, row.id, item.id, player.id, game.id),
+      ).bind(...dayOpenBinds(game.day, nowMs, player.id), player.id, item.id, row.id, row.hearts, row.id, item.id, seenHeld, seenGives, text, now, player.id, row.id, item.id, player.id, game.id),
       env.DB.prepare("UPDATE player_items SET count = count - 1 WHERE game_id = ? AND player_id = ? AND entry_id = ?").bind(game.id, player.id, item.id),
       env.DB.prepare(
         `INSERT INTO creature_items (game_id, creature_id, entry_id, count) VALUES (?, ?, ?, 1)

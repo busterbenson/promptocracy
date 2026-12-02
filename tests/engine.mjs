@@ -674,7 +674,7 @@ console.log("built entries are placed, structures, a creature's drawing, protect
 {
   const t = (x, y) => ({ x, y, z: 0 });
   const grid = makeTiles([0, 1, 2, 3].flatMap((x) => [0, 1, 2, 3].map((y) => ({ x, y, z: 0 }))));
-  const cat = [{ id: "S1", kind: "structure", attrs: { size: { w: 2, h: 2 }, refuge: true } }, { id: "S2", kind: "structure", attrs: {} }, { id: "C2", kind: "creature", attrs: { hearts: 3 } }];
+  const cat = [{ id: "S1", kind: "structure", attrs: { size: { w: 2, h: 2 }, refuge: true } }, { id: "S2", kind: "structure", attrs: {} }, { id: "S3", kind: "structure", attrs: { size: { w: 1, h: 1 } } }, { id: "C2", kind: "creature", attrs: { hearts: 3 } }];
   const P = (ref, x, y) => ({ ref, x, y, z: 0, hearts: 3, state: "living", deadDay: null });
   const board = (e, o = {}) => applyBoard({ n: 4, effects: e, players: o.players ?? [], creatures: o.creatures ?? [], catalog: cat, tiles: o.tiles ?? grid, nextId: 1, structures: o.structures ?? [] });
   const err = (e, o) => { try { board(e, o); return ""; } catch (x) { return x.message; } };
@@ -697,6 +697,17 @@ console.log("built entries are placed, structures, a creature's drawing, protect
   check("applyBoard remove: the structure leaves the result, with the op the host writes (its entry and tile); a structure not on the board, or one removed twice, throws",
     rm.structures.length === 0 && J(rm.ops) === J([{ op: "remove", structure: 7, entry: "S1", x: 1, y: 1, z: 0, w: 2, h: 2, fresh: false }])
     && /no structure 9 on the board/.test(err([effects.remove({ structure: 9 })], { structures: [{ id: 7, ...lodge }] })) && /no structure 7 on the board/.test(err([effects.remove({ structure: 7 }), effects.remove({ structure: 7 })], { structures: [{ id: 7, ...lodge }] })));
+  // place under a piece (701.5, P43): an option of ONE placement, 1x1 only, never over another structure
+  check("place under: the constructor adds under only when asked; validate takes under: true only (not false, not a string); it is still a night effect",
+    J(effects.place("S3", t(1, 1), { under: true })) === J({ type: "place", entry: "S3", tile: { x: 1, y: 1, z: 0 }, under: true }) && J(effects.place("S3", t(1, 1))) === J({ type: "place", entry: "S3", tile: { x: 1, y: 1, z: 0 } })
+    && validateEffect(effects.place("S3", t(1, 1), { under: true })) === null && validateEffect({ type: "place", entry: "S3", tile: t(1, 1), under: false }) !== null && validateEffect({ type: "place", entry: "S3", tile: t(1, 1), under: "yes" }) !== null && NIGHT_EFFECTS.includes("place"));
+  const under = board([effects.place("S3", t(1, 1), { under: true })], { players: [P("a", 1, 1)], creatures: [{ id: 9, entry: "C2", x: 2, y: 2, z: 0, hearts: 3, restsNight: null }] });
+  check("applyBoard place under: a 1x1 structure lands on the tile a piece stands on (op written, piece unmoved) and on the tile a creature stands on; without under the same placement still throws",
+    under.structures.length === 1 && under.ops[0].op === "place" && under.players[0].x === 1 && board([effects.place("S3", t(2, 2), { under: true })], { creatures: [{ id: 9, entry: "C2", x: 2, y: 2, z: 0, hearts: 3, restsNight: null }] }).structures.length === 1
+    && /occupied/.test(err([effects.place("S3", t(1, 1))], { players: [P("a", 1, 1)] })));
+  check("applyBoard place under: a 2x2 structure refuses under, an uncharted tile still throws, and a structure already on the tile still refuses (never two on one tile), even with a piece there",
+    /only a 1 by 1 structure may be placed under a piece/.test(err([effects.place("S1", t(0, 0), { under: true })], { players: [P("a", 0, 0)] })) && /not charted/.test(err([effects.place("S3", t(4, 4), { under: true })]))
+    && /under another structure/.test(err([effects.place("S3", t(1, 1), { under: true })], { players: [P("a", 1, 1)], structures: [{ entry: "S3", x: 1, y: 1, z: 0, w: 1, h: 1 }] })) && /under another structure/.test(err([effects.place("S3", t(1, 1), { under: true }), effects.place("S3", t(1, 1), { under: true })], { players: [P("a", 1, 1)] })));
   const tonight = board([effects.place("S1", t(0, 0)), effects.remove({ structure: -1 })], { structures: [] });
   check("applyBoard remove: a structure placed earlier the same night has no row, so its place op is dropped and nothing is written for it; the place is by id -1, and a later place gets the next id", tonight.ops.length === 0 && tonight.structures.length === 0
     && board([effects.place("S1", t(0, 0)), effects.place("S1", t(2, 2)), effects.remove({ structure: -1 })]).structures.map((o) => o.id).join() === "-2");
@@ -884,6 +895,37 @@ check("the real manifest lists Rickshaw Game 1 at busterbenson/promptocracy-rick
   return mf.engine === 1 && J(mf.games) === J({ "rickshaw-1": { repo: "busterbenson/promptocracy-rickshaw" } });
 })());
 check("src/generated is gitignored (it is built, never committed)", /^src\/generated\/$/m.test(readFileSync(pjoin(ROOT, ".gitignore"), "utf8")));
+
+
+console.log("heal, today (rules 601.1, 601.4, 609.2; capabilities heal, today)");
+{
+  const P2 = (ref, hearts, state = "living") => ({ ref, x: 0, y: 0, z: 0, hearts, state, deadDay: state === "living" ? null : 3 });
+  const grid2 = makeTiles([{ x: 0, y: 0, z: 0 }]);
+  const run = (e, ps, maxHearts) => applyBoard({ n: 4, effects: e, players: ps, creatures: [], catalog: [], tiles: grid2, nextId: 1, ...(maxHearts ? { maxHearts } : {}) });
+  const hearts = (r, ref) => r.players.find((p) => p.ref === ref).hearts;
+  check("heal: validates a player and 1 to 20 whole hearts (0, negative, 21, 1.5, a missing player are refused); the constructor defaults to 1; it is an afterAction and a night effect",
+    validateEffect(effects.heal("a", 2)) === null && validateEffect(effects.heal("a")) === null && effects.heal("a").hearts === 1 && [0, -1, 21, 1.5, "1", undefined].every((h) => validateEffect({ type: "heal", player: "a", hearts: h }) !== null)
+    && validateEffect({ type: "heal", hearts: 1 }) !== null && validateEffect({ type: "heal", player: "", hearts: 1 }) !== null && APPLIED_EFFECTS.includes("heal") && NIGHT_EFFECTS.includes("heal"));
+  const h1 = run([effects.heal("a", 1)], [P2("a", 2)]);
+  check("applyBoard heal: a hurt player gets 1 heart back (op carries hearts, from, left); at max (3) nothing happens and no op; a heal of 2 at 2 of 3 stops at the max (gains 1, never above it)",
+    hearts(h1, "a") === 3 && J(h1.ops) === J([{ op: "heal", player: "a", hearts: 1, from: 2, left: 3 }]) && run([effects.heal("a", 1)], [P2("a", 3)]).ops.length === 0 && J(run([effects.heal("a", 2)], [P2("a", 2)]).ops) === J([{ op: "heal", player: "a", hearts: 1, from: 2, left: 3 }]));
+  check("applyBoard heal: the max is the game's hearts.start (maxHearts 5: 3 + 1 = 4; 4 + 5 stops at 5); two heals in a row build on each other and stop at the max",
+    hearts(run([effects.heal("a", 1)], [P2("a", 3)], 5), "a") === 4 && hearts(run([effects.heal("a", 5)], [P2("a", 4)], 5), "a") === 5 && hearts(run([effects.heal("a", 1), effects.heal("a", 1), effects.heal("a", 1)], [P2("a", 1)]), "a") === 3 && run([effects.heal("a", 1), effects.heal("a", 1), effects.heal("a", 1)], [P2("a", 1)]).ops.length === 2);
+  const dead = run([effects.heal("a", 1), effects.heal("g", 1)], [P2("a", 0, "dead"), P2("g", 0, "ghost")]);
+  check("applyBoard heal: never revives: a dead player and a Ghost stay at 0 hearts with no op and the state unchanged; a heal for a player not in the game throws",
+    hearts(dead, "a") === 0 && hearts(dead, "g") === 0 && dead.ops.length === 0 && dead.players.find((p) => p.ref === "a").state === "dead" && (() => { try { run([effects.heal("zz", 1)], [P2("a", 1)]); return false; } catch (x) { return /no player zz/.test(x.message); } })());
+  check("a bite then a heal in one night: the heal builds on the bitten total (3 - 2 = 1, + 1 = 2); a heal then a bite that kills still kills (the heal does not pre-empt it)",
+    hearts(run([effects.bite({ player: "a" }, 2), effects.heal("a", 1)], [P2("a", 3)]), "a") === 2 && run([effects.heal("a", 1), effects.bite({ player: "a" }, 3)], [P2("a", 2)]).died.join() === "a");
+  const ctx0 = makeContext({ now: "t", settings: {} });
+  check("ctx.today is on every context, empty when nothing is given, deep-frozen", J(ctx0.today) === J({ gives: [], pickups: [], moves: [] }) && Object.isFrozen(ctx0.today) && Object.isFrozen(ctx0.today.gives));
+  const ctx1 = makeContext({ now: "t", settings: {}, today: { gives: [{ giver: "a", entry: "I1", to: { player: "b" } }, { giver: "c", entry: "I1", to: { creature: 4, entry: "C1" } }], pickups: [{ player: "a", entry: "I1", extra: 1 }], moves: [{ player: "b", from: { x: 1, y: 2 } }] } });
+  check("ctx.today carries the gives (to a player, or to a creature with its entry), the pickups and the moves (z defaults to 0), in the order given, and drops any other field",
+    J(ctx1.today.gives) === J([{ giver: "a", to: { player: "b" }, entry: "I1" }, { giver: "c", to: { creature: 4, entry: "C1" }, entry: "I1" }]) && J(ctx1.today.pickups) === J([{ player: "a", entry: "I1" }]) && J(ctx1.today.moves) === J([{ player: "b", from: { x: 1, y: 2, z: 0 } }]) && Object.isFrozen(ctx1.today.moves[0].from));
+  const first = m(609, { afterAction: (c, a) => c.today.gives.some((g) => g.to.creature !== undefined) ? [] : [effects.points(a.ref, 3, "first")] });
+  const R = assembleRules([m(107, { applyOrder: (_c, p) => p }), m(505, { spawnTile: () => null }), first]);
+  check("a rule that reads ctx.today gives points to the first giver to a creature only; the points effect is allowed after an action",
+    J(R.afterAction(ctx0, { ref: "a" }, { kind: "give_creature" })) === J([{ type: "points", player: "a", delta: 3, reason: "first", rule: 609 }]) && R.afterAction(ctx1, { ref: "a" }, { kind: "give_creature" }).length === 0 && APPLIED_EFFECTS.includes("points"));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -27,6 +27,13 @@ export type Ctx = {
   structures: readonly Structure[];
   /** The tiles players' pieces moved off by their own move today, in order (rule 504.2). Empty again when the next day begins, and in the night. Every move is listed, living or Ghost, whatever the tile: filtering is the rule's job. */
   leftToday: ReadonlyArray<{ x: number; y: number; z: number; player: string }>;
+  /** What every player did today, oldest first, read before the action being checked (capability today; rules 504.2, 704.1). Empty again when the next day begins, and in the night.
+   *  gives: each give of an item, to a player or to a creature (with the creature's catalog entry). pickups: each item a rule gave a player after an action (a Flower picked up). moves: each tile a piece left by its own move. */
+  today: {
+    gives: ReadonlyArray<{ giver: string; entry: string; to: { player: string } | { creature: number; entry: string } }>;
+    pickups: ReadonlyArray<{ player: string; entry: string }>;
+    moves: ReadonlyArray<{ player: string; from: { x: number; y: number; z: number } }>;
+  };
   /** May this creature bite this player (rule 602.5)? Runs every rule's biteAllowed: false when one refuses. A creature or player may be given by id or ref. A biteAllowed handler must not call it. */
   mayBite(creature: Creature | number, player: Player | string): boolean;
   /** The id the next creature to appear will get: step or rest it by this id later in the same night. */
@@ -64,7 +71,10 @@ export type Effect =
   | { type: "chart"; tiles: Tile[] }
   /** afterAction, onJoin or night: gives the player `count` of a catalog item (rule 704.1), recorded as held and logged in History. A rule's way to hand out an item (picking one up, a start pack, a daily gift). At night they hold it when the next day begins, and the next night rule sees it in ctx.players[i].items. `once: "<id>"` (lower case letters, digits, dashes, at most 40) gives it to each player at most once ever, however many times and from wherever the grant is returned (capability item-grants). */
   | { type: "grant"; player: string; entry: string; count: number; once?: string }
+  /** onEnacted, applyAction, or afterAction (rule 401): the player's score changes by `delta` (History: "+3: <reason>"). After an action it is written in that action's own batch. */
   | { type: "points"; player: string; delta: number; reason: string }
+  /** afterAction or night (capability heal; rules 601.1, 601.4): a living player gets up to `hearts` (1 to 20) hearts back, never above hearts.start and never for a player who is not living; a heal that changes nothing writes nothing. */
+  | { type: "heal"; player: string; hearts: number }
   | { type: "log"; template: string; args: Record<string, unknown> }
   | { type: "champion"; player: string; reason: string }
   /** afterAction after a give_creature only, and only for the creature that was given the item (capability creature-items): the creature's count of the item `entry` goes down by 1 (rule 704.1). It must hold one, counting a give in the same action; otherwise the effect is refused. */
@@ -73,7 +83,7 @@ export type Effect =
   | { type: "hurt"; creature: number; hearts: number }
   | { type: "appear"; entry: string; tile: Tile }
   /** night only: a structure entry onto the board, `tile` its lowest x and y. Every tile of its footprint must be charted, with no piece or creature on it and no other structure. Refused (the night fails) otherwise. */
-  | { type: "place"; entry: string; tile: Tile }
+  | { type: "place"; entry: string; tile: Tile; under?: true }
   /** afterAction or night: a structure leaves the board for good (rule 701.5; capability structures). `target.structure` is an id of ctx.structures. Later night rules no longer see it. */
   | { type: "remove"; target: { structure: number } }
   /** night only: moves a creature one tile. Skipped, and logged in History, when another piece or creature already stands there (another rule may have taken it the same night); the creature stays put. */
