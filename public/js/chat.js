@@ -58,7 +58,7 @@ const byDraftThenNewest = (a, b) => (b.state === "Draft") - (a.state === "Draft"
 const LEFT_SHOWN = 10;   // "N left" appears in the last ten messages of the day
 
 export function createChat({ api, root, me, slug, agent = AGENTS.gremlin, rpill, wpill, onTicket, onProposals, onSlip, onNew, canNew, started = () => true }) {
-  const S = { slipSeq: 0, pickSeq: 0, msgs: [], next: null, state: null, tickets: [], proposals: [], pin: null, ticket: null, scope: undefined, seq: 0, rule: null, redraft: null, intent: null, live: null, slips: {}, lockErr: {}, artErr: {}, slip: null, busy: false, draft: "", err: "", sheet: false, open: true, loaded: false, loading: false, tab: "", note: "" };
+  const S = { slipSeq: 0, pickSeq: 0, msgs: [], next: null, state: null, tickets: [], proposals: [], pin: null, ticket: null, scope: undefined, seq: 0, rule: null, redraft: null, intent: null, live: null, slips: {}, lockErr: {}, artErr: {}, rd: {}, slip: null, busy: false, draft: "", err: "", sheet: false, open: true, loaded: false, loading: false, tab: "", note: "" };
   const col = root.querySelector("#chatcol"), fab = root.querySelector("#chatfab");
   const mine = () => true;
   /** The strip's two lists as the server last sent them: your tickets and proposals not yet voted on. @rule 103.1, 801.6 */
@@ -115,12 +115,22 @@ export function createChat({ api, root, me, slug, agent = AGENTS.gremlin, rpill,
     if (a.state === "drawing") return `<span class="mkart drawing" aria-label="Drawing">Drawing…</span>`;
     return "";
   }
-  /** Redraw under an entry's picture: the requester's own draft, an entry with a prompt, no drawing already on its way. It costs one of his messages (rule 106.7). @rule 801.2, 106.7 */
+  /**
+   * Redraw under an entry's picture: the requester's own draft, an entry with a prompt, no drawing already on its way. It asks what to change (rule 801.11):
+   * the button opens a labelled field and a redraw is not sent without words in it. Why the last drawing failed shows beside it. It costs one of his messages
+   * (rule 106.7). @rule 801.2, 801.11, 106.7
+   */
   function redrawHTML(t, m) {
-    const a = (viewOf(t, m) || {}).art || {}, key = String(m.name || "").toLowerCase();
-    const btn = t.can && t.can.edit && t.can.edit.allowed && a.prompt && a.state !== "drawing" ? `<button type="button" class="btn ghost small" data-c="redraw" data-n="${esc(t.n)}" data-name="${esc(m.name || "")}">Redraw</button>` : "";
+    const a = (viewOf(t, m) || {}).art || {}, key = String(m.name || "").toLowerCase(), rk = `${t.n}|${key}`;
+    const can = !!(t.can && t.can.edit && t.can.edit.allowed && a.prompt && a.state !== "drawing");
+    const who = `data-n="${esc(t.n)}" data-name="${esc(m.name || "")}"`;
+    const note = Object.hasOwn(S.rd, rk) ? S.rd[rk] : null;
+    const ctl = !can ? "" : note === null
+      ? `<button type="button" class="btn ghost small" data-c="rdopen" ${who}>Redraw</button>`
+      : `<span class="rdnote"><label for="rd-${esc(rk)}">What should change?</label><input type="text" id="rd-${esc(rk)}" data-rd="${esc(rk)}" maxlength="200" value="${esc(note)}" autocomplete="off"><span class="rdgo"><button type="button" class="btn small" data-c="redraw" ${who}${note.trim() ? "" : " disabled"}>Redraw</button><button type="button" class="linkbtn" data-c="rdcancel" ${who}>Cancel</button></span></span>`;
+    const why = can && a.reason ? `<p class="why rdwhy" role="status">${esc(a.reason)}</p>` : "";
     const err = S.artErr[key] ? `<p class="err" role="alert">${esc(S.artErr[key])}</p>` : "";
-    return btn + err;
+    return why + ctl + err;
   }
   let artTimer = null, artTries = 0;
   function watchArt() {
@@ -332,6 +342,7 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
     const keep = log0 ? log0.scrollTop : 0;   // read before anything is replaced: a node taken out of the page reads 0 (a player who had scrolled up was thrown to the top by every answer)
     const ta0 = col.querySelector("#chatText");
     const focus = ta0 && document.activeElement === ta0 ? [ta0.selectionStart, ta0.selectionEnd] : null;
+    const rd0 = document.activeElement, rdFocus = rd0 && col.contains(rd0) && rd0.matches && rd0.matches("input[data-rd]") ? [rd0.dataset.rd, rd0.selectionStart, rd0.selectionEnd] : null;   // the redraw note being typed in (any of them, when several are open) keeps focus and caret through a redraw of the window
     const ready = S.state ? S.state.ready : true;
     const t = document.createElement("template");
     t.innerHTML = `<section class="chat" data-agent="${esc(agent.key)}" aria-label="${esc(agent.name)}">
@@ -354,6 +365,7 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
     }
     const ta = col.querySelector("#chatText");
     if (ta) { autosize(ta); if (focus) { ta.focus(); try { ta.setSelectionRange(focus[0], focus[1]); } catch {} } }
+    if (rdFocus) { const f = [...col.querySelectorAll("input[data-rd]")].find((x) => x.dataset.rd === rdFocus[0]); if (f) { f.focus(); try { f.setSelectionRange(rdFocus[1], rdFocus[2]); } catch {} } }
     const tks = col.querySelector(".ch-row .its"), on = tks && tks.querySelector('[aria-pressed="true"]');
     if (on && (on.offsetLeft < tks.scrollLeft || on.offsetLeft + on.offsetWidth > tks.scrollLeft + tks.clientWidth)) tks.scrollLeft = on.offsetLeft;   // the selected pill is never scrolled out of the row
     drawFab(); drawBar();
@@ -566,9 +578,15 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
     else if (a === "redraft") { const sl = Object.values(S.slips).find((x) => x && x.n === el.dataset.n) || (S.redraft === el.dataset.n ? S.redraftView : null); const f = sl && sl.result && sl.result.fixes[Number(el.dataset.i)]; if (f) await redraft(el.dataset.n, f, sl); }
     else if (a === "lock" || a === "unlock") await hold(el, () => lockOrUnlock(el.dataset.id, a === "lock" ? "confirm" : "withdraw"));
     else if (a === "lockt" || a === "unlockt") await hold(el, () => lockTicket(el.dataset.n, a === "lockt" ? "confirm" : "withdraw"));
+    else if (a === "rdopen" || a === "rdcancel") { const rk = `${el.dataset.n}|${String(el.dataset.name || "").toLowerCase()}`; if (a === "rdopen") S.rd[rk] = S.rd[rk] || ""; else delete S.rd[rk]; S.artErr[String(el.dataset.name || "").toLowerCase()] = ""; draw(); if (a === "rdopen") { const f = col.querySelector("input[data-rd]"); if (f) f.focus(); } }
     else if (a === "redraw") await hold(el, () => redrawEntry(el.dataset.n, el.dataset.name));
   });
   root.addEventListener("input", (e) => {
+    if (e.target.dataset && e.target.dataset.rd !== undefined) {   // the redraw's note: kept in the state, so a redraw of the window gives it back; Redraw waits for words (rule 801.11)
+      S.rd[e.target.dataset.rd] = e.target.value;
+      const go = e.target.closest(".rdnote") && e.target.closest(".rdnote").querySelector('[data-c="redraw"]'); if (go) go.disabled = !e.target.value.trim();
+      return;
+    }
     if (e.target.id !== "chatText" || !mine()) return;
     S.draft = e.target.value; autosize(e.target);
     const b = col.querySelector('[data-c="send"]'); if (b) b.disabled = S.busy || !S.draft.trim();
@@ -594,6 +612,7 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
   root.addEventListener("keydown", (e) => {
     if (!mine()) return;
     if (e.target.id === "chatText" && e.key === "Enter" && !e.shiftKey && desktop()) { e.preventDefault(); send(); }
+    if (e.target.dataset && e.target.dataset.rd !== undefined && e.key === "Enter") { e.preventDefault(); const go = e.target.closest(".rdnote").querySelector('[data-c="redraw"]'); if (go && !go.disabled) go.click(); }
     if (e.key === "Escape" && S.sheet) { S.sheet = false; place(); }
   });
   // The phone's keyboard shrinks the visual viewport, not the layout one: keep the sheet on the visible bottom so its header stays in view and the composer above the keys.
@@ -646,14 +665,14 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
     await readState();
     if (onProposals) await onProposals();
   }
-  /** Redraw from the slip: the entry is drawn again (one of his messages, rule 106.7), and the slip watches until the picture lands. @rule 801.2, 106.7 */
+  /** Redraw from the slip: the entry is drawn again from the player's note (one of his messages, rule 106.7), and the slip watches until the picture lands. @rule 801.2, 801.11, 106.7 */
   async function redrawEntry(n, name) {
-    const key = String(name || "").toLowerCase();
-    if (!n || !name || S.artBusy) return;
+    const key = String(name || "").toLowerCase(), rk = `${n}|${key}`, note = String(S.rd[rk] || "").trim();
+    if (!n || !name || S.artBusy || !note) return;
     S.artBusy = true; S.artErr[key] = "";
     try {
-      const r = await api(`/api/tickets/${encodeURIComponent(n)}/art`, { entry: name, action: "redraw" });
-      if (r.ok && r.data && r.data.ticket) { if (S.slip && S.slip.n === n) S.slip = r.data.ticket; } else S.artErr[key] = (r.data && r.data.error) || "Something went wrong.";
+      const r = await api(`/api/tickets/${encodeURIComponent(n)}/art`, { entry: name, action: "redraw", note });
+      if (r.ok && r.data && r.data.ticket) { delete S.rd[rk]; if (S.slip && S.slip.n === n) S.slip = r.data.ticket; } else S.artErr[key] = (r.data && r.data.error) || "Something went wrong.";
     } finally { S.artBusy = false; }
     draw();
     watchArt();

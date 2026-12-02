@@ -4,7 +4,7 @@
 // shows (the default). All of it is the player's own draft's: the same gate as their own edit (EDIT_GUARD), checked in the SQL.
 // Nothing here writes a ticket's `makes`: the page lays these rows over each entry on the way out (overlay), so a drawing that lands while
 // the player is typing can never be lost by, or lose, their edit.
-import { MAX_SAVED, artCostMicro, DRAWING_STALE_MS, DRAW_BUDGET_MS, DRAW_TIMEOUT_MS, DESCRIBE_TIMEOUT_MS, IMAGE_MODEL, NANO_MODEL, artKey, drawChecked, isNano, runImage, runNano, sha256Hex, sizeFor, stubImage, stylePrompt, tmpKey } from "./art.js";
+import { MAX_SAVED, artCostMicro, plainReason, DRAWING_STALE_MS, DRAW_BUDGET_MS, DRAW_TIMEOUT_MS, DESCRIBE_TIMEOUT_MS, IMAGE_MODEL, NANO_MODEL, artKey, drawChecked, isNano, runImage, runNano, sha256Hex, sizeFor, stubImage, stylePrompt, tmpKey } from "./art.js";
 import { describeFor, lookAt } from "./art-check";
 import { CUT_FAILED, cutsFor, ensureCut, keepCut } from "./art-cuts";
 import { logCall, monthSpend } from "./agent";
@@ -40,7 +40,8 @@ export const modelOf = (env: Env) => {
  * Lays each entry's drawings over its view: {prompt, shown (the hash the card shows), drawings [{hash, saved, default}], state}. `owner`:
  * the viewer is the ticket's requester, who sees every drawing made; anyone else sees only the ones the requester kept (an unkept drawing
  * lives in tmp/ and goes after 30 days, so it is never shown as the entry's picture). state: drawing (a call is out, fresh), failed (the last
- * call failed or died), ready, none. @rule 801.2
+ * call failed or died), ready, none. `reason`: the requester's own view of what went wrong with the last drawing, in plain words (plainReason;
+ * "" when nothing did, and for anyone but the requester). @rule 801.2, 801.11
  */
 export async function overlay(env: Env, ticketId: string, makes: any[], views: any[], owner: boolean, nowMs: number) {
   const entries = (Array.isArray(makes) ? makes : []).filter((m) => m && m.kind === "entry");
@@ -60,7 +61,8 @@ export async function overlay(env: Env, ticketId: string, makes: any[], views: a
     if (last?.state === "pending") state = nowMs - Date.parse(last.started_at) < DRAWING_STALE_MS ? "drawing" : "failed";
     else if (last?.state === "failed") state = "failed";
     if (!owner && shown) state = "ready";   // nobody but the requester can Redraw: a failed call is theirs to see
-    return { ...v, art: { prompt: String(m?.art?.prompt ?? mine[mine.length - 1]?.prompt ?? ""), shown, state: owner || shown ? state : "none", drawings: seen.map((r) => ({ hash: r.hash, saved: !!r.saved, default: !!r.is_default, cut: cuts.has(r.hash) })) } };
+    const reason = owner && last ? plainReason(last.state === "pending" ? (state === "failed" ? "failed" : "") : last.state, last.state === "pending" ? "timeout" : last.reason) : "";
+    return { ...v, art: { reason, prompt: String(m?.art?.prompt ?? mine[mine.length - 1]?.prompt ?? ""), shown, state: owner || shown ? state : "none", drawings: seen.map((r) => ({ hash: r.hash, saved: !!r.saved, default: !!r.is_default, cut: cuts.has(r.hash) })) } };
   });
 }
 
@@ -331,4 +333,23 @@ export async function setDefault(env: Env, game: any, player: any, ticket: any, 
     env.DB.prepare(`UPDATE art_refs SET is_default = 1 WHERE id = ? AND saved = 1 AND ${g.sql}`).bind(ref.id, ...g.binds),
   ]);
   return (res as any)[1]?.meta?.changes > 0 ? { status: 200, body: { ok: true } } : { status: 409, body: { error: "The day changed under you. Reload and try again." } };
+}
+
+/** What went wrong with an entry's last drawing, in plain words ("" when nothing did): the same sentence the page shows and Gremlin is told. @rule 801.11 */
+export async function lastReason(env: Env, ticketId: string, name: string, nowMs: number): Promise<string> {
+  const d: any = await env.DB.prepare("SELECT state, reason, started_at FROM art_draws WHERE ticket_id = ? AND lower(entry_name) = lower(?) AND (reason IS NULL OR reason != 'ticket changed') ORDER BY id DESC LIMIT 1").bind(ticketId, name).first();
+  if (!d) return "";
+  if (d.state === "pending") return nowMs - Date.parse(d.started_at) >= DRAWING_STALE_MS ? plainReason("failed", "timeout") : "";
+  return plainReason(d.state, d.reason);
+}
+
+/**
+ * Each entry's drawing, as Gremlin is told of it (rule 801.11): its name, the state of its latest drawing (drawing, failed, drawn, none) and, when
+ * something went wrong, why in plain words (the page's own sentence). [{entry, drawing, why?}], only entries that carry an art prompt or a drawing. @rule 801.11
+ */
+export async function drawingsFor(env: Env, ticketId: string, makes: any[], nowMs: number) {
+  let views: any[];
+  try { views = await overlay(env, ticketId, makes, (Array.isArray(makes) ? makes : []).filter((m) => m && m.kind === "entry").map((m) => ({ name: String(m.name ?? "") })), true, nowMs); }
+  catch (e: any) { console.error("art: the drawings' state could not be read:", e?.message || "error"); return []; }   // the chat turn goes on without it
+  return views.filter((v: any) => v.art.prompt || v.art.shown || v.art.state !== "none").map((v: any) => ({ entry: v.name, drawing: v.art.state === "ready" ? "drawn" : v.art.state, ...(v.art.reason ? { why: v.art.reason } : {}) }));
 }
