@@ -27,13 +27,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: Start the clock
+        run: echo "CI_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node scripts/ci-shard.mjs --fast
+      - name: Fast tier (held to the PR deadline like a shard)
+        run: node scripts/ci-shard.mjs --fast --t0 "$CI_T0"
 
   test:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false

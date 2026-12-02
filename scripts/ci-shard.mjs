@@ -4,7 +4,7 @@
 //        deadline: a suite that would not finish in time is skipped, and one still running at the deadline is stopped, and both are
 //        reported as DEMOTED (exit 0): too slow is a placement decision, never a red PR. On daily a stopped suite is a failure.
 //   node scripts/ci-shard.mjs <i> <n>   the i-th of n shards of the whole chain, balanced by measured duration (local use)
-//   node scripts/ci-shard.mjs --fast    the fast tier: the rule-claims and ticket-state checks, design, engine and the tier planner (no server, no browser)
+//   node scripts/ci-shard.mjs --fast [--t0 <epoch s>]   the fast tier: the rule-claims and ticket-state checks, design, engine and the tier planner (no server, no browser); with --t0 it keeps the PR deadline too
 //   add --list to print what would run, and run nothing
 // CI_RESULT_FILE=<path> writes {tier, shard, passed, failed, demoted, seconds:{suite:s}} for the artifact the daily run and ci-durations-update.mjs read.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -21,7 +21,11 @@ const val = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : un
 const chain = readChain();
 
 let picked, tier = val("--tier"), shardIx = null, deadline = Infinity, strict = false, demoted = [];
-if (argv.includes("--fast")) picked = [...chain.filter((c) => FAST.includes(c)), ...FAST_SECTIONS];
+if (argv.includes("--fast")) {
+  picked = [...chain.filter((c) => FAST.includes(c)), ...FAST_SECTIONS];
+  // In CI (--t0 given) the fast job is held to the PR budget like a shard: a slow fast suite is skipped or stopped, never a red PR.
+  if (val("--t0")) deadline = Number(val("--t0")) + TIERS.pr.budgetS - DEADLINE_MARGIN_S;
+}
 else if (tier) {
   if (!TIERS[tier]) { console.error("usage: ci-shard.mjs --tier <pr|main|daily> --shard <i>"); process.exit(2); }
   shardIx = Number(val("--shard"));
