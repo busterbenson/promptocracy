@@ -6,7 +6,9 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { RESULT_FILE, ROOT, commitRuleHistory, git } from "./process-day.mjs";
+import { RESULT_FILE, ROOT, checkGame, commitRuleHistory, git } from "./process-day.mjs";
+import { checkTree } from "../scripts/bundle-games.mjs";
+import { makersOf, ownAttrProblems } from "../src/lib/catalog.js";
 import { simNight, stateFromPages } from "./night-sim.mjs";
 import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps, verify } from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
@@ -460,6 +462,43 @@ await run("units", async () => {
   })());
   check("nightItems: reads the moderator's log", nightItems(join(TMP, "nope.jsonl"), "2026").items.length === 0);
   check("reportText: a quiet green night", /Nothing failed/.test(reportText("g", 4, { closed: "the day closed", verify: { live: true, items: [] } })));
+});
+
+// ---- PR B: the cases the first supervisor left open ------------------------------------------------------------------
+// The stinky shape (Rickshaw W5, day 5): a commission makes a rule that acts on entries marked with a yes/no attribute, makes the entry, and leaves the mark unset.
+const WARM_ATTR = 'export const attributes = [\n  { key: "warm", type: "yesno", kinds: ["tile"], missing: "No", meaning: "A piece standing on it is the first to be warmed at night (710.2)." },\n];\n\nexport default defineRule({';
+const withTile = (attrs, by = "W30") => (s) => `${JSON.stringify([...JSON.parse(s).filter((e) => e.id !== "T1"), { id: "T1", name: "Hearth", kind: "tile", attrs, flavor: {}, madeBy: by, day: 3 }], null, 1)}\n`;
+await run("stinky shape: a commission's own entry leaves its rule's attribute unset", async () => {
+  const g = scratch("stinky");
+  edit(g.dir, "rules/710.ts", (s) => s.replace("export default defineRule({", WARM_ATTR));
+  edit(g.dir, "catalog.json", withTile({}));
+  const bad = checkGame(g.dir, "W30", { by: "W30" });
+  check("stinky shape: the night's check of the commission FAILS, naming the rule, the entry and the attribute (it goes to the build's fix round, not into the game)",
+    !bad.ok && /W30 made rule 710 and the tile Hearth \(T1\)/.test(bad.out) && /"warm": true/.test(bad.out), bad.out);
+  check("stinky shape: checked as someone else's work (no link between the rule and the entry) it is not a failure: a rule may wait for entries nobody has made yet (703.4)", checkGame(g.dir, "W31").ok, checkGame(g.dir, "W31").out);
+  edit(g.dir, "catalog.json", withTile({ warm: true }));
+  const good = checkGame(g.dir, "W30", { by: "W30" });
+  check("stinky shape: with the mark set the same check passes", good.ok, good.out);
+  edit(g.dir, "catalog.json", withTile({ warm: false }));
+  check("stinky shape: an entry that says no has decided, and passes", checkGame(g.dir, "W30", { by: "W30" }).ok);
+  // The bundler (the deploy's build) knows who made a rule from the committed rule history.
+  edit(g.dir, "catalog.json", withTile({}));
+  writeFileSync(join(g.dir, "rules-history.json"), JSON.stringify({ version: 1, rules_sha: null, commits: 1, rules: { 710: [{ rev: 1, kind: "added", source: "ticket", n: "W30", day: 3 }] } }));
+  let nb = 0;
+  const bundler = () => {   // the bundler takes a game's folder as a tag gives it: no .git
+    const copy = join(TMP, `stinky-bundle-${++nb}`);
+    cpSync(g.dir, copy, { recursive: true, filter: (src) => !src.endsWith("/.git") });
+    try { checkTree(copy, "warmed", { skipTests: true, started: true }); return null; } catch (e) { return String(e.message); }
+  };
+  check("stinky shape: the bundler refuses the game when the rule history says the same commission made the rule and the entry", /W30 made rule 710 and the tile Hearth \(T1\)/.test(bundler() ?? ""), bundler());
+  edit(g.dir, "catalog.json", withTile({}, "W31"));
+  check("stinky shape: the bundler passes an unmarked entry another commission made", bundler() === null, bundler());
+  const reg = { warm: { key: "warm", type: "yesno", kinds: ["tile"], missing: "No", rule: 710 } }, T = (attrs, by = "W30") => ({ id: "T1", name: "Hearth", kind: "tile", attrs, madeBy: by });
+  check("ownAttrProblems: unset fails; yes, an explicit no, another maker, another kind, a default of yes, an attribute whose unset means Yes (or does not say), and a commission with one marked and one unmarked entry all pass",
+    ownAttrProblems(reg, [T({})], { 710: ["W30"] }).length === 1 && !ownAttrProblems(reg, [T({ warm: true })], { 710: ["W30"] }).length && !ownAttrProblems(reg, [T({ warm: false })], { 710: ["W30"] }).length
+    && !ownAttrProblems(reg, [T({}, "W31")], { 710: ["W30"] }).length && !ownAttrProblems(reg, [{ ...T({}), kind: "item" }], { 710: ["W30"] }).length && !ownAttrProblems({ warm: { ...reg.warm, default: true } }, [T({})], { 710: ["W30"] }).length && !ownAttrProblems({ warm: { ...reg.warm, missing: "Yes" } }, [T({})], { 710: ["W30"] }).length && !ownAttrProblems({ warm: { ...reg.warm, missing: undefined } }, [T({})], { 710: ["W30"] }).length
+    && !ownAttrProblems(reg, [T({}), { ...T({ warm: true }), id: "T2", name: "Stove" }], { 710: ["W30"] }).length);
+  check("makersOf: who made or changed each rule, from the rule history", JSON.stringify(makersOf({ rules: { 507: [{ n: "W5" }, { n: "P40" }, { n: "W5" }], 101: [{ n: null }] } })) === '{"507":["W5","P40"]}');
 });
 
 console.log(`\nsupervisor: ${pass} passed, ${fail} failed`);

@@ -18,3 +18,10 @@ test("708.1, 708.2: at night each living player gets the start pack (once) and 1
   const out = rule.night!(board(), { applied: [] });
   assert.deepEqual(out.map((e: any) => [e.player, e.entry, e.count, e.once ?? null]), [["a", "I1", 3, "start-pack"], ["a", "I2", 1, null], ["c", "I1", 3, "start-pack"], ["c", "I2", 1, null]]);
 });
+test("708.3: while a Mirage is on the board, the night puts a second one on the first charted tile no structure covers", () => {
+  const mirage = { id: "S2", kind: "structure", name: "Mirage", madeBy: "W12", attrs: { size: { w: 1, h: 1 } } };
+  const tiles = [{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }];
+  const ctx = (structures: any[]) => makeCtx({ catalog: [mirage], tiles, players: [], structures });
+  assert.deepEqual(rule.night!(ctx([{ id: 5, entry: "S2", x: 0, y: 0, z: 0, w: 1, h: 1 }]), { applied: [] }), [{ type: "place", entry: "S2", tile: { x: 1, y: 0, z: 0 }, under: true }]);
+  assert.deepEqual(rule.night!(ctx([]), { applied: [] }), []);
+});

@@ -711,7 +711,9 @@ console.log("built entries are placed, structures, a creature's drawing, protect
     /only a 1 by 1 structure may be placed under a piece/.test(err([effects.place("S1", t(0, 0), { under: true })], { players: [P("a", 0, 0)] })) && /not charted/.test(err([effects.place("S3", t(4, 4), { under: true })]))
     && /under another structure/.test(err([effects.place("S3", t(1, 1), { under: true })], { players: [P("a", 1, 1)], structures: [{ entry: "S3", x: 1, y: 1, z: 0, w: 1, h: 1 }] })) && /under another structure/.test(err([effects.place("S3", t(1, 1), { under: true }), effects.place("S3", t(1, 1), { under: true })], { players: [P("a", 1, 1)] })));
   const tonight = board([effects.place("S1", t(0, 0)), effects.remove({ structure: -1 })], { structures: [] });
-  check("applyBoard remove: a structure placed earlier the same night has no row, so its place op is dropped and nothing is written for it; the place is by id -1, and a later place gets the next id", tonight.ops.length === 0 && tonight.structures.length === 0
+  check("applyBoard remove: a structure placed earlier the same night gets no row, and both ops are kept for History: the place is marked gone, the remove fresh; the place is by id -1, and a later place gets the next id",
+    J(tonight.ops.map((o) => [o.op, o.entry, o.gone ?? null, o.fresh ?? null])) === J([["place", "S1", true, null], ["remove", "S1", null, true]]) && tonight.structures.length === 0
+    && !board([effects.place("S1", t(0, 0))]).ops[0].gone
     && board([effects.place("S1", t(0, 0)), effects.place("S1", t(2, 2)), effects.remove({ structure: -1 })]).structures.map((o) => o.id).join() === "-2");
   const mk = (rule, hooks) => defineRule({ rule, ...hooks });
   const rs = (...mods) => assembleRules([one, order, ...mods]);

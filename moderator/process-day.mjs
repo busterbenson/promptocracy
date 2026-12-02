@@ -604,11 +604,14 @@ export function runModel({ prompt, cwd, timeoutMs, effort, claude = process.env.
 // The bundler's own checks (top level, game.json, lint, @rule claims, rulebook agreement) and the game's tests, in its
 // sandbox, on a COPY of the tree (the check writes the engine into node_modules). {ok, out}.
 /** @rule 107.4 */
-export function checkGame(dir, label) {
+export function checkGame(dir, label, { by = null } = {}) {
   const copy = mkdtempSync(join(tmpdir(), "moderator-check-"));
   try {
+    // `by` ("P28", "W5") is the proposal or commission being checked: the rule modules it has changed (not yet committed) are its own, so an entry it made that its
+    // own rule could never act on fails here, in its fix rounds, and not as a rule that silently does nothing (the stinky shape, src/lib/catalog.js ownAttrProblems).
+    const makers = by ? Object.fromEntries(changedPaths(dir).map((p) => /^rules\/(\d{3})\.ts$/.exec(p)?.[1]).filter(Boolean).map((n) => [Number(n), [by]])) : {};
     for (const name of readdirSync(dir)) if (name !== ".git" && name !== "node_modules") cpSync(join(dir, name), join(copy, name), { recursive: true });
-    const r = checkTree(copy, label, { started: true });   // a night is processed from day 1 on: a repealed clause leaves its number empty (rule 109.1)
+    const r = checkTree(copy, label, { started: true, makers });   // a night is processed from day 1 on: a repealed clause leaves its number empty (rule 109.1)
     return { ok: true, out: `tests: ${r.tests}`, registry: r.registry };
   } catch (e) {
     return { ok: false, out: String(e.message || e).slice(-4000) };
@@ -827,7 +830,7 @@ export async function applyOne({ dir, job, p, tonight, budgetMs, model = runMode
       }
       if (Array.isArray(afterCatalog) && Array.isArray(beforeCatalog) && afterCatalog.length > beforeCatalog.length) writeFileSync(join(dir, "catalog.json"), `${JSON.stringify(stampCatalogDay(beforeCatalog, afterCatalog, job.day), null, 2)}\n`); // 701.5: placed the night it is built
       syncManifest(dir);
-      const chk = checkGame(dir, `P${p.number}`);
+      const chk = checkGame(dir, `P${p.number}`, { by: `P${p.number}` });
       log?.({ event: "check", number: p.number, attempt, ok: chk.ok, out: chk.out.slice(-800) });
       if (chk.ok && Date.now() - started > budgetMs) { discard(dir); return over(); } // the checks ran past the budget
       if (chk.ok) {
@@ -1464,7 +1467,7 @@ export async function buildOne({ dir, job, b, budgetMs, nightCut = false, effort
         continue;
       }
       syncManifest(dir);
-      const chk = checkGame(dir, ticket);
+      const chk = checkGame(dir, ticket, { by: ticket });
       log?.({ event: "build_check", ticket, attempt, ok: chk.ok, out: chk.out.slice(-800) });
       if (chk.ok) {
         // Each attribute a new entry's needsBuild key waits for is defined now, by a rule this ticket makes (703.1, 703.3).
