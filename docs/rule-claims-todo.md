@@ -87,8 +87,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/catalog-art.ts (2)
 
-- line 57: `replyOf`
-- line 94: `fail`
+- line 56: `replyOf`
+- line 93: `fail`
 
 ## src/lib/catalog.js (1)
 
