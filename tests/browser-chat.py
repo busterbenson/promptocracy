@@ -123,6 +123,15 @@ def pinned(page, w, h, name, phone):
             m = page.evaluate("() => { const l = document.getElementById('chatLog'); l.scrollTop = 0; const a = l.scrollTop; l.scrollTop = 60; return [l.scrollHeight, l.clientHeight, a, l.scrollTop]; }")
             check(f"{name}: the log scrolls inside the window (scrollHeight {m[0]} > clientHeight {m[1]}, and scrolling moved it {m[2]} -> {m[3]})", m[0] > m[1] and m[3] > m[2], str(m))
 
+def until(page, cond, ms=20000):
+    """Wait for a condition that only this script can see (a route handler's list). Playwright runs the handlers while the page is waited on,
+    so this waits in 25 ms steps on `cond()` itself, never for a fixed time. False if it never held within `ms`."""
+    waited = 0
+    while not cond():
+        if waited >= ms: return False
+        page.wait_for_timeout(25); waited += 25
+    return True
+
 def text(page, sel): return " ".join(page.inner_text(sel).split())
 def mode(page): return page.get_attribute("#bwrap", "data-chat")
 def sheet(page): return page.get_attribute("#bwrap", "data-sheet")
@@ -201,11 +210,12 @@ with sync_playwright() as p:
         shot(page, f"desktop-commission-{tag}")
         # and from the ticket's card, Talk to Gremlin puts the card away and attaches the chat
         page.click('#p-workshop [data-ticket="W1"]'); page.wait_for_selector("#wfTitle")
+        # The held read is the SECOND read of W2: commission() makes it from its refresh(), after attach() has returned and the W2 chip is up. Neither
+        # the chip nor the W1 card opening says that read is out yet (on a slow runner it was not: CI run 46969719883, the Workshop list still without W2).
+        until(page, lambda: held_w2)
         check(f"{tag}: the Commission's own state read is out and held (the one the 3 CI failures had in flight)", len(held_w2) == 1, str(seen_w2))
         talking.append(1); page.click('[data-w="gremlin"]')
-        for _ in range(200):   # W1's own read goes out once the slip is read: on a slow runner that is not within a fixed pause
-            if held_w1: break
-            page.wait_for_timeout(50)
+        until(page, lambda: held_w1)   # W1's own read goes out once the slip is read
         check(f"{tag}: W1's conversation is still being read: the window is as it was, W2's chip and its empty log, no W1 chip over it (rule 801.6)", len(held_w1) == 1 and "W2" in text(page, ".ch-in .chip") and msgs(page) == 0, f"{len(held_w1)} held; {text(page, '.ch-in')}")
         # the older state read now lands, in the middle of the switch: it must not paint the new ticket's chip over the old conversation's log (the CI failure: chip W1, 0 of N lines)
         with page.expect_response(re.compile(r"/shop/api/chat/gremlin\?.*ticket=W2")):
@@ -289,10 +299,24 @@ with sync_playwright() as p:
         check(f"{tag}: Send works from the sheet and the reply lands in the log", msgs(page) == n0 + 2)
         if scheme == "light":
             page.click("#chatLog .slip .wpill"); page.wait_for_selector("#wfTitle")
+            # Talk to Gremlin reads the ticket before it opens the sheet (chat.attach), and the sheet is already open under the card, so the card going away
+            # says nothing about that read. It is held here: Close is tapped while it is out (on a slow runner that is what CI did, run 46967935667),
+            # and the sheet must stay away when the read lands, not open again under the player's finger.
+            held_slip = []
+            page.route(re.compile(r"/shop/api/tickets/W1$"), lambda route: held_slip.append(route) if route.request.method == "GET" else route.continue_())
             page.click('[data-w="gremlin"]'); page.wait_for_function("document.querySelector('#mroot') && document.querySelector('#mroot').hidden")
             check(f"{tag}: Talk to Gremlin on the card closes the card and leaves the sheet open, with the chat usable", sheet(page) == "open" and vis(page, "#chatText") and not vis(page, "#mroot .mcard"))
-        page.click('#chatcol [data-c="close"]'); page.wait_for_timeout(200)
+            check(f"{tag}: Talk to Gremlin's ticket read is out and held", until(page, lambda: held_slip))
+        page.click('#chatcol [data-c="close"]')
         check(f"{tag}: Close puts the sheet away and the pill back", sheet(page) == "closed" and vis(page, "#chatfab") and not vis(page, "#chatcol .chat"))
+        if scheme == "light":
+            # The window draws nothing while a switch is out (chat.js draw()) and draws once when its reads have landed, in the same turn that opens the sheet (or does not):
+            # a redraw of the window after the held read is let go is the signal that attach() has finished. (The W1 chip is no signal: the window was on W1 already.)
+            page.evaluate("() => { window.__redraws = 0; new MutationObserver(() => { window.__redraws++; }).observe(document.getElementById('chatcol'), { childList: true, subtree: true }); }")
+            for r in held_slip: r.continue_()
+            page.wait_for_function("window.__redraws > 0")
+            page.unroute(re.compile(r"/shop/api/tickets/W1$"))
+            check(f"{tag}: a Talk to Gremlin that was still loading when Close was tapped does not open the sheet again", sheet(page) == "closed" and vis(page, "#chatfab") and not vis(page, "#chatcol .chat"))
         check(f"{tag}: no console errors", not errors, str(errors)); c.close()
 
         # ---------------- the cap, Bo
