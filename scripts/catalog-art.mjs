@@ -24,7 +24,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { catalogArtPass, CALL_TIMEOUT_MS, reportOf } from "../moderator/catalog-art.mjs";
-import { checkGame, git, triggerDeploy } from "../moderator/process-day.mjs";
+import { checkGame, commitRuleHistory, git, triggerDeploy } from "../moderator/process-day.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const envKey = (base, slug) => `${base}_${slug.toUpperCase().replace(/-/g, "_")}`;
@@ -65,6 +65,10 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
     }
     if (!apply) return r;
     if (!r.commit) return { ...r, tag: null, deployed: false };
+    // The bundler refuses a game whose rules-history.json is out of date with RULES.md's git log, so the history is regenerated (its own commit,
+    // none when it is current) before the tag, as the night and the reconcile do. Without it a backfill run on 12-02 tagged day-8.1 on a stale
+    // history (left by two squash merges) and its deploy failed in the build.
+    const historyCommit = commitRuleHistory(dir);
     // main, then the revision tag, then the deploy: the same order the moderator's reconcile uses (written down BEFORE the tag is pushed, so a failed trigger is retried by its next run)
     const tags = (git(["ls-remote", "--tags", "--refs", "origin", "refs/tags/day-*"], dir) ?? "").split("\n").map((l) => l.split("refs/tags/")[1]).filter(Boolean);
     const days = tags.map((t) => /^day-(\d{1,6})(?:\.(\d{1,4}))?$/.exec(t)).filter(Boolean).map((m) => ({ day: Number(m[1]), rev: Number(m[2] ?? 0) })).sort((a, b) => b.day - a.day || b.rev - a.rev);
@@ -84,7 +88,7 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
       writeFileSync(statePath, JSON.stringify({ ...rest, deployed: sha }));
       deployed = true;
     } catch (e) { r.deployError = String(e?.message || e); }   // stays pending: the moderator's next run triggers it
-    return { ...r, tag: rev, sha, deployed };
+    return { ...r, tag: rev, sha, historyCommit, deployed };
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
