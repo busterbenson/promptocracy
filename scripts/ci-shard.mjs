@@ -1,55 +1,68 @@
-// Runs part of `npm test` so CI can split the full suite across machines, or just the fast tier for drafts.
-//   node scripts/ci-shard.mjs <i> <n>   the i-th of n shards (0-based), balanced by each suite's measured minutes
-//   node scripts/ci-shard.mjs --fast    the fast tier: the rule-claims and ticket-state checks, design and engine (no server, no browser)
+// Runs part of `npm test` so CI can split the suite across machines. The tiers and their time limits are in scripts/ci-tiers.mjs.
+//   node scripts/ci-shard.mjs --tier <pr|main|daily> --shard <i> [--changed-from <ref>] [--t0 <epoch s>]
+//        the i-th shard of a tier's plan (suites chosen and packed from measured durations). On pr and main a shard enforces its own
+//        deadline: a suite that would not finish in time is skipped, and one still running at the deadline is stopped, and both are
+//        reported as DEMOTED (exit 0): too slow is a placement decision, never a red PR. On daily a stopped suite is a failure.
+//   node scripts/ci-shard.mjs <i> <n>   the i-th of n shards of the whole chain, balanced by measured duration (local use)
+//   node scripts/ci-shard.mjs --fast    the fast tier: the rule-claims and ticket-state checks, design, engine and the tier planner (no server, no browser)
 //   add --list to print what would run, and run nothing
-// The list of suites is read from package.json's "test" script, so adding a suite there is enough: it lands in a shard
-// with the default weight until someone gives it a measured one below.
-import { readFileSync } from "node:fs";
+// CI_RESULT_FILE=<path> writes {tier, shard, passed, failed, demoted, seconds:{suite:s}} for the artifact the daily run and ci-durations-update.mjs read.
+import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { ROOT, TIERS, plan, lpt, readChain, readDurations, changedFiles, DEFAULT_SUITE_S } from "./ci-tiers.mjs";
 
-const ROOT = new URL("..", import.meta.url).pathname;
-const chain = JSON.parse(readFileSync(ROOT + "package.json", "utf8")).scripts.test.split("&&").map((s) => s.trim()).filter(Boolean);
-const FAST = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "tests/design.mjs", "tests/engine.mjs"];
+const FAST = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/ci-tiers.mjs"];
 // One cheap section of a suite that is otherwise too slow for the fast tier (moderator/test.mjs takes minutes; its units take a fraction of a second).
 // Only --fast runs it; the full chain still runs the whole file once.
-const FAST_SECTIONS = ["node moderator/test.mjs --only units"];
-// Minutes each suite took on GitHub's ubuntu-24.04 runner (the stack/step2 run 44879160799, 2026-11-21: one shard 21 min, two at 14,
-// because every suite then new weighed DEFAULT). The suites added by threads, the general conversation and art have no CI timing yet: their weights are
-// estimates from the nearest measured suite (chat.mjs for the chat-driven ones, chat-browser.mjs for the browser ones), to be replaced by
-// the first full run of the second stack. Unknown suites weigh DEFAULT.
-const MINUTES = { "tests/quality/harness.test.mjs": 0.3, "tests/board.mjs": 9.1, "tests/workshop.mjs": 5.5, "tests/chat-browser.mjs": 3.4, "tests/actions.mjs": 3.3, "tests/moderator.mjs": 3.3,
-  "tests/votes.mjs": 2.7, "tests/chat.mjs": 2.2, "tests/e2e.mjs": 2.1, "tests/start.mjs": 2.0, "tests/day.mjs": 1.8, "tests/proposals-per-day.mjs": 1.8,
-  "tests/proposals.mjs": 1.4, "tests/chrome.mjs": 1.3, "tests/workshop-browser.mjs": 1.2, "moderator/test.mjs": 1.2, "tests/workshop-migration.mjs": 0.9,
-  "tests/engine.mjs": 0.8, "tests/actions-migration.mjs": 0.8, "tests/eras-migration.mjs": 0.8, "tests/eras.mjs": 0.6, "tests/eras-browser.mjs": 0.5,
-  "tests/design.mjs": 0.3, "tests/catalog.mjs": 0.2, "tests/gremlin.mjs": 0.2, "scripts/check-rule-claims.mjs": 0.1, "scripts/check-ticket-states.mjs": 0.1, "moderator/schedule.test.mjs": 0.1, "moderator/escalations.test.mjs": 0.2,
-  // estimates (see above)
-  "tests/threads.mjs": 2.2, "tests/gremlin-general.mjs": 2.5, "tests/gremlin-rules.mjs": 0.3, "tests/one-gremlin-migration.mjs": 0.5, "tests/threads-browser.mjs": 2.0, "tests/propose-bar-browser.mjs": 3.0,
-  "tests/ticket-hold.mjs": 1.5, "tests/ticket-hold-browser.mjs": 1.5, "tests/art.mjs": 2.2, "tests/keep-newest.mjs": 1.0, "tests/art-sweep.mjs": 0.1, "tests/local-d1.mjs": 0.3, "tests/art-browser.mjs": 2.0 };
-const DEFAULT = 2.5;
-const file = (cmd) => cmd.replace(/^node\s+/, "");
+const FAST_SECTIONS = ["moderator/test.mjs --only units"];
+const MARGIN_S = 20; // stop this long before the tier's own budget so the job can upload its result
+const argv = process.argv.slice(2);
+const list = argv.includes("--list");
+const val = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : undefined; };
+const chain = readChain();
 
-const list = process.argv.includes("--list");
-const args = process.argv.slice(2).filter((a) => a !== "--list");
-let picked;
-if (args[0] === "--fast") picked = [...chain.filter((c) => FAST.includes(file(c))), ...FAST_SECTIONS];
-else {
-  const [i, n] = args.map(Number);
-  if (!(n >= 1 && i >= 0 && i < n)) { console.error("usage: ci-shard.mjs <i> <n> | --fast"); process.exit(2); }
-  // Longest first into the lightest shard; ties keep the chain's order so the split is stable.
-  const bins = Array.from({ length: n }, () => ({ t: 0, cmds: [] }));
-  for (const c of [...chain].sort((a, b) => (MINUTES[file(b)] ?? DEFAULT) - (MINUTES[file(a)] ?? DEFAULT))) {
-    const bin = bins.reduce((m, b) => (b.t < m.t ? b : m), bins[0]);
-    bin.t += MINUTES[file(c)] ?? DEFAULT; bin.cmds.push(c);
-  }
-  picked = chain.filter((c) => bins[i].cmds.includes(c)); // run in the chain's own order
-  console.log(`shard ${i + 1} of ${n}: ~${bins[i].t.toFixed(1)} min`);
+let picked, tier = val("--tier"), shardIx = null, deadline = Infinity, strict = false, demoted = [];
+if (argv.includes("--fast")) picked = [...chain.filter((c) => FAST.includes(c)), ...FAST_SECTIONS];
+else if (tier) {
+  if (!TIERS[tier]) { console.error("usage: ci-shard.mjs --tier <pr|main|daily> --shard <i>"); process.exit(2); }
+  shardIx = Number(val("--shard"));
+  if (!(shardIx >= 0 && shardIx < TIERS[tier].shards)) { console.error(`--shard must be 0..${TIERS[tier].shards - 1} for ${tier}`); process.exit(2); }
+  const changed = val("--changed-from") ? changedFiles(val("--changed-from")) : [];
+  const p = plan(tier, { changed });
+  for (const w of p.warnings) console.log(`::warning::${w}`);
+  console.log(`${tier} tier: ${p.picked.length} suites over ${p.shards.length} shards, predicted wall ${(p.wallS / 60).toFixed(1)} min; shard ${shardIx + 1}: ~${p.shards[shardIx].load}s`);
+  picked = p.shards[shardIx].suites;
+  strict = tier === "daily";
+  const t0 = Number(val("--t0")) || Date.now() / 1000;
+  // The wall limit is T.timeoutMin from the job's start; plan() leaves the tier's margin, and the deadline sits inside it.
+  if (!strict) deadline = t0 + TIERS[tier].budgetS - MARGIN_S;
+  demoted = p.demoted.map((d) => d.suite);
+} else {
+  const [i, n] = argv.filter((a) => !a.startsWith("--")).map(Number);
+  if (!(n >= 1 && i >= 0 && i < n)) { console.error("usage: ci-shard.mjs --tier <t> --shard <i> | <i> <n> | --fast"); process.exit(2); }
+  const dur = readDurations().suites; const d = (s) => dur[s] ?? DEFAULT_SUITE_S;
+  const bins = lpt(chain, n, d);
+  picked = chain.filter((c) => bins[i].suites.includes(c)); // run in the chain's own order
+  console.log(`shard ${i + 1} of ${n}: ~${(bins[i].load / 60).toFixed(1)} min`);
 }
 if (list) { for (const c of picked) console.log(c); process.exit(0); }
-let failed = [];
+
+const durations = readDurations().suites;
+const result = { tier: tier ?? null, shard: shardIx, passed: [], failed: [], demoted: [...demoted], seconds: {} };
+const now = () => Date.now() / 1000;
 for (const c of picked) {
+  const [file, ...rest] = c.split(/\s+/);
+  const expect = durations[c] ?? DEFAULT_SUITE_S;
+  if (now() + expect > deadline) { console.log(`\n=== ${c}\nDEMOTED: ~${expect}s would run past this shard's deadline; the daily run covers it`); result.demoted.push(c); continue; }
   console.log(`\n=== ${c}`);
-  const r = spawnSync("node", file(c).split(/\s+/), { cwd: ROOT, stdio: "inherit", env: process.env });
-  if (r.status !== 0) failed.push(c);
+  const t = now();
+  const r = spawnSync("node", [file, ...rest], { cwd: ROOT, stdio: "inherit", env: process.env, timeout: Number.isFinite(deadline) ? Math.max(1, deadline - t) * 1000 : undefined, killSignal: "SIGKILL" });
+  const s = now() - t;
+  if (r.error?.code === "ETIMEDOUT") { console.log(`\nDEMOTED: ${c} was still running at the shard deadline (${s.toFixed(0)}s, measured ${expect}s)`); result.demoted.push(c); continue; }
+  console.log(`[time] ${c} ${s.toFixed(1)}s`);
+  if (r.status === 0) { result.passed.push(c); result.seconds[c] = Math.round(s * 10) / 10; } else result.failed.push(c);
 }
-if (failed.length) { console.log(`\nFAILED: ${failed.join(", ")}`); process.exit(1); }
-console.log(`\nall ${picked.length} passed`);
+if (process.env.CI_RESULT_FILE) writeFileSync(process.env.CI_RESULT_FILE, JSON.stringify(result, null, 1));
+if (result.demoted.length) console.log(`\nDEMOTED to the daily run (not failures): ${result.demoted.join(", ")}`);
+if (result.failed.length) { console.log(`\nFAILED: ${result.failed.join(", ")}`); process.exit(1); }
+console.log(`\nall ${result.passed.length} passed`);

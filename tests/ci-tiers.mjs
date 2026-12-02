@@ -1,0 +1,88 @@
+// The CI time tiers (scripts/ci-tiers.mjs): packing stays under each tier's limit, changed files map to the right browser suites, an
+// over-budget suite is demoted (never an error), the smoke cap holds, and the workflows' timeouts and shard lists match the tier table.
+// Plain node, no Worker. Run: npm test.
+import { readFileSync } from "node:fs";
+import { BROWSER, CORE, SMOKE_COUNT, TIERS, isBrowser, lpt, mapChanged, plan, readChain, readDurations } from "../scripts/ci-tiers.mjs";
+import { summarize } from "../scripts/ci-daily-report.mjs";
+import { blend } from "../scripts/ci-durations-update.mjs";
+import { ROOT } from "./lib.mjs";
+
+let pass = 0, fail = 0;
+const check = (name, ok, detail = "") => {
+  if (ok) { pass++; console.log(`  ok    ${name}`); }
+  else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); }
+};
+
+const chain = readChain(); const durations = readDurations();
+const browserSuites = chain.filter(isBrowser);
+const fake = (suites, setup = 100) => ({ meta: { setup_s: setup }, suites });
+
+// 1. the real chain, real measured durations: every tier's predicted wall is under its limit, with the one-minute margin
+for (const t of Object.keys(TIERS)) {
+  const p = plan(t, { chain, durations });
+  check(`${t}: predicted wall ${(p.wallS / 60).toFixed(1)} min is inside the ${TIERS[t].timeoutMin}-minute limit with a minute to spare`, p.wallS <= TIERS[t].timeoutMin * 60 - 60, String(p.wallS));
+  check(`${t}: every shard's load fits the capacity`, p.shards.every((s) => s.load <= p.capacityS));
+  check(`${t}: no suite is placed twice`, new Set(p.shards.flatMap((s) => s.suites)).size === p.picked.length);
+}
+check("daily runs every suite in the chain", plan("daily", { chain, durations }).picked.length === chain.length);
+check("main runs every suite at the measured durations (nothing demoted today)", plan("main", { chain, durations }).demoted.length === 0);
+check("the tier table's budgets leave the wall limit's margin", Object.values(TIERS).every((t) => t.budgetS <= t.timeoutMin * 60 - 60));
+
+// 2. the packer: longest first into the lightest bin, deterministic
+const bins = lpt(["a", "b", "c", "d"], 2, (s) => ({ a: 10, b: 9, c: 5, d: 4 })[s]);
+check("lpt balances 10,9,5,4 into 14 and 14", bins.map((b) => b.load).sort().join() === "14,14", JSON.stringify(bins));
+
+// 3. path mapping
+const m = (paths, rt) => mapChanged(paths, chain, rt);
+check("public/js/chat.js -> chat-browser", m(["public/js/chat.js"]).includes("tests/chat-browser.mjs"));
+check("public/board.html -> chrome and structures-browser", ["tests/chrome.mjs", "tests/structures-browser.mjs"].every((s) => m(["public/board.html"]).includes(s)));
+check("src/lib/art.ts -> art-browser", m(["src/lib/art.ts"]).includes("tests/art-browser.mjs"));
+check("moderator/process-day.mjs -> the moderator tests", ["moderator/test.mjs", "moderator/schedule.test.mjs"].every((s) => m(["moderator/process-day.mjs"]).includes(s)));
+check("a changed suite file maps to itself", m(["tests/lockin-browser.mjs"]).includes("tests/lockin-browser.mjs"));
+check("a changed tests/browser-*.py maps to the suites that drive it", m(["tests/browser-art.py"], (f) => (f === "tests/art-browser.mjs" ? "run browser-art.py" : "")).join() === "tests/art-browser.mjs");
+check("an unrelated path (docs) maps to nothing", m(["docs/x.md", "README.md"]).length === 0);
+
+// 4. the PR tier: non-browser always, mapped browsers, and at most SMOKE_COUNT more
+const none = plan("pr", { chain, durations, changed: ["README.md"] });
+const browsersIn = (p) => p.picked.filter(isBrowser);
+check(`pr with no mapped change runs exactly ${SMOKE_COUNT} smoke browser suites`, browsersIn(none).length === SMOKE_COUNT && browsersIn(none).join() === BROWSER.slice(0, SMOKE_COUNT).join(), browsersIn(none).join());
+check("pr runs every non-browser suite that fits", chain.filter((s) => !isBrowser(s)).every((s) => none.picked.includes(s) || none.demoted.some((d) => d.suite === s)));
+const chatChange = plan("pr", { chain, durations, changed: ["public/js/chat.js"] });
+const mapped = m(["public/js/chat.js"]);
+check("pr adds the mapped browser suites plus the smoke ones", mapped.every((s) => chatChange.picked.includes(s)) && browsersIn(chatChange).length <= mapped.length + SMOKE_COUNT && browsersIn(chatChange).length > mapped.length - 1);
+check("pr leaves unmapped, non-smoke browser suites to main and daily", !none.picked.includes("tests/art-browser.mjs") && none.notSelected.includes("tests/art-browser.mjs"));
+const wide = plan("pr", { chain, durations, changed: ["src/engine/x.js", "public/board.html", "public/js/chat.js", "public/js/board.js", "src/routes/a.ts"] });
+check("a wide change still packs inside the limit", wide.wallS <= TIERS.pr.timeoutMin * 60 - 60);
+
+// 5. demotion: too slow is a placement decision, never an error, and the lowest priority goes first
+const synthChain = [...CORE.slice(0, 3), "tests/start.mjs", "tests/votes.mjs", "tests/chrome.mjs", "tests/chat-browser.mjs", "tests/art-browser.mjs"];
+const slow = fake({ [CORE[0]]: 100, [CORE[1]]: 100, [CORE[2]]: 100, "tests/start.mjs": 100, "tests/votes.mjs": 100, "tests/chrome.mjs": 100, "tests/chat-browser.mjs": 100, "tests/art-browser.mjs": 100 });
+const tight = plan("pr", { chain: synthChain, durations: slow, changed: ["src/lib/art.ts"] });
+// 6 shards x (540 - 100) = 440s each: eight 100s suites fit; at 400s each only one per shard fits, so the lowest-priority candidates must go
+const huge = fake(Object.fromEntries(synthChain.map((s) => [s, 400])), 100);
+const over = plan("pr", { chain: synthChain, durations: huge, changed: [] });
+check("eight 100s suites fit in the PR tier", tight.demoted.length === 0 && tight.wallS <= TIERS.pr.budgetS);
+check("a suite longer than the shard capacity is demoted, with a reason, and does not throw", plan("pr", { chain: ["tests/start.mjs"], durations: fake({ "tests/start.mjs": 9999 }), changed: [] }).demoted[0]?.reason.includes("alone"));
+check("when the suites no longer fit, the lowest-priority one is demoted and the core suites stay", over.picked.length === TIERS.pr.shards && over.demoted.map((d) => d.suite).join() === "tests/chat-browser.mjs" && CORE.slice(0, 3).every((c) => over.picked.includes(c)), JSON.stringify(over.demoted));
+check("the over-budget plan still fits the wall budget", over.wallS <= TIERS.pr.budgetS);
+check("a demotion prints a warning", over.warnings.some((w) => w.includes("demoted")));
+check("an unmeasured suite is planned at the default and warned about", plan("daily", { chain: ["tests/start.mjs"], durations: fake({}), changed: [] }).warnings.some((w) => w.includes("no measured duration")));
+
+// 6. the daily verdict and the duration blend
+const green = summarize([0, 1, 2, 3].map((shard) => ({ shard, passed: ["a"], failed: [], demoted: [] })));
+check("daily: four clean shards are green", !green.red && green.passed === 4);
+const red = summarize([{ shard: 0, passed: [], failed: ["tests/x.mjs"], demoted: [] }, { shard: 1, passed: [], failed: [], demoted: [] }, { shard: 3, passed: [], failed: [], demoted: [] }]);
+check("daily: a failed suite is red and named", red.red && red.failed[0].suite === "tests/x.mjs");
+check("daily: a shard with no result is red", red.missing.join() === "2");
+const b = blend({ meta: {}, suites: { x: 100, y: 10 } }, [{ seconds: { x: 60 } }, { seconds: { x: 60, z: 5 } }], 0.5, "2026-01-01");
+check("blend moves a measured suite halfway to the new time and keeps the rest", b.suites.x === 80 && b.suites.y === 10 && b.suites.z === 5 && b.meta.measured === "2026-01-01");
+
+// 7. the workflows carry the tier table's limits
+const test = readFileSync(ROOT + "/.github/workflows/test.yml", "utf8"); const daily = readFileSync(ROOT + "/.github/workflows/daily.yml", "utf8");
+const list = (n) => JSON.stringify([...Array(n).keys()]);
+check("test.yml: PR shards are the tier's list and timeout, main's too", test.includes(`'${list(TIERS.pr.shards)}' || '${list(TIERS.main.shards)}'`) && test.includes(`'pull_request' && ${TIERS.pr.timeoutMin} || ${TIERS.main.timeoutMin}`));
+check("test.yml: the fast job is held to the PR limit", new RegExp(`fast:[\\s\\S]*?timeout-minutes: ${TIERS.pr.timeoutMin}\\b`).test(test));
+check("daily.yml: shards and the 75-minute timeout match the tier", daily.includes(`shard: ${list(TIERS.daily.shards)}`) && daily.includes(`timeout-minutes: ${TIERS.daily.timeoutMin}`));
+check("no job in either workflow has a timeout over 75 minutes", [...(test + daily).matchAll(/timeout-minutes: (\d+)/g)].every((x) => Number(x[1]) <= 75));
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
