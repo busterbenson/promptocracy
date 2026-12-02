@@ -124,8 +124,8 @@ export function loosePalette(kind, words) {
  */
 export const KIND_BLOCKS = Object.freeze({
   creature: "It is a folkloric storybook creature, earnest and a little eerie, shaped like a small rounded toy true to that animal's own body, proportions and markings, its whole length shown, with a calm, content face.",
-  structure: "It is one solid thing on its own, made of its own materials, cut out cleanly at its base with the white page all around it.",
-  item: "It is one small object on its own, sized for a person to carry.",
+  structure: "It is one solid thing on its own, made of its own materials, with no base, plinth or patch of ground under it, cut out cleanly at its base with the white page all around it.",
+  item: "It is one small object on its own, sized for a person to carry, with no table or backdrop.",
   feature: "It is a landmark standing on its own, with the parts that show what it is for.",
   tile: "It is a flat square of that ground seen straight from above, its surface filling the whole picture and running on past every edge, so copies laid side by side join without a seam. Its marks are spread evenly across the square, many small similar ones of varied size and spacing, every part of it as busy as every other, in mid tones close in value so a piece standing on it stays clear. Anything growing in it stays low and lies within the surface.",
 });

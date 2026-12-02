@@ -24,7 +24,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { catalogArtPass, CALL_TIMEOUT_MS, reportOf } from "../moderator/catalog-art.mjs";
-import { checkGame, git, triggerDeploy } from "../moderator/process-day.mjs";
+import { checkGame, commitRuleHistory, git, triggerDeploy } from "../moderator/process-day.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const envKey = (base, slug) => `${base}_${slug.toUpperCase().replace(/-/g, "_")}`;
@@ -33,7 +33,7 @@ const envKey = (base, slug) => `${base}_${slug.toUpperCase().replace(/-/g, "_")}
  * The pass on a fresh clone of the game's main. Returns {would, skipped} for a dry run; for --apply {drawn, failed, deferred, skipped, commit, tag, deployed}.
  * `deploy` and `fetchFn` are the test's. Nothing is pushed unless something was drawn and committed. @rule 701.6
  */
-export async function run({ slug, api, token, repoUrl, apply = false, only = null, stage = null, stateDir, deploy = triggerDeploy, fetchFn = fetch }) {
+export async function run({ slug, api, token, repoUrl, apply = false, only = null, redraw = null, stage = null, stateDir, deploy = triggerDeploy, fetchFn = fetch }) {
   const base = `${api.replace(/\/+$/, "")}/${slug}/api/moderator`;
   const call = async (path, method, body, ms = 20_000) => {
     const r = await fetchFn(`${base}/${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(ms) });
@@ -48,7 +48,7 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
   try {
     const dir = join(work, "game");
     git(["clone", "-q", "--branch", "main", "--", repoUrl, dir], work);
-    const r = await catalogArtPass({ dir, call: (entry) => call("catalog-art", "POST", { entry }, CALL_TIMEOUT_MS), git, check: (d) => checkGame(d, "catalog art"), dryRun: !apply, max: 50, minLeftMs: 0, only, stage: !!stage });
+    const r = await catalogArtPass({ dir, call: (entry, force) => call("catalog-art", "POST", { entry, ...(force ? { force: true } : {}) }, CALL_TIMEOUT_MS), git, check: (d) => checkGame(d, "catalog art"), dryRun: !apply, max: 50, minLeftMs: 0, only, redraw, stage: !!stage });
     if (apply && stage) {
       // the pictures, to look at: the Worker serves each stored one to the bearer token only
       mkdirSync(stage, { recursive: true });
@@ -65,6 +65,10 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
     }
     if (!apply) return r;
     if (!r.commit) return { ...r, tag: null, deployed: false };
+    // The bundler refuses a game whose rules-history.json is out of date with RULES.md's git log, so the history is regenerated (its own commit,
+    // none when it is current) before the tag, as the night and the reconcile do. Without it a backfill run on 12-02 tagged day-8.1 on a stale
+    // history (left by two squash merges) and its deploy failed in the build.
+    const historyCommit = commitRuleHistory(dir);
     // main, then the revision tag, then the deploy: the same order the moderator's reconcile uses (written down BEFORE the tag is pushed, so a failed trigger is retried by its next run)
     const tags = (git(["ls-remote", "--tags", "--refs", "origin", "refs/tags/day-*"], dir) ?? "").split("\n").map((l) => l.split("refs/tags/")[1]).filter(Boolean);
     const days = tags.map((t) => /^day-(\d{1,6})(?:\.(\d{1,4}))?$/.exec(t)).filter(Boolean).map((m) => ({ day: Number(m[1]), rev: Number(m[2] ?? 0) })).sort((a, b) => b.day - a.day || b.rev - a.rev);
@@ -84,24 +88,25 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
       writeFileSync(statePath, JSON.stringify({ ...rest, deployed: sha }));
       deployed = true;
     } catch (e) { r.deployError = String(e?.message || e); }   // stays pending: the moderator's next run triggers it
-    return { ...r, tag: rev, sha, deployed };
+    return { ...r, tag: rev, sha, historyCommit, deployed };
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2), slug = args.find((a) => !a.startsWith("--") && !["--only", "--stage"].includes(args[args.indexOf(a) - 1]));
-  if (!slug) { console.error("usage: catalog-art.mjs <slug> [--apply] [--only I2,S3]"); process.exit(2); }
+  const args = process.argv.slice(2), slug = args.find((a) => !a.startsWith("--") && !["--only", "--stage", "--redraw"].includes(args[args.indexOf(a) - 1]));
+  if (!slug) { console.error("usage: catalog-art.mjs <slug> [--apply [--stage DIR]] [--only I2,S3] [--redraw I2,S5]"); process.exit(2); }
   const token = process.env[envKey("PROMPTOCRACY_MODERATOR_TOKEN", slug)];
   if (!token) { console.error(`no ${envKey("PROMPTOCRACY_MODERATOR_TOKEN", slug)} in the environment`); process.exit(2); }
   const repo = JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games?.[slug]?.repo;
   const repoUrl = process.env[envKey("PROMPTOCRACY_GAME_REPO", slug)] || (repo && `https://github.com/${repo}.git`);
   if (!repoUrl) { console.error(`${slug} is not in games.manifest.json`); process.exit(2); }
-  const apply = args.includes("--apply"), si = args.indexOf("--stage"), stage = si >= 0 ? resolve(String(args[si + 1] ?? "")) : null, oi = args.indexOf("--only"), only = oi >= 0 ? String(args[oi + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null;
+  const apply = args.includes("--apply"), si = args.indexOf("--stage"), stage = si >= 0 ? resolve(String(args[si + 1] ?? "")) : null, oi = args.indexOf("--only"), only = oi >= 0 ? String(args[oi + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null, ri = args.indexOf("--redraw"), redraw = ri >= 0 ? String(args[ri + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null;
   if (si >= 0 && (!apply || !args[si + 1] || args[si + 1].startsWith("--"))) { console.error("--stage needs --apply and a folder, like --apply --stage ./pictures"); process.exit(2); }
   if (oi >= 0 && !only?.length) { console.error("--only needs entry ids, like I2,S3"); process.exit(2); }
+  if (ri >= 0 && (!redraw?.length || !apply)) { console.error("--redraw needs --apply and entry ids, like --apply --redraw I2,S5 (they are drawn again although they have a drawing)"); process.exit(2); }
   const stateDir = process.env.MODERATOR_STATE_DIR || join(homedir(), "chalantbot", "logs", "promptocracy-moderator");
   try {
-    const r = await run({ slug, api: process.env.PROMPTOCRACY_API || "https://promptocracy.us", token, repoUrl, apply, only, stage, stateDir });
+    const r = await run({ slug, api: process.env.PROMPTOCRACY_API || "https://promptocracy.us", token, repoUrl, apply, only, redraw, stage, stateDir });
     if (!apply) {
       const lines = r.would.map((e) => `would draw ${e.id} ${e.name} (${e.kind}, made by ${e.madeBy})`);
       console.log(lines.length ? lines.join("\n") : "nothing to draw: every entry has a drawing");
