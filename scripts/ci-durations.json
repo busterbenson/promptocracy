@@ -68,6 +68,8 @@
   "tests/spellbook.mjs": 1,
   "tests/spellbook-server.mjs": 30,
   "tests/spellbook-migration.mjs": 8,
+  "tests/resize-structure.mjs": 12,
+  "tests/catalog-art-scale-migration.mjs": 8,
   "tests/actions.mjs": 13.5,
   "tests/eras.mjs": 13.3,
   "tests/rule-numbers-worker.mjs": 13.1,

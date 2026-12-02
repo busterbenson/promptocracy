@@ -1,6 +1,6 @@
 // Helpers for a rule module's own tests:  import { makeCtx, island } from "promptocracy/engine/testing";
 // A test builds a board, calls a hook, and checks the answer. No Worker, no database.
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_SETTINGS, getSettings } from "../lib/settings.js";
@@ -49,7 +49,7 @@ export function makeCtx(o = {}) {
 /**
  * A game's files for its rulebook test: loadGame(import.meta.url) from rules/rulebook.test.ts reads RULES.md and
  * settings.json one folder up and loads every rules/<n>.ts. Game tests may not import node:fs, so this is how they
- * read their own game. Returns {rulesMd, settings, files, modules}. @rule 101
+ * read their own game. Returns {rulesMd, settings, files, modules, catalog} (catalog: the game's catalog.json entries, [] when it has none). @rule 101
  */
 export async function loadGame(testUrl) {
   const rulesDir = dirname(fileURLToPath(testUrl));
@@ -60,6 +60,7 @@ export async function loadGame(testUrl) {
   return {
     rulesMd: readFileSync(join(root, "RULES.md"), "utf8"),
     settings: JSON.parse(readFileSync(join(root, "settings.json"), "utf8")),
+    catalog: existsSync(join(root, "catalog.json")) ? JSON.parse(readFileSync(join(root, "catalog.json"), "utf8")) : [],
     files,
     modules,
   };

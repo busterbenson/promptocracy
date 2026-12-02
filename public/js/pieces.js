@@ -9,7 +9,7 @@ import { TRACED, ROLES, FIXED, CANVAS, HEIGHT, FIT, HALF_WIDTH, MID } from "./pi
 import { alphaMask, cutPage, opaqueBottom } from "./cutout.js";
 import { floorEllipse } from "./floor-ellipse.js";
 import { ART_ADDR, storedCut } from "./art-addr.js";
-import { SIZE_CLASSES, sizeClassOf, CREATURE_CLASS_TALL, STRUCTURE_CLASS_TALL, CLASS_MAX_ASPECT } from "./size-class.js";
+import { SIZE_CLASSES, sizeClassOf, CREATURE_CLASS_TALL, STRUCTURE_CLASS_TALL, CLASS_MAX_ASPECT, CLASS_FOOTPRINT, classFootprint, classesForSize, fitClass } from "./size-class.js";
 
 export const HW = 28, HH = HW * Math.sin(42 * Math.PI / 180), DEPTH = 9;   // a tile: half width, half height, slab depth
 
@@ -107,7 +107,7 @@ function stanceOf(o) {
   return sc ? { st: sc.stance, href: sc.href, stored: true } : { st: STANCE.get(o.art), href: cutHref(o.art), stored: false };
 }
 // The size classes (public/js/size-class.js): the entry's `art.scale`, sent by /api/board as `scale`.
-export { SIZE_CLASSES, sizeClassOf, CREATURE_CLASS_TALL, STRUCTURE_CLASS_TALL, CLASS_MAX_ASPECT };
+export { SIZE_CLASSES, sizeClassOf, CREATURE_CLASS_TALL, STRUCTURE_CLASS_TALL, CLASS_MAX_ASPECT, CLASS_FOOTPRINT, classFootprint, classesForSize, fitClass };
 export function creatureArtSVG(c, { part = "" } = {}) {
   if (!c || typeof c.art !== "string" || !ART_ADDR.test(c.art)) return null;
   const k = HH / HW, { st, href } = stanceOf(c);
@@ -177,11 +177,11 @@ export const STRUCTURE_FILL = 0.92;
 // 1.09 tall) and the Chest (0.99, 0.99) are under both caps, so they draw as before.
 export const STRUCTURE_MAX_WIDE = 1.2, STRUCTURE_MAX_TALL = 1.5;
 /** How much a structure's cut picture is scaled: by its floor ellipse and the two caps as above, or, when its entry has a size class, so that the figure from its top
- *  to its front edge is exactly the class's height in footprint widths (never wider than CLASS_MAX_ASPECT times that). */
+ *  to its front edge is exactly the class's height in TILE widths (an absolute height, whatever the footprint is; never wider than CLASS_MAX_ASPECT times that). */
 export function structureScale(o, st, wide) {
   const cls = sizeClassOf(o && o.scale);
   if (!cls) return Math.min(wide * STRUCTURE_FILL / (2 * st.rx), wide * STRUCTURE_MAX_WIDE / st.w, wide * STRUCTURE_MAX_TALL / (st.front - st.top));
-  const tall = wide * STRUCTURE_CLASS_TALL[cls];
+  const tall = 2 * HW * STRUCTURE_CLASS_TALL[cls];   // a tile's width, not `wide` (the entry's own footprint): one class is one height at every footprint
   return Math.min(tall / (st.front - st.top), tall * CLASS_MAX_ASPECT / st.w);
 }
 export function structureArt(o) {
