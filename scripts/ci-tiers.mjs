@@ -28,7 +28,7 @@ const MIN_SUITE_S = 1;
 export const CORE = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/ci-tiers.mjs",
   "tests/capabilities.mjs", "tests/rule-check.mjs", "tests/draft-check.mjs", "tests/draft-shape.mjs", "tests/draft-turn.mjs", "tests/rule-numbers.mjs",
   "tests/rule-numbers-worker.mjs", "tests/gremlin-rules.mjs", "tests/local-d1.mjs", "tests/e2e.mjs", "tests/board.mjs"];
-export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/death.mjs", "tests/move.mjs", "tests/structures.mjs", "tests/tiles.mjs", "tests/departures.mjs",
+export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-isolation.mjs", "tests/death.mjs", "tests/move.mjs", "tests/structures.mjs", "tests/tiles.mjs", "tests/departures.mjs",
   "tests/start.mjs", "tests/proposals.mjs", "tests/proposals-per-day.mjs", "tests/votes.mjs", "tests/moderator.mjs", "tests/builder.mjs", "tests/carry.mjs", "tests/replay-board.mjs",
   "tests/actions.mjs", "tests/chat.mjs", "tests/gremlin.mjs", "tests/gremlin-general.mjs", "tests/threads.mjs", "tests/entries.mjs", "tests/open-work.mjs",
   "tests/workshop.mjs", "tests/ticket-hold.mjs", "tests/notes.mjs", "tests/post-note.mjs", "tests/yours.mjs", "tests/history.mjs", "tests/eras.mjs",

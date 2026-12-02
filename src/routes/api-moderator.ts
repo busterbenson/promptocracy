@@ -95,7 +95,13 @@ export const pending = async (ctx: Ctx) => {
   }
   const notApplied = (await env.DB.prepare("SELECT number, day_ballot AS day, not_applied_reason AS reason FROM proposals WHERE game_id = ? AND status = 'not_applied' ORDER BY number").bind(game.id).all()).results;
   const owed: any = await env.DB.prepare("SELECT COUNT(*) AS n FROM escalations WHERE game_id = ? AND ruling_owed_at IS NOT NULL AND answered_at IS NULL").bind(game.id).first();
-  const processed = (await env.DB.prepare("SELECT n, status, commit_sha, tag FROM days WHERE game_id = ? AND status IN ('done', 'timed_out') ORDER BY n DESC LIMIT 3").bind(game.id).all()).results;
+  const processed = (await env.DB.prepare("SELECT n, status, commit_sha, tag FROM days WHERE game_id = ? AND status IN ('done', 'timed_out') ORDER BY n DESC LIMIT 3").bind(game.id).all()).results as any[];
+  // A night whose board skipped a rule or did not run (rule 107.6): History's lines for it, so the moderator tells Chalant (moderator/process-day.mjs boardNotices).
+  if (processed.length) {
+    const lines = (await env.DB.prepare(`SELECT day, text FROM events WHERE game_id = ? AND kind IN ('rule_skipped', 'board_failed') AND day IN (${processed.map(() => "?").join(", ")}) ORDER BY id`)
+      .bind(game.id, ...processed.map((d) => d.n)).all()).results as any[];
+    for (const d of processed) d.board_problems = lines.filter((l) => l.day === d.n).map((l) => l.text);
+  }
   return json({ game: { slug: game.slug, repo: game.repo, status: game.status, day: game.day, rules_day: game.rules_day }, now: nowIso(nowMs), job, not_applied: notApplied, processed, rulings_owed: Number(owed?.n) || 0 });
 };
 

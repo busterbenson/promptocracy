@@ -56,8 +56,27 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
   const occupied = (x, y, z) => [...P.values()].some(here(x, y, z)) || C.some((c) => !c.gone && here(x, y, z)(c));
   /** @rule 603.2 */
   const live = (cid) => C.find((c) => c.id === cid && !c.gone);
+  // Everything `apply` changes, so a list the board refuses partway can be undone: `apply` is all or nothing, and a night rule that is skipped (src/engine/hooks.js) leaves
+  // no half of its effects on the board.
+  /** @rule 602.6 */
+  const save = () => ({ P: [...P.entries()].map(([k, p]) => [k, { ...p, items: { ...p.items } }]), C: C.map((c) => ({ ...c })), SP: SP.map((x) => ({ ...x })), S: S.map((x) => ({ ...x })),
+    ops: [...ops], died: [...died], rose: [...rose], blocked: [...blocked], once: [...once], id, tmpId });
+  /** @rule 602.6 */
+  const restore = (k) => {
+    P.clear(); for (const [ref, p] of k.P) P.set(ref, p);
+    C.splice(0, C.length, ...k.C); SP.splice(0, SP.length, ...k.SP); S.splice(0, S.length, ...k.S);
+    ops.splice(0, ops.length, ...k.ops); died.splice(0, died.length, ...k.died); rose.splice(0, rose.length, ...k.rose);
+    blocked.clear(); for (const b of k.blocked) blocked.add(b);
+    once.clear(); for (const o of k.once) once.add(o);
+    id = k.id; tmpId = k.tmpId;
+  };
   /** @rule 602.4, 603.1, 603.3 */
   function apply(effects) {
+    const before = save();
+    try { applyEach(effects); } catch (e) { restore(before); throw e; }
+  }
+  /** @rule 602.4, 603.1, 603.3 */
+  function applyEach(effects) {
     for (const e of effects) {
       switch (e.type) {
         case "appear": {
@@ -170,6 +189,11 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           }
           break;
         }
+        case "log": {
+          // A night rule's own History line (Rickshaw 516.2, "told in the night's log"): written as the rule wrote it, in the night's order. Changes nothing on the board.
+          ops.push({ op: "log", text: e.template, rule: e.rule ?? null });
+          break;
+        }
         case "rise": {
           const p = P.get(e.player);
           if (!p || p.state !== "dead") throw new Error(`rise: ${e.player} is not a dead player`);
@@ -221,8 +245,10 @@ export function applyBoard({ effects, ...init }) {
  * the next is given `makeContext({...base, ...board.snapshot()})`: the board as that rule's predecessors left it (their steps, appearances with their ids, moves, bites, deaths,
  * risings and structures placed). `base` is every ctx option that is not the board (day, now, settings, catalog, tiles, rng ...), so the rng, the settings and the catalog
  * are the ones every rule has always shared. Returns the rules' effects joined in order, validated as `rules.night` does; the board has all of them applied, which is the same
- * as applying that list once. @rule 602.6
+ * as applying that list once. `skip({rule, stage, message})`, when given, isolates each rule: one whose code throws, whose effects the night refuses or whose effects the
+ * board refuses is skipped for the night (none of its effects are on the board, `apply` is all or nothing) and the next rule plans from the board as it stood before it.
+ * @rule 602.6
  */
-export function runNight(rules, board, { ctx, base, info }) {
-  return rules.night(ctx, info, (effects) => { board.apply(effects); return makeContext({ ...base, ...board.snapshot() }); });
+export function runNight(rules, board, { ctx, base, info, skip }) {
+  return rules.night(ctx, info, (effects) => { board.apply(effects); return makeContext({ ...base, ...board.snapshot() }); }, skip);
 }

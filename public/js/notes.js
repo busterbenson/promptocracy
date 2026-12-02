@@ -1,6 +1,6 @@
 // The Notes page (rule 805.1): notes anyone in the game can read, comments under them (one level), and a form for a signed-in player. Read /api/notes, post to it.
 //   const N = createNotes({ api, me, pill, rpill, when, panel, redraw })
-//     me()       the signed-in player or null (a visitor has no form)     pill(by)   the player pill     rpill(n)   a rule pill     when(iso)   a short date
+//     me()       the signed-in player or null (a visitor, or someone signed in who has not joined, has no form)     pill(by)   the player pill     rpill(n)   a rule pill     when(iso)   a short date
 //     panel()    the element the page is drawn into (its clicks and typing are handled here)     redraw()   called after a change that moved the page
 //   N.load()   reads the newest notes      N.html()   the page      N.count()   how many notes are shown (the tab's count)
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -84,9 +84,9 @@ export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
     const form = me()
       ? `<div class="pf nbform"><label for="nbNote">Note</label><textarea id="nbNote" rows="3" maxlength="2000"${off() ? " disabled" : ""}>${esc(S.note)}</textarea>${reason()}<div class="row"><button class="btn small ghost" type="button" data-nb="note"${off() ? " disabled" : ""}>Post</button></div></div>`
       : "";
-    const list = S.data.notes.length ? `<ul class="nlist">${S.data.notes.map(note).join("")}</ul>` : "";
+    const list = S.data.notes.length ? `<ul class="nlist">${S.data.notes.map(note).join("")}</ul>` : `<p class="nempty" role="img" aria-label="No notes"></p>`;   // an empty slot, drawn dashed like Propose's: no sentence
     const rest = S.data.next != null ? `<button type="button" class="linkbtn" data-nb="more">Earlier notes</button>` : "";
-    return `<div class="notes">${form}${list}${rest}${S.err ? `<p class="notice err" role="alert">${esc(S.err)}</p>` : ""}</div>`;
+    return `<div class="npage">${form}${list}${rest}${S.err ? `<p class="notice err" role="alert">${esc(S.err)}</p>` : ""}</div>`;
   }
 
   /** @rule 805.1 */
