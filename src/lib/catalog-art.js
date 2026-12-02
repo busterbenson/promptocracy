@@ -11,6 +11,19 @@ const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 export const MADE_BY = /^([PW])([1-9]\d{0,5})$/;
 /** The most characters of the words that made an entry that the writer is shown. */
 export const MAX_SOURCE = 600;
+/** The operator's note on a redraw (`scripts/catalog-art.mjs --redraw ... --note`, a body `note` on a forced catalog-art call): at most this many characters. It is operator text, not a
+ *  player's, so it is longer than a ticket's redraw note (MAX_NOTE, 200) but still capped; it reaches the model only in the rewrite's question, as data, and nothing keeps it. */
+export const MAX_OPERATOR_NOTE = 400;
+/** The note out of a request body: {note} ("" when there is none) or {error}. A note goes only with `force` (a redraw), is a string, and is one line of at most MAX_OPERATOR_NOTE characters. */
+export function readOperatorNote(body) {
+  if (body?.note === undefined || body.note === null) return { note: "" };
+  if (typeof body.note !== "string") return { error: "note must be text." };
+  const note = body.note.replace(/\s+/g, " ").trim();
+  if (!note) return { error: "note is empty: say what to change, or leave it out." };
+  if (note.length > MAX_OPERATOR_NOTE) return { error: `Keep the note to ${MAX_OPERATOR_NOTE} characters.` };
+  if (body.force !== true) return { error: "A note goes with force: it says what to change in a redraw." };
+  return { note };
+}
 
 /**
  * The entry as the moderator sends it, cleaned: {entry: {id, name, kind, madeBy, attrs}} or {error}. Only what a drawing reads is kept (a structure's

@@ -6,9 +6,11 @@
 // never redrawn by itself; the operator's `force` is the only redo.
 import { artCostMicro, artKey, isNano, DRAWING_STALE_MS, REWRITE_MODEL, REWRITE_TIMEOUT_MS, plainReason, sha256Hex } from "./art.js";
 import { CHECK_FAILED, CUT_JUDGED, makePicture, modelOf, overBudget } from "./art";
+import { MAX_PROMPT } from "./art.js";
+import { rewriteFor } from "./art-check";
 import { CUT_FAILED, ensureCut } from "./art-cuts";
 import { callModel, logCall } from "./agent";
-import { CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, MADE_BY, WRITE_SCHEMA, WRITE_SYSTEM, classifyAsk, fallbackPrompt, readClass, readEntry, readWritten, writeAsk } from "./catalog-art.js";
+import { CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, MADE_BY, WRITE_SCHEMA, WRITE_SYSTEM, classifyAsk, fallbackPrompt, readClass, readEntry, readOperatorNote, readWritten, writeAsk } from "./catalog-art.js";
 import { clockNow, timeZoneOf } from "./day";
 import { fitClass, sizeClassOf } from "../../public/js/size-class.js";
 import { Ctx, Env, json, nowIso, readJson } from "./util";
@@ -60,10 +62,14 @@ const replyOf = (row: any, extra: any = {}) => ({
 });
 
 /**
- * POST /<slug>/api/moderator/catalog-art {entry: {id, name, kind, madeBy, attrs}, force?}: draws one catalog entry that has no drawing. Answers
+ * POST /<slug>/api/moderator/catalog-art {entry: {id, name, kind, madeBy, attrs}, force?, note?, prompt?}: draws one catalog entry that has no drawing. Answers
  * {id, key, prompt, look, verdict, reason, existing}: `key` is the picture's hash (art/<key>), what the entry's `art.saved` names. An entry that is
  * already drawn answers with its stored key and draws nothing (a second call costs nothing), unless `force`. 503 over the month's budget, 409 when a
- * call for the entry is out, 502 when the image model drew nothing (the entry stays undrawn, the row says why). Bearer-token only. @rule 701.6
+ * call for the entry is out, 502 when the image model drew nothing (the entry stays undrawn, the row says why). Bearer-token only.
+ * A forced redraw may carry `note` (the operator's words on what to change, at most MAX_OPERATOR_NOTE characters; `prompt` is the entry's current art prompt, which the
+ * moderator reads from the catalog): the entry's new art prompt is then the player's Redraw rewrite (`rewriteFor`, rule 801.11) of that prompt (else the row's last one,
+ * else the writer's) with the note, drawn instead of the writer's. The note goes to the rewrite's question and nowhere else: it is not stored, not logged and not echoed;
+ * a rewrite that fails draws nothing (502). @rule 701.6, 801.11
  */
 export async function catalogArt(ctx: Ctx): Promise<Response> {
   const { env } = ctx, game = ctx.data.game!;
@@ -71,6 +77,9 @@ export async function catalogArt(ctx: Ctx): Promise<Response> {
   const read = readEntry(body?.entry);
   if (read.error) return json({ error: read.error }, 400);
   const e: Entry = read.entry, force = body?.force === true;
+  const asked = readOperatorNote(body);
+  if (asked.error) return json({ error: asked.error }, 400);
+  const operatorNote = asked.note;
   const nowMs = await clockNow(env), tz = timeZoneOf(game);
   const have: any = await env.DB.prepare("SELECT * FROM catalog_art WHERE game_id = ? AND entry_id = ?").bind(game.id, e.id).first();
   if (have && have.state === "done" && have.hash && !force && have.name === e.name && have.kind === e.kind && (await env.ART.head(artKey(have.hash)))) return json(replyOf(have, { existing: true }));
@@ -89,6 +98,13 @@ export async function catalogArt(ctx: Ctx): Promise<Response> {
   };
   try {
     const w = await writeFor(env, game, tz, e, await sourceOf(env, game, e.madeBy));
+    if (operatorNote) {
+      // the operator's redraw note, folded in exactly as a player's Redraw note is (rewriteFor, rule 801.11): the entry's current prompt, changed only where the note asks
+      const current = String(body?.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_PROMPT) || String(have?.prompt ?? "") || w.prompt;
+      const rw = await rewriteFor(env, game, tz, null, { kind: e.kind, name: e.name, prompt: current, why: "", note: operatorNote });
+      if (!rw.ok) return fail(`rewrite: ${rw.reason}`);   // nothing is drawn, nothing is billed
+      w.prompt = rw.prompt;
+    }
     const out = await makePicture(env, { game, tz, playerId: null, kind: e.kind, attrs: e.attrs, prompt: w.prompt });
     drew = true;
     const hash = await sha256Hex(out.made.bytes);

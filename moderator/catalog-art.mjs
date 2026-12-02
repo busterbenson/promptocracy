@@ -33,15 +33,17 @@ export function lackingArt(catalog) {
 }
 
 /** What the Worker is sent for an entry: its identity and the attrs a drawing reads, nothing else. @rule 701.6 */
+/** The art prompt the entry's current default drawing was made from (its `art.saved` record), "" when there is none: the text a redraw note changes. */
+export const promptOf = (e) => { const d = e?.art?.saved?.find((x) => x?.key === e.art.default) ?? e?.art?.saved?.[0]; return typeof d?.prompt === "string" ? d.prompt.replace(/\s+/g, " ").trim().slice(0, 300) : ""; };
 export const entryToSend = (e) => ({ id: e.id, name: e.name, kind: e.kind, madeBy: e.madeBy ?? null, attrs: isObj(e.attrs) ? e.attrs : {} });
 
 /**
  * The pass. `call(entry)` asks the Worker and returns {status, body}; `left()` is the time left before the night's claim (ms); `git(args, dir)` and
  * `check(dir)` are process-day's (check returns {ok, out}). Returns {drawn: [{id, name, key, verdict, reason}], failed: [{id, name, error}],
  * deferred: [id], skipped: [id], commit: sha | null, error?: text} (error: the checks refused the result; catalog.json was put back).
- * `only` (a list of ids) limits it to those entries; `redraw` (ids) draws those entries again although they have a drawing (the operator's redo, the Worker's `force`). `day` rotates the queue when the cap bites (see below). `stage` draws (the Worker stores each picture and remembers it, so asking again later is free) but writes and commits nothing: the operator looks first. With dryRun it asks nothing and writes nothing: {would: [{id, name, kind, madeBy}], skipped}. @rule 701.6
+ * `only` (a list of ids) limits it to those entries; `redraw` (ids) draws those entries again although they have a drawing (the operator's redo, the Worker's `force`); `note` (operator text, redraws only) says what to change: it goes to the Worker with the entry's current art prompt, which folds it into the new prompt as a player's Redraw note is (rule 801.11), and is kept nowhere here. `day` rotates the queue when the cap bites (see below). `stage` draws (the Worker stores each picture and remembers it, so asking again later is free) but writes and commits nothing: the operator looks first. With dryRun it asks nothing and writes nothing: {would: [{id, name, kind, madeBy}], skipped}. @rule 701.6
  */
-export async function catalogArtPass({ dir, call, left = () => Infinity, git, check, log = () => {}, dryRun = false, max = MAX_DRAWS, minLeftMs = MIN_LEFT_MS, only = null, stage = false, day = 0, redraw = null }) {
+export async function catalogArtPass({ dir, call, left = () => Infinity, git, check, log = () => {}, dryRun = false, max = MAX_DRAWS, minLeftMs = MIN_LEFT_MS, only = null, stage = false, day = 0, redraw = null, note = "" }) {
   const path = join(dir, "catalog.json");
   let catalog;
   try { catalog = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : []; } catch { return { drawn: [], failed: [], deferred: [], skipped: [], commit: null, error: "catalog.json could not be read" }; }
@@ -59,7 +61,7 @@ export async function catalogArtPass({ dir, call, left = () => Infinity, git, ch
   for (const e of order) {
     if (stop || drawn.length + failed.length >= max || left() < minLeftMs) { deferred.push(e.id); continue; }
     let r;
-    try { r = await call(entryToSend(e), !!again); } catch (err) { r = { status: 0, body: { error: String(err?.message || err) } }; }
+    try { r = await call(entryToSend(e), !!again, again && note ? { note, prompt: promptOf(e) } : undefined); } catch (err) { r = { status: 0, body: { error: String(err?.message || err) } }; }
     if (r.status === 200 && KEY.test(String(r.body?.key ?? ""))) {
       const prompt = String(r.body.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
       const kept = again && Array.isArray(e.art?.saved) ? e.art.saved.filter((d) => d?.key !== r.body.key) : [];
