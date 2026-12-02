@@ -1463,6 +1463,17 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
     check("catalog art: with three entries and a cap of one, nights 1, 2, 3 and 4 try I2, I3, I1, I2: every entry gets its turn", J([await tried(1), await tried(2), await tried(3), await tried(4)]) === J(["I2", "I3", "I1", "I2"]));
     check("catalog art: under the cap the order is the catalog's, whatever the day", J(await (async () => { const ids = []; await catalogArtPass({ dir: dirR, call: async (e) => { ids.push(e.id); return { status: 502, body: { error: "x" } }; }, git: (a, cwd) => g(a, cwd), check: () => ({ ok: true }), max: 6, day: 2 }); return ids; })()) === J(["I1", "I2", "I3"]));
   }
+  {
+    // the claim is refused after the push: main holds the proposal AND its art commit. The next run reverts what D1 lists as not applied: the art
+    // commit goes first (it edits the entries the proposal added, so the proposal's revert would conflict), then the proposal; nothing wedges.
+    const tr = await night({ ...proposal({ catalogArt: drawn(), refuseClaim: true }), opts: { audit: false, catalogArt: true } });
+    check("catalog art: (a refused claim leaves the proposal and its art commit on main)", tr.r.status === "claim_refused" && /^Catalog art: I1, S1$/.test(log(tr.repo.bare)[0]) && /^P4: /.test(log(tr.repo.bare)[1]), J(log(tr.repo.bare).slice(0, 3)));
+    const t2 = await night({ scenario: { apply: {} }, state: { job: null, not_applied: [{ number: 4, day: 1, reason: "the claim was refused" }], processed: [{ n: 1, status: "timed_out", commit_sha: null }] }, opts: { repo: tr.repo } });
+    const top = log(tr.repo.bare), all = g(["log", "-3", "--format=%B%x1e", "main"], tr.repo.bare);
+    check("catalog art: the next run reverts the art commit and then the proposal (two revert commits, each with its trailer), leaves the catalog as it was, and does not fail", t2.r.status === "idle" && t2.r.reconciled && /^Revert P4: not applied/.test(top[0]) && /^Revert catalog art: I1, S1/.test(top[1]) && /^Reverts-Proposal: P4$/m.test(all) && /^Reverts-Catalog-Art: [0-9a-f]{40}$/m.test(all) && J(mainCatalog(tr)) === J([]), J([t2.r, top.slice(0, 4), mainCatalog(tr)]));
+    const t3 = await night({ scenario: { apply: {} }, state: { job: null, not_applied: [{ number: 4, day: 1, reason: "x" }], processed: [{ n: 1, status: "timed_out" }] }, opts: { repo: tr.repo } });
+    check("catalog art: a second reconcile reverts nothing more", !t3.r.reconciled && log(tr.repo.bare).filter((x) => /^Revert /.test(x)).length === 2);
+  }
   const t3 = await night({ ...proposal({ catalogArt: drawn() }), opts: { audit: false, catalogArt: true, dryRun: true } });
   check("catalog art: a dry run of the night asks the Worker nothing and writes no art", (t3.state.artCalls ?? []).length === 0 && t3.r.status === "dry-run");
   const t4 = await night({ ...proposal({ catalogArt: drawn() }) });

@@ -53,10 +53,13 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
       // the pictures, to look at: the Worker serves each stored one to the bearer token only
       mkdirSync(stage, { recursive: true });
       for (const d of r.drawn) {
-        const pic = await fetchFn(`${base}/catalog-art/${d.id}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
-        if (!pic.ok) throw new Error(`the picture of ${d.id} answered ${pic.status}`);
-        d.file = join(stage, `${d.id}.png`);
-        writeFileSync(d.file, Buffer.from(await pic.arrayBuffer()));
+        try {
+          const pic = await fetchFn(`${base}/catalog-art/${d.id}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+          if (!pic.ok) throw new Error(`answered ${pic.status}`);
+          const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[pic.headers.get("content-type")] ?? "png";
+          d.file = join(stage, `${d.id}.${ext}`);
+          writeFileSync(d.file, Buffer.from(await pic.arrayBuffer()));
+        } catch (e) { r.failed.push({ id: d.id, name: d.name, error: `drawn, but its picture could not be saved here: ${e.message}` }); }   // one picture's trouble does not lose the report
       }
       return { ...r, staged: true, tag: null, deployed: false };
     }

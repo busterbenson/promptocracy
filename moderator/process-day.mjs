@@ -539,6 +539,23 @@ export function proposalCommits(dir) {
   return { applied, reverted, reverts };
 }
 
+/**
+ * The "Catalog art" commits (rule 701.6) above `sha` on HEAD that have not been reverted, newest first: [{sha, ids}]. A revert of an older commit that
+ * added catalog entries conflicts with them, so the reconcile takes them off first. @rule 701.6
+ */
+export function catalogArtCommitsAbove(dir, sha) {
+  const log = git(["log", "--format=%H%x1f%B%x1e", `${sha}..HEAD`], dir, { allowFail: true }) ?? "";
+  const reverted = new Set(), out = [];
+  for (const rec of log.split("\x1e").map((x) => x.trim()).filter(Boolean)) {
+    const [h, body] = rec.split("\x1f");
+    const rv = /^Reverts-Catalog-Art: ([0-9a-f]{40})$/m.exec(body ?? "");
+    if (rv) { reverted.add(rv[1]); continue; }
+    const ca = /^Catalog-Art: (.+)$/m.exec(body ?? "");
+    if (ca && !reverted.has(h)) out.push({ sha: h, ids: ca[1].split(",").map((x) => x.trim()).filter(Boolean) });
+  }
+  return out;
+}
+
 // ---- the model call ----------------------------------------------------------------------------------------------
 // ONE `claude -p` call: no shell, no web, no MCP, file tools confined to `cwd`, user settings (hooks) not loaded, and
 // an environment with nothing secret in it. Killed at the budget. Returns {ok, timedOut, out}.
@@ -1692,7 +1709,20 @@ async function runPass(opts) {
       if (git(["diff-tree", "--quiet", "--no-commit-id", "-r", `${u.sha}^`, u.sha], dir, { allowFail: true }) !== null) { git(["commit", "-q", "--allow-empty", "-m", u.msg], dir); log(u.event); pushed = true; continue; }
       if (git(["revert", "--no-edit", u.sha], dir, { allowFail: true }) === null) {
         git(["revert", "--abort"], dir, { allowFail: true });
-        throw new Error(`could not revert ${u.what} (${u.sha.slice(0, 7)}) cleanly`);
+        // A "Catalog art" commit on top of it (rule 701.6) edits the entries it added, so the revert conflicts: take those drawings off first,
+        // newest first (they are drawn again for free, the Worker remembers them), then the proposal or ticket. Anything else is a real conflict.
+        const arts = catalogArtCommitsAbove(dir, u.sha);
+        let again = null;
+        for (const a of arts) {
+          if (git(["revert", "--no-edit", a.sha], dir, { allowFail: true }) === null) { git(["revert", "--abort"], dir, { allowFail: true }); again = null; break; }
+          git(["commit", "-q", "--amend", "-m", `Revert catalog art: ${a.ids.join(", ")}\n\nThe night it was drawn on did not go live; the next night puts the drawings back.\n\nReverts-Catalog-Art: ${a.sha}`], dir);
+          log({ event: "reconciled", art: a.ids, reverted: a.sha });
+          again = true;
+        }
+        if (!again || git(["revert", "--no-edit", u.sha], dir, { allowFail: true }) === null) {
+          git(["revert", "--abort"], dir, { allowFail: true });
+          throw new Error(`could not revert ${u.what} (${u.sha.slice(0, 7)}) cleanly`);
+        }
       }
       git(["commit", "-q", "--amend", "-m", u.msg], dir);
       log(u.event);

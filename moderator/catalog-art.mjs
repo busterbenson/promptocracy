@@ -73,7 +73,7 @@ export async function catalogArtPass({ dir, call, left = () => Infinity, git, ch
   writeFileSync(path, `${JSON.stringify(catalog, null, 2)}\n`);
   const chk = check(dir);
   if (!chk.ok) {
-    git(["checkout", "--", "catalog.json"], dir);
+    git(["checkout", "HEAD", "--", "catalog.json"], dir);
     log({ event: "catalog_art_refused", detail: String(chk.out ?? "").slice(-300) });
     return { drawn: [], failed: [...failed, ...drawn.map((d) => ({ id: d.id, name: d.name, error: "the checks refused the catalog with its drawing" }))], deferred, skipped: skipped.map((e) => e.id), commit: null, error: `the checks refused it: ${String(chk.out ?? "").slice(-200)}` };
   }
