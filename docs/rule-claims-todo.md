@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-217 of 735 functions outside `src/engine/` are unclaimed.
+227 of 751 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -152,12 +152,14 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 113: `vd`
 - line 232: `put`
 
-## src/lib/gremlin.js (4)
+## src/lib/gremlin.js (6)
 
 - line 156: `who`
 - line 396: `def`
 - line 471: `readGremlinAnswer`
-- line 608: `clip`
+- line 581: `threadSystemStatic`
+- line 615: `clip`
+- line 618: `who`
 
 ## src/lib/history.js (1)
 
@@ -249,6 +251,17 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 128: `getSettings`
 - line 142: `settingsForSize`
 
+## src/lib/thread.ts (8)
+
+- line 52: `reserveFor`
+- line 79: `load`
+- line 80: `write`
+- line 119: `load`
+- line 130: `write`
+- line 147: `as`
+- line 152: `load`
+- line 167: `write`
+
 ## src/lib/tickets.js (1)
 
 - line 273: `pts`
@@ -335,7 +348,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-notes.ts (1)
 
-- line 22: `noNotes`
+- line 24: `noNotes`
 
 ## src/routes/api-notifications-read.ts (1)
 

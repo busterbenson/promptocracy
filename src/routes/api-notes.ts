@@ -2,20 +2,22 @@
 // 404 "There are no notes in this game." otherwise. The site stores and shows the posts; the game's rules only decide which players may post (rule code never reads a post).
 //   GET  /<slug>/api/notes[?before=<id>]       PUBLIC, like a ticket's discussion: {notes: [{id, author, by, body, day, at, comments: [...]}], next, count, can: {post: {allowed, reason?, locked?}}}.
 //                                              30 notes a page, newest first; each note's comments oldest first; hidden posts left out. `by` is {name, color} for a player, null for Gremlin or Chalant. Never a player id or email.
-//   POST /<slug>/api/notes {body}              a signed-in player leaves a note (1..2000 characters).
+//   POST /<slug>/api/notes {body}              a signed-in player leaves a note (1..2000 characters). A note or comment that names Gremlin is answered by him (rule 805.2, src/lib/thread.ts): the
+//                                              answer lands later as a `gremlin` comment under the note (`reply_to` = the post he answers); until then the poster's page marks that post `reply_pending`.
 //   POST /<slug>/api/notes/<id>/comments {body}  a comment under a note: one level, no comment on a comment.
 //   POST /<slug>/api/moderator/notes {body, note?}   Chalant's note, or a comment under `note` (bearer token; the midnight lock does not stop him, the night works then).
-//   POST /<slug>/api/moderator/notes/<id>/hide        the moderator hides a note or comment (rule 805.2); soft, reversible by hand (hidden_at).
+//   POST /<slug>/api/moderator/notes/<id>/hide        the moderator hides a note or comment (rule 805.3); soft, reversible by hand (hidden_at).
 // A player's post goes through the same checks in this order: sign-in, hasNotes, the text, the rule's postNote, the midnight lock (rule 107.1, read here and again inside the INSERT so a post that
 // races midnight cannot land after it). End turn does not stop a post. A game that is over does (409).
 import { getPlayer } from "../lib/auth";
 import { clockNow, isLocked, loadToday, lockMessage } from "../lib/day";
 import { lockOpenBinds, lockOpenSql } from "../lib/day-gate.js";
 import { checkPostNote, hasNotes, lightContext } from "../engine/host";
+import { PENDING_SHOWN_MS, finishNoteReply, reserveNoteReply } from "../lib/thread";
 import { readPost } from "../lib/tickets.js";
 import { refusalBody } from "../lib/turn";
 import { authorized } from "./api-moderator";
-import { Ctx, colorOf, json, nowIso, readJson } from "../lib/util";
+import { Ctx, Env, colorOf, json, nowIso, readJson } from "../lib/util";
 
 const PAGE = 30;
 const NONE = "There are no notes in this game.";
@@ -34,15 +36,25 @@ async function canPost(env: Env, game: any, player: any, nowMs: number): Promise
   return "error" in r ? { allowed: false, reason: r.error } : { allowed: true };
 }
 
-/** One post as the page shows it. Never a player id. @rule 805.1 */
-const shape = (r: any) => ({
+/** One post as the page shows it. Never a player id. `reply_pending`: Gremlin is answering this post (the viewer's own, 805.2). @rule 805.1, 805.2 */
+const shape = (r: any, pending: Set<number>) => ({
   id: r.id,
   author: r.author_kind,
   by: r.author_kind === "player" && r.name ? { name: r.name, color: colorOf(r.color) } : null,
   body: r.body,
   day: r.day,
   at: r.at,
+  reply_to: r.reply_to ?? null,
+  reply_pending: pending.has(r.id),
 });
+
+/** The viewer's own posts Gremlin is answering right now: reservations of the last minute still pending, keyed "N<post id>". Nobody else's, and no player text. @rule 805.2 */
+async function pendingFor(env: Env, game: any, player: any, nowMs: number): Promise<Set<number>> {
+  if (!player) return new Set();
+  const rows = (await env.DB.prepare("SELECT reason FROM agent_calls WHERE game_id = ? AND player_id = ? AND agent = 'gremlin' AND purpose = 'thread' AND outcome = 'pending' AND reason LIKE 'N%' AND at > ?")
+    .bind(game.id, player.id, nowIso(nowMs - PENDING_SHOWN_MS)).all()).results as any[];
+  return new Set(rows.map((r) => Number(String(r.reason).slice(1))).filter((n) => n > 0));
+}
 
 /** The page of notes: the newest top-level notes first, each with every comment. @rule 805.1 */
 async function view(env: Env, game: any, player: any, nowMs: number, before: number | null) {
@@ -51,13 +63,14 @@ async function view(env: Env, game: any, player: any, nowMs: number, before: num
      WHERE n.game_id = ? AND n.parent_id IS NULL AND n.hidden_at IS NULL AND n.id < ? ORDER BY n.id DESC LIMIT ?`,
   ).bind(game.id, before ?? 2 ** 53 - 1, PAGE + 1).all()).results as any[];
   const shown = rows.slice(0, PAGE);
+  const pending = await pendingFor(env, game, player, nowMs);
   const comments = shown.length ? ((await env.DB.prepare(
-    `SELECT n.id, n.parent_id, n.author_kind, n.body, n.day, n.at, p.display_name AS name, p.color FROM notes n LEFT JOIN players p ON p.game_id = n.game_id AND p.id = n.player_id
+    `SELECT n.id, n.parent_id, n.reply_to, n.author_kind, n.body, n.day, n.at, p.display_name AS name, p.color FROM notes n LEFT JOIN players p ON p.game_id = n.game_id AND p.id = n.player_id
      WHERE n.game_id = ? AND n.hidden_at IS NULL AND n.parent_id IN (${shown.map(() => "?").join(",")}) ORDER BY n.id`,
   ).bind(game.id, ...shown.map((r) => r.id)).all()).results as any[]) : [];
   const count = ((await env.DB.prepare("SELECT COUNT(*) AS n FROM notes WHERE game_id = ? AND parent_id IS NULL AND hidden_at IS NULL").bind(game.id).first()) as any).n as number;
   return {
-    notes: shown.map((r) => ({ ...shape(r), comments: comments.filter((c) => c.parent_id === r.id).map(shape) })),
+    notes: shown.map((r) => ({ ...shape(r, pending), comments: comments.filter((c) => c.parent_id === r.id).map((c) => shape(c, pending)) })),
     next: rows.length > PAGE ? shown[shown.length - 1].id : null,
     count,
     can: { post: await canPost(env, game, player, nowMs) },
@@ -120,6 +133,9 @@ async function playerPost(ctx: Ctx, parent: number | null) {
   if (g.status === "playing" && day && isLocked(g, day, nowMs)) return json(refusalBody({ status: 423, error: lockMessage(day.n), processing_day: day.n }), 423);
   const res = await insert(env, g, { parent, kind: "player", playerId: player.id, body: r.body, nowMs, locked: true });
   if (!(res?.meta?.changes > 0)) return whyNot(env, g, parent, nowMs);
+  // Gremlin answers a post that names him (rule 805.2), after this returns: it counts as one of the poster's messages to him (106.7) and at the cap there is no answer and nothing said.
+  const reserved = await reserveNoteReply(env, g, player, Number(res.meta.last_row_id), r.body, nowMs);
+  if (reserved !== null) ctx.waitUntil(finishNoteReply(env, g, player, Number(res.meta.last_row_id), reserved, nowMs));
   return json({ ok: true, ...(await view(env, g, player, nowMs, null)) });
 }
 
@@ -152,7 +168,7 @@ export const chalant = async (ctx: Ctx) => {
   return json({ ok: true, id: Number(res.meta.last_row_id) });
 };
 
-/** POST /api/moderator/notes/<id>/hide: the moderator hides a note or comment that breaks rule 802.1 (805.2). Hiding a note hides its comments from the page too (they hang under it). @rule 805.2 */
+/** POST /api/moderator/notes/<id>/hide: the moderator hides a note or comment that breaks rule 802.1 (805.3). Hiding a note hides its comments from the page too (they hang under it). @rule 805.3 */
 export const hide = async (ctx: Ctx) => {
   if (!(await authorized(ctx))) return json({ error: "Not authorized." }, 401);
   const { env } = ctx, game = ctx.data.game!;

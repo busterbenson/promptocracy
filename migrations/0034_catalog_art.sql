@@ -1,5 +1,5 @@
 -- A drawing for a catalog entry that has none, however it was made (rules 701.1, 701.6; src/lib/catalog-art.ts).
--- Numbered 0033: after Notes (0032).
+-- Numbered 0034: after notes.reply_to (0033).
 --
 -- An entry a proposal adds to catalog.json has no ticket, so none of the ticket tables (art_refs, art_draws: ticket_id NOT NULL) can hold its drawing.
 -- The moderator's catalog-art pass asks the Worker to draw one entry at a time; this table is that call's record and its memory: one row per game and
