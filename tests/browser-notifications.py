@@ -49,7 +49,13 @@ with sync_playwright() as p:
                 # Buster 2026-12-01: the badge counts only what you haven't read. Opening the bell marks what it shows as read at once, so leaving the
                 # panel open and coming back later (a phone switching apps, a reload) doesn't bring the badge back. Fails on f7bbb86 (read only on close).
                 had = page.locator("#badge").is_visible()
-                open_bell(page)
+                # the first notifications load is slow and the bell is opened before it comes back (Codex P2 on #195): what then shows is marked read too
+                def slow(route):
+                    import time; time.sleep(1.5); route.continue_()
+                page.route("**/api/notifications", slow)
+                page.reload(wait_until="domcontentloaded"); page.wait_for_selector("#bell")
+                page.click("#bell"); page.wait_for_selector("#notes .nrow", timeout=15000)
+                page.unroute("**/api/notifications")
                 tinted = page.locator("#notes li.unread").count()
                 page.wait_for_timeout(600)
                 page.reload(wait_until="domcontentloaded"); page.wait_for_selector("#bell"); page.wait_for_timeout(600)

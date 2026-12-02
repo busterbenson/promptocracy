@@ -237,6 +237,8 @@ import { createNotes } from "/js/notes.js";
     NOTES = { list: r.data.notifications, unread: $("notes-panel").hidden ? r.data.unread : NOTES.unread };
     if (!$("notes-panel").hidden) NOTES.list = r.data.notifications.map(n => n);
     drawNotes(); drawWho();
+    // the bell opened before this load came back (or new rows arrived while it is open): what it now shows is marked read too (Codex P2 on #195)
+    if (!$("notes-panel").hidden && NOTES.list.some(n => !n.read_at && !FRESH.has(n.id))) markShownRead();
   }
   function drawNotes() {
     $("notes").innerHTML = NOTES.list.length ? NOTES.list.map(n => {
