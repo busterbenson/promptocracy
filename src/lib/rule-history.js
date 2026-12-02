@@ -155,8 +155,11 @@ export function diffBooks(before, after) {
   for (const { g, f } of pairs) {
     if (usedG.has(g.num) || usedF.has(f.num) || g.num === f.num) continue;
     usedG.add(g.num); usedF.add(f.num);
+    // what else changed in the same commit (the words, the title, the mark), read with the old clauses under their new numbers
+    const moved = { ...g.rule, num: f.num, clauses: new Map([...g.rule.clauses].map(([l, t]) => [l.startsWith(g.num + ".") ? f.num + l.slice(g.num.length) : l, t])) };
+    const edits = ruleChanges(moved, f.rule);
     events.push({ num: g.num, kind: "moved", what: `Moved to ${f.num}`, changes: [], moved_to: f.num });
-    events.push({ num: f.num, kind: "added", what: `Moved here from ${g.num}`, changes: [], moved_from: g.num });
+    events.push({ num: f.num, kind: "added", what: `Moved here from ${g.num}${edits.length ? "; " + summarize(edits).what : ""}`, changes: edits, moved_from: g.num });
   }
   // The number kept and the rule it names did not: one line, not a repeal and an addition under one number.
   for (const g of gone) {

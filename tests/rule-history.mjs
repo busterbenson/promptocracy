@@ -113,6 +113,15 @@ console.log("a number that already has a history");
   const seq = (n) => hh[n].map((e) => `${e.rev}:${e.kind}${e.was ? ":was " + e.was : ""}`).reverse();
   check("a chain in one commit (201 -> 202, 202 -> 203): each number's revs run 1..n; the new 202 carries 201's story, the new 203 carries 202's (not 202's own move-out)", J(seq("201")) === J(["1:added", "2:moved"]) && J(seq("202")) === J(["1:added", "2:moved", "3:added:was 201", "4:moved"]) && J(seq("203")) === J(["1:added:was 202", "2:moved"]), J([seq("201"), seq("202"), seq("203")]));
 }
+{
+  // a rule renumbered AND edited in one commit keeps the edit: the destination's entry says it moved and what else changed
+  const R = (n, pts, mark) => `### ${n} Points [${mark}]\n**${n}.1** A player whose proposal passes gets ${pts} points when it is applied, as the voters decided.\n\n**${n}.2** The points are added to the score.`;
+  const book = (r) => `# Rules\n\n## 400. Block\n\n${r}\n`;
+  const C = (i, text) => ({ sha: String(i).repeat(40), subject: `op ${i}`, body: "", date: "2026-11-2" + i, first: i === 1, day: 0, text });
+  const hh = buildHistory([C(1, book(R(401, 10, "m"))), C(2, book(R(405, 20, "u")))]).rules;
+  const last = hh["405"][0];
+  check("a rule renumbered and edited in one commit: the new number's entry says it moved and what else changed (the clause's words and the mark), with before and after", last.kind === "moved" && /Moved here from 401/.test(last.what) && /Clause 405\.1 changed/.test(last.what) && last.changes.some((c) => c.clause === "405.1" && /10 points/.test(c.before) && /20 points/.test(c.after)) && last.changes.some((c) => c.op === "mark" && c.after === "unanimous") && hh["401"][0].what === "Moved to 405", J(last));
+}
 console.log("days, subjects and cuts");
 {
   check("dayOf: an operator's prose that says \"(day 3)\" is not a date (the game was in day 6 after day-5), a night's subject is its own day", dayOf({ subject: "fix the thing (day 3) again", body: "" }, 5) === 6 && dayOf({ subject: "P4: Add rule (day 3, 2-0)", body: "Proposal: P4" }, 5) === 3 && dayOf({ subject: "Revert P4: not applied (day 3)", body: "Reverts-Proposal: P4" }, 5) === 3 && dayOf({ subject: "x", body: "" }, 0) === 0 && dayOf({ subject: "x", body: "" }, null) === 0);
