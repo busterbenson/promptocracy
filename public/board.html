@@ -187,13 +187,15 @@ import { createNotes } from "/js/notes.js";
     };
     const lo = $("logout"); if (lo) lo.onclick = () => hold(lo, async () => { await api("/api/logout", {}); location.reload(); });
   }
-  // Opening one closes the other; closing the bell marks what it showed as read (the badge clears when it opens, the tint stays while it is open).
+  // Opening one closes the other. Opening the bell marks what it shows as read at once (Buster, 2026-12-01: the badge counts only what you haven't
+  // seen); the unread tint stays on those rows while the panel is open, so you can still tell which ones are new.
   function toggle(which) {
     const notes = $("notes-panel"), acct = $("acct");
     if (which === "notes") {
       if (!notes.hidden) return closePanels();
       acct.hidden = true; notes.hidden = false;
       drawNotes(); drawWho();
+      markShownRead();
     } else {
       if (!acct.hidden) return closePanels();
       closePanels(); acct.hidden = false; drawWho();
@@ -203,7 +205,7 @@ import { createNotes } from "/js/notes.js";
     const wasNotes = !$("notes-panel").hidden, wasAcct = !$("acct").hidden;
     if (!wasNotes && !wasAcct) return;
     $("notes-panel").hidden = true; $("acct").hidden = true;
-    if (wasNotes && NOTES.unread) { NOTES.unread = 0; await api("/api/notifications/read", { all: true }); NOTES.list = NOTES.list.map(n => ({ ...n, read_at: n.read_at || "read" })); }
+    if (wasNotes) { FRESH.clear(); NOTES.list = NOTES.list.map(n => ({ ...n, read_at: n.read_at || "read" })); drawNotes(); }   // read when it was opened (markShownRead); the tint goes on close
     drawWho();
     if (focus) { const b = $(wasNotes ? "bell" : "me-chip"); if (b) b.focus(); }
   }
@@ -220,18 +222,30 @@ import { createNotes } from "/js/notes.js";
     if (a === b) { try { return new Intl.DateTimeFormat("en-US", { timeZone: tz || undefined, hour: "numeric", minute: "2-digit" }).format(then).toLowerCase(); } catch (e) { return ""; } }
     return a === day(new Date(now.getTime() - 86400000)) ? "yesterday" : a;
   }
+  // Opening the bell marks read every unread row up to the newest one it shows (`upto`): the rows it shows and the backlog older than its newest 50
+  // (Codex P2 on #195), never one that arrived after it opened, which still counts as new. A failed call leaves them unread (the badge comes back on
+  // the next load), nothing else changes.
+  const FRESH = new Set();   // the rows this opening of the bell marked read: they keep the unread tint until it closes
+  async function markShownRead() {
+    for (const n of NOTES.list) if (!n.read_at) FRESH.add(n.id);
+    const newest = NOTES.list[0];
+    NOTES.unread = 0; drawWho();
+    if (newest && newest.created_at) await api("/api/notifications/read", { upto: newest.created_at });
+  }
   async function loadNotes() {
     const r = await api("/api/notifications");
     if (!r.ok) return;
     NOTES = { list: r.data.notifications, unread: $("notes-panel").hidden ? r.data.unread : NOTES.unread };
     if (!$("notes-panel").hidden) NOTES.list = r.data.notifications.map(n => n);
     drawNotes(); drawWho();
+    // the bell opened before this load came back (or new rows arrived while it is open): what it now shows is marked read too (Codex P2 on #195)
+    if (!$("notes-panel").hidden && NOTES.list.some(n => !n.read_at && !FRESH.has(n.id))) markShownRead();
   }
   function drawNotes() {
     $("notes").innerHTML = NOTES.list.length ? NOTES.list.map(n => {
       const inner = `<span class="dot" style="background:var(--accent);margin-top:5px"></span><span>${esc(n.body)}<small>${esc(whenText(n.created_at))}</small></span>`;
       const to = noteTarget(n);   // a row that points at a proposal (P3) or a commission (W3) is a button that opens its card
-      return `<li class="${n.read_at ? "" : "unread"}">${to ? `<button type="button" class="nrow" data-note="${esc(to)}" aria-label="Open ${esc(to)}">${inner}</button>` : inner}</li>`;
+      return `<li class="${n.read_at && !FRESH.has(n.id) ? "" : "unread"}">${to ? `<button type="button" class="nrow" data-note="${esc(to)}" aria-label="Open ${esc(to)}">${inner}</button>` : inner}</li>`;
     }).join("") : "<li>Nothing yet.</li>";
   }
   // The link a notification carries (/<slug>/#p-P3 or #w-W3) says what it points at.
