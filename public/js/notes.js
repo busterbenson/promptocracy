@@ -23,11 +23,32 @@ export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
     watch();
   }
   // Gremlin answers a post that names him (rule 805.2): while a post of mine is marked reply_pending, ask again every 2.5 s (the server stops marking it after a minute) and paint his comment when it lands.
-  let timer = null;
+  let timer = null, tries = 0;
   const pending = () => !!S.data && S.data.notes.some((n) => n.reply_pending || n.comments.some((c) => c.reply_pending));
+  /** The board never redraws the page under a focused textarea, so while the poster types in one, the notes are swapped in place: every note but the one holding the caret is replaced, and that one only loses its waiting line and takes the new comments. */
+  function patch() {
+    const ae = document.activeElement, tmp = document.createElement("div");
+    tmp.innerHTML = html();
+    tmp.querySelectorAll(".nnote").forEach((fresh) => {
+      const cur = el.querySelector(`.nnote[data-note-id="${fresh.dataset.noteId}"]`);
+      if (!cur) return;
+      if (!cur.contains(ae)) { cur.replaceWith(fresh); return; }
+      cur.querySelectorAll(":scope > .gwait").forEach((x) => x.remove());
+      const nu = fresh.querySelector(":scope > .ncomments"), old = cur.querySelector(":scope > .ncomments");
+      if (nu && old) old.replaceWith(nu); else if (nu) cur.querySelector(":scope > .nbody").after(nu);
+    });
+  }
   function watch() {
-    if (timer || !pending()) return;
-    timer = setTimeout(async () => { timer = null; await load(); redraw(); }, 2500);
+    if (!pending()) { tries = 0; return; }
+    if (timer || tries++ > 40) return;   // about 100 s at most: the server stops marking a post after a minute
+    timer = setTimeout(async () => {
+      timer = null;
+      try { await load(); } catch { /* the next tick asks again */ }
+      const ae = document.activeElement;
+      if (el && ae && el.contains(ae) && ae.tagName === "TEXTAREA") patch();
+      redraw();
+      watch();
+    }, 2500);
   }
   /** @rule 805.1 */
   async function more() {

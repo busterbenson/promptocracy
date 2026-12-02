@@ -94,7 +94,7 @@ async function answer(env: Env, game: any, player: { id: string }, id: number, n
     const a = readThreadAnswer(r.text, { systemText: t.systemText, noEscalation: t.escalateTicket === null });
     if (!a.ok) { await settle(env, id, a.code, a.reason, r); return; }
     if (!a.say) { await settle(env, id, "ok", "no reply", r); return; }   // "no reply" is an answer, and the call counts
-    if (!(await t.write(a.say, later))) { await settle(env, id, "dropped", "locked", r); return; }
+    if (!(await t.write(a.say, later))) { await settle(env, id, "dropped", "locked or hidden", r); return; }
     let note: string | null = null;
     if (a.escalate && t.escalateTicket !== null) {
       const esc = await escalate(env.DB, { gameId: game.id, agent: "gremlin", playerId: player.id, ticketId: t.escalateTicket, category: a.escalate.category, reason: a.escalate.reason, date: localDate(tz, later), at: nowIso(later) });

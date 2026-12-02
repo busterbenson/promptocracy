@@ -132,6 +132,9 @@ with sync_playwright() as p:
                 check(f"{tag}: while Gremlin is answering, his post shows 'Gremlin is looking at it…' once, on that note only", waits.count() == 1 and waits.first.inner_text() == "Gremlin is looking at it…" and bo.locator(".gwait").count() == 1)
                 shot(page, f"notes-pending-{tag}")
                 k0 = bo.locator(".ncomment").count()
+                # she opens a comment box on that note and types while he is answering: the answer must still land, and her draft and caret stay
+                bo.locator('[data-nb="open"]').click(); page.wait_for_selector("#p-notes textarea[data-nbc]")
+                page.fill("#p-notes textarea[data-nbc]", "half-typed draft")
                 d1(f"UPDATE agent_calls SET outcome = 'ok', reason = NULL WHERE id = {call_id}")
                 d1(f"INSERT INTO notes (game_id, parent_id, author_kind, player_id, body, day, at, reply_to) VALUES ('{gid}', {bo_id}, 'gremlin', NULL, 'Grumble. Read rule 402.1, {tag}.', 1, '{now}', {bo_id})")
                 page.wait_for_function("[...document.querySelectorAll('#p-notes .nnote')].find(n => n.textContent.includes('Bo here')).querySelectorAll('.ncomment').length === " + str(k0 + 1), timeout=15000)
@@ -139,6 +142,7 @@ with sync_playwright() as p:
                 last = bo.locator(".ncomment").last
                 nb, cb = bo.bounding_box(), last.bounding_box()
                 check(f"{tag}: his comment paints by itself, last under the note, with the Gremlin pill and a rule pill, indented, and the waiting line is gone", f"{tag}." in last.inner_text() and last.locator(".plpill.npc").inner_text().strip() == "Gremlin" and last.locator(".rpill").count() == 1 and cb["x"] - nb["x"] >= (12 if w < 500 else 24) and page.locator("#p-notes .gwait").count() == 0)
+                check(f"{tag}: she was typing in the note's comment box: her draft and the caret are still there, and the waiting line is gone", page.locator("#p-notes textarea[data-nbc]").input_value() == "half-typed draft" and page.evaluate("document.activeElement && document.activeElement.dataset && !!document.activeElement.dataset.nbc"))
                 check(f"{tag}: no stray text and no sideways scroll with his comment", stray_text(page) == [] and page.evaluate("document.documentElement.scrollWidth") <= w, str(stray_text(page)))
                 shot(page, f"notes-gremlin-{tag}")
                 if (scheme, w) == ("light", 1280):
