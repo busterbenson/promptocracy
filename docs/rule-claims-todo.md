@@ -331,7 +331,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-notifications-read.ts (1)
 
-- line 5: `post`
+- line 6: `post`
 
 ## src/routes/api-notifications.ts (1)
 

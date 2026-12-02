@@ -221,15 +221,15 @@ import { createNotes } from "/js/notes.js";
     if (a === b) { try { return new Intl.DateTimeFormat("en-US", { timeZone: tz || undefined, hour: "numeric", minute: "2-digit" }).format(then).toLowerCase(); } catch (e) { return ""; } }
     return a === day(new Date(now.getTime() - 86400000)) ? "yesterday" : a;
   }
-  // The rows the open bell shows that were unread are marked read on the server, by id, so one that arrives while it is open still counts as new.
-  // The badge drops by what was shown. A failed call leaves them unread (the badge comes back on the next load), nothing else changes.
+  // Opening the bell marks read every unread row up to the newest one it shows (`upto`): the rows it shows and the backlog older than its newest 50
+  // (Codex P2 on #195), never one that arrived after it opened, which still counts as new. A failed call leaves them unread (the badge comes back on
+  // the next load), nothing else changes.
   const FRESH = new Set();   // the rows this opening of the bell marked read: they keep the unread tint until it closes
   async function markShownRead() {
-    const ids = NOTES.list.filter(n => !n.read_at).map(n => n.id).slice(0, 100);
-    for (const id of ids) FRESH.add(id);
-    if (!ids.length) { NOTES.unread = 0; drawWho(); return; }
-    NOTES.unread = Math.max(0, NOTES.unread - ids.length); drawWho();
-    await api("/api/notifications/read", { ids });
+    for (const n of NOTES.list) if (!n.read_at) FRESH.add(n.id);
+    const newest = NOTES.list[0];
+    NOTES.unread = 0; drawWho();
+    if (newest && newest.created_at) await api("/api/notifications/read", { upto: newest.created_at });
   }
   async function loadNotes() {
     const r = await api("/api/notifications");
