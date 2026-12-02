@@ -14,7 +14,7 @@ import { healGain } from "./capabilities/heal.js";
 const here = (x, y, z) => (o) => o.x === x && o.y === y && o.z === z;
 
 /**
- * A rule moves a player's piece (not the player's own move). The guards of a player's own move (504.2): the tile is charted and nothing stands on it; the player is living.
+ * A rule moves a player's piece (not the player's own move). The guards of a player's own move (504.2): the tile is charted and nothing stands on it; the player is living or a Ghost (a dead player's piece lies where it fell, 603.1; W14, Buster 2026-12-02: a Ghost is a player and moves).
  * Unlike the other board effects, a refused move is skipped and logged, not thrown: the tile a random rule picked may have been taken earlier in the same night, and
  * that must not hold the whole night open. The skip is an op, so History records it and a rule's tests can see it. Does not chart (504.1 is "when you move").
  * @rule 504.2
@@ -22,7 +22,7 @@ const here = (x, y, z) => (o) => o.x === x && o.y === y && o.z === z;
 function moveOp(P, e, tiles, occupied) {
   const p = P.get(e.player);
   const { x, y, z } = e.to;
-  const why = !p ? `no player ${e.player}` : p.state !== "living" ? `${e.player} is not living` : !tiles.has(x, y, z) ? `${x},${y},${z} is not charted`
+  const why = !p ? `no player ${e.player}` : p.state !== "living" && p.state !== "ghost" ? `${e.player} is not living or a Ghost` : !tiles.has(x, y, z) ? `${x},${y},${z} is not charted`
     : occupied(x, y, z) ? `${x},${y},${z} is occupied` : null;
   if (why) return { op: "move_refused", player: e.player, x, y, z, why };
   const op = { op: "move", player: p.ref, from: { x: p.x, y: p.y, z: p.z }, x, y, z, reason: e.reason ?? null };

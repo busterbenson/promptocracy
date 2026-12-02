@@ -231,6 +231,9 @@ centered on the origin. [setting: board.island]
 **505.1** A new player's piece starts on a random unoccupied charted tile where a move would chart nothing new: every tile
 that a move onto it would chart (rule 504.1) is already charted.
 
+### 506 Footprints [m]
+**506.1** At the end of each day, each player who left a tile by their own move that day, living or Ghost, is moved 1 step north, if that tile is charted and nothing stands on it.
+
 ## 600. Hearts and creatures
 
 ### 601 Hearts [m]
