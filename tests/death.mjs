@@ -21,9 +21,9 @@ console.log("the engine: effects and hooks");
   const mod = (rule, hooks) => ({ rule, ...hooks });
   const rules = assembleRules([mod(107, { applyOrder: (_c, p) => p }), mod(505, { spawnTile: () => null })]);
   check("a game with no night or ending rule runs: both hooks answer nothing", J(rules.night(makeContext({ settings: {} }), { applied: [] })) === "[]" && rules.ending(makeContext({ settings: {} }), { died: ["a"] }) === null && rules.implementers("night").length === 0);
-  const bad = assembleRules([mod(107, { applyOrder: (_c, p) => p }), mod(505, { spawnTile: () => null }), mod(602, { night: () => [effects.points("a", 1, "x")] })]);
+  const bad = assembleRules([mod(107, { applyOrder: (_c, p) => p }), mod(505, { spawnTile: () => null }), mod(602, { night: () => [effects.eat(1, "I1")] })]);
   let msg = ""; try { bad.night(makeContext({ settings: {} }), { applied: [] }); } catch (e) { msg = e.message; }
-  check("night takes only appear, step, move, bite, rest and rise: another effect is refused, not dropped", /can't be returned by night/.test(msg), msg);
+  check("night refuses an effect it does not take (eat is for afterAction): refused, not dropped", /can't be (returned by|used at) night/.test(msg), msg);
   const mv0 = effects.move("a", tile);
   const modMove = (hook) => assembleRules([mod(107, { applyOrder: (_c, p) => p }), mod(505, { spawnTile: () => null }), mod(504, { [hook]: () => [mv0] })]);
   const moveErr = (hook, call) => { try { call(modMove(hook)); return ""; } catch (e) { return e.message; } };
