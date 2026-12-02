@@ -26,6 +26,7 @@ import { RESULT_FILE, ROOT, changedPaths, checkGame, commitRuleHistory, discard,
 import { simNight, simSummary, stateFromPublic } from "./night-sim.mjs";
 import { HISTORY_FILE, generateRuleHistory } from "../scripts/rule-history.mjs";
 import { NIGHT_EFFECTS } from "../src/engine/hooks.js";
+import { DEADLINE_REASON } from "../src/lib/votes.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const FIX_ATTEMPTS = 3, FIX_MIN = 20, SEEDS = 200;
@@ -36,7 +37,10 @@ export const DRY_FROM = "21:00", DRY_UNTIL = "23:25", REPORT_AT = "06:00";   // 
 export const DRY_FIX_STOP = "23:40", DRY_PUBLISH_STOP = "23:50";
 // What the supervisor carries to the next night by itself: a proposal the night had no time for, and one the moderator itself failed on (its model could not run, its own
 // error). A proposal the night refused for a reason of its own is left for Chalant to read (the report lists it as NOT applied).
-export const CARRY_REASONS = /ran out of time|deadline|budget|the moderator could not/i;
+// The Worker's own words for a night nobody finished (DEADLINE_REASON, src/lib/votes.js: what awaitModerator stores when the moderator crashed or stalled and never claimed)
+// are imported, not copied, so a change of its wording cannot silently stop the carry.
+const escapeRe = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const CARRY_REASONS = new RegExp(`ran out of time|deadline|budget|the moderator could not|${escapeRe(DEADLINE_REASON)}`, "i");
 export const TICK_GAP_MIN = 12;   // a hole this long between ticks, inside the night, is "the supervisor was down"
 const clip = (s, n) => { s = String(s ?? ""); return s.length > n ? `${s.slice(0, n)}...` : s; };
 
@@ -355,6 +359,7 @@ export async function verify(opts, n, items, log) {
     let served = null;
     try { const r = await (opts.fetchImpl ?? fetch)(`${opts.api.replace(/\/+$/, "")}/${opts.slug}/api/rules`, { signal: AbortSignal.timeout(20_000) }); served = r.status === 200 ? await r.text() : null; } catch { served = null; }
     const liveAll = served !== null && served.trim() === md.trim();
+    const servedSecs = served !== null ? sections(served) : null;
     let catalog = [];
     try { catalog = JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")); } catch { /* no catalog */ }
     const out = [];
@@ -362,7 +367,8 @@ export async function verify(opts, n, items, log) {
       const v = { id: it.id, applied: !!it.applied, ...(it.reason ? { reason: it.reason } : {}), rules: [] };
       for (const rule of it.rules ?? []) {
         const sec = secs[`r${rule}`] ?? null, src = existsSync(join(dir, "rules", `${rule}.ts`)) ? readFileSync(join(dir, "rules", `${rule}.ts`), "utf8") : null;
-        const r = { rule, in_rulebook: !!sec, live: !!sec && (liveAll || (served ?? "").includes(sec.trim().split("\n")[0])), has_code: !!src };
+        // live: the site serves this rule's WHOLE section as committed (its heading alone is not enough: a reworded clause whose deploy is not live keeps its heading)
+        const r = { rule, in_rulebook: !!sec, live: !!sec && (liveAll || (servedSecs !== null && servedSecs[`r${rule}`]?.trim() === sec.trim())), has_code: !!src };
         if (src) {
           const inert = inertFlags(src, catalog);
           if (inert.length) r.inert = inert;
@@ -497,6 +503,8 @@ export async function tick(optsIn) {
     if (locked !== null) {
       const night = N(locked);
       night.started ??= new Date(opts.now()).toISOString();
+      // The night's own start, from the Worker: the moderator can log before this supervisor's first tick sees the lock.
+      if (job?.locked_at && !night.locked_at) night.locked_at = job.locked_at;
       if (job?.passed?.length && !night.passed) night.passed = job.passed.map((p) => ({ number: p.number, kind: p.kind, target: p.target, new_num: p.new_num ?? null }));
       // (a) the moderator's run: a night waiting for it with nobody holding its lock and a quiet log is a dead run.
       if (job?.status === "processing" && opts.restart) {
@@ -544,7 +552,10 @@ export async function tick(optsIn) {
         const night = N(last);
         night.closed ??= processed.find((d) => d.n === last)?.status === "done" ? "the day closed" : "the day TIMED OUT";
         if (!night.verify) {
-          const nl = nightItems(join(opts.stateDir, `${opts.slug}.night.jsonl`), night.started ?? new Date(opts.now() - 12 * 3600_000).toISOString());
+          // From the lock the Worker reported. Without it (a night this supervisor never saw locked with a job) the window is the wider of the first sighting and the
+          // last 12 hours: a first sighting is not the start, and a verification of a partial window is cached for good.
+          const since = night.locked_at ?? new Date(Math.min(night.started ? Date.parse(night.started) : Infinity, opts.now() - 12 * 3600_000)).toISOString();
+          const nl = nightItems(join(opts.stateDir, `${opts.slug}.night.jsonl`), since);
           night.moderator_errors = nl.errors; night.pre_claim = nl.pre_claim;
           const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
           try { const dir = cloneGame(opts, work); for (const it of nl.items) if (it.applied && it.commit && !it.rules) it.rules = rulesOfCommit(dir, it.commit); }
@@ -557,7 +568,8 @@ export async function tick(optsIn) {
           // on, src/lib/carry.js, so one that runs out of time a second night is not "day === last").
           const tried = new Set((night.verify?.items ?? []).filter((it) => !it.applied && /^P\d+$/.test(it.id ?? "")).map((it) => Number(it.id.slice(1))));
           const numbers = (pend.body.not_applied ?? []).filter((q) => (q.day === last || tried.has(q.number)) && CARRY_REASONS.test(q.reason ?? "")).map((q) => q.number);
-          if (!numbers.length) night.carried = [];
+          // Nothing to carry is final only from the report hour: before it the Worker's list may still be changing, and an empty answer cached early is never asked again.
+          if (!numbers.length) { if (opts.reportNow || hhmm >= (opts.reportAt ?? REPORT_AT)) { night.carried = []; save(); } }
           else {
             // Done only when the site says so: an answer that is not 200 is tried again on the next ticks (6 at most), and the report says what was not carried.
             night.carry_tries = (night.carry_tries ?? 0) + 1;

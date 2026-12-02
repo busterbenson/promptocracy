@@ -8,8 +8,9 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { RESULT_FILE, ROOT, commitRuleHistory, git } from "./process-day.mjs";
 import { simNight, stateFromPages } from "./night-sim.mjs";
-import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps } from "./supervisor.mjs";
+import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps, verify } from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
+import { DEADLINE_REASON } from "../src/lib/votes.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${detail ? `\n     ${String(detail).slice(0, 700)}` : ""}`); } };
@@ -356,6 +357,58 @@ await run("carry: a proposal carried once that runs out of time again, and a car
   clock = at("04:40");
   await tick(o);
   check("carry: once carried it is not asked for again", s.posts.filter((p) => p.path === "carry").length === 2);
+});
+
+await run("Codex round 3: the Worker's own deadline reason is carried, a rule is live only when its whole section is served, and the night's log starts at the lock", async () => {
+  // 1. A moderator that never claimed the night: the Worker's deadline writes DEADLINE_REASON, which says neither "deadline" nor "time". It is carried; and a tick that
+  //    finds nothing to carry before the Worker's list is final does not settle the night as "nothing to carry".
+  const g = scratch("p2-carry");
+  let pend = { game: { day: 4 }, job: null, processed: [{ n: 3, status: "done" }], not_applied: [] };
+  const s = site(() => pend);
+  let clock = at("03:10");
+  const o = base(g, { fetchImpl: s.fetchImpl, carry: true, now: () => clock });
+  mkdirSync(o.stateDir, { recursive: true });
+  writeFileSync(join(o.stateDir, `${SLUG}.supervisor.json`), JSON.stringify({ nights: { 3: { started: new Date(at("00:00")).toISOString() } } }));
+  await tick(o);
+  check("carry: an empty answer before the report hour is not cached as final", readState(o).nights[3].carried === undefined && s.posts.length === 0, JSON.stringify(readState(o).nights[3]));
+  pend = { ...pend, not_applied: [{ number: 60, day: 3, reason: DEADLINE_REASON }, { number: 61, day: 3, reason: "it contradicts rule 101.1, which cannot be changed." }] };
+  clock = at("03:15");
+  await tick(o);
+  check("carry: a proposal the Worker's deadline left (its own reason) is carried; one the night refused is not", s.posts.length === 1 && s.posts[0].path === "carry" && String(s.posts[0].body.numbers) === "60" && readState(o).nights[3].carried?.join() === "P60", JSON.stringify({ posts: s.posts, n: readState(o).nights[3] }));
+  // At the report hour an empty list is final.
+  const g2 = scratch("p2-carry-empty");
+  const s2 = site(() => ({ game: { day: 4 }, job: null, processed: [{ n: 3, status: "done" }], not_applied: [] }));
+  const o2 = base(g2, { fetchImpl: s2.fetchImpl, carry: true, now: () => at("06:05") });
+  mkdirSync(o2.stateDir, { recursive: true });
+  writeFileSync(join(o2.stateDir, `${SLUG}.supervisor.json`), JSON.stringify({ nights: { 3: { started: new Date(at("00:00")).toISOString() } } }));
+  await tick(o2);
+  check("carry: from the report hour an empty answer is final", Array.isArray(readState(o2).nights[3].carried) && readState(o2).nights[3].carried.length === 0, JSON.stringify(readState(o2).nights[3]));
+
+  // 2. live is per rule, by the whole served section: a reworded clause whose deploy is not live is not live.
+  const g3 = scratch("p2-live");
+  const md = readFileSync(join(g3.dir, "RULES.md"), "utf8");
+  const sec = (n) => { const a = md.indexOf(`### ${n} `); const b = md.indexOf("\n###", a + 4); return md.slice(a, b === -1 ? undefined : b); };
+  const old102 = sec(102), served = md.replace(old102, `${old102.trimEnd()}\nA clause the site is not serving yet.\n`);
+  const sv = site({}, { rules: served.replace(sec(101), sec(101)) });
+  const v = await verify(base(g3, { fetchImpl: sv.fetchImpl, now: () => at("03:10") }), 3, [{ id: "P1", applied: true, rules: [101, 102] }], () => {});
+  const by = Object.fromEntries(v.items[0].rules.map((r) => [r.rule, r]));
+  check("verify: a rule whose served section is not the committed one is not live, though its heading is served; an unchanged rule is", v.live === false && by[102]?.live === false && by[101]?.live === true, JSON.stringify({ live: v.live, rules: v.items[0].rules.map((r) => [r.rule, r.live]) }));
+
+  // 3. The night's log starts at the lock the Worker reports, not at the first tick that saw it: P51 was applied before the supervisor's first tick.
+  const g4 = scratch("p2-start");
+  const head = git(["rev-parse", "HEAD"], g4.dir).trim();
+  let clock4 = at("00:20");
+  let pend4 = { game: { day: 3 }, job: { day: 3, status: "locked", locked_at: new Date(at("00:00")).toISOString(), passed: [] }, processed: [{ n: 2, status: "done" }], not_applied: [], night: { day: 3, status: "locked", last_error: null, board_at: null } };
+  const s4 = site(() => pend4, { rules: readFileSync(join(g4.dir, "RULES.md"), "utf8") });
+  const o4 = base(g4, { fetchImpl: s4.fetchImpl, now: () => clock4 });
+  mkdirSync(o4.stateDir, { recursive: true });
+  writeFileSync(join(o4.stateDir, `${SLUG}.night.jsonl`), JSON.stringify({ at: new Date(at("00:10")).toISOString(), event: "applied", number: 51, commit: head }) + "\n" + JSON.stringify({ at: new Date(at("00:12")).toISOString(), event: "model_error", number: 51, detail: "slow" }) + "\n" + JSON.stringify({ at: new Date(at("00:25")).toISOString(), event: "applied", number: 52, commit: head }) + "\n");
+  await tick(o4);
+  clock4 = at("03:10");
+  pend4 = { game: { day: 4 }, job: null, processed: [{ n: 3, status: "done" }, { n: 2, status: "done" }], not_applied: [] };
+  await tick(o4);
+  const v4 = readState(o4).nights[3].verify;
+  check("verify: what the moderator did before the supervisor's first tick of the night is in the verification", v4?.items.map((i) => i.id).sort().join() === "P51,P52" && readState(o4).nights[3].moderator_errors.length === 1, JSON.stringify({ items: v4?.items.map((i) => i.id), errs: readState(o4).nights[3].moderator_errors }));
 });
 
 await run("units", async () => {
