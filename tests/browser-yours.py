@@ -47,9 +47,9 @@ with sync_playwright() as p:
             c, page, errors = new_page(b, w, h, scheme, cookie)
             if page.locator('#chatcol [data-c="min"]').count() and page.locator('#chatcol [data-c="min"]').is_visible():
                 page.click('#chatcol [data-c="min"]')   # at 1280 the open chat window floats over the page's right side
-            check(f"{tag}: no Yours tab until it is opened", page.locator("#tab-yours").count() == 0)
+            check(f"{tag}: the Your Stuff tab is always in the row for a player (Buster, 2026-12-01)", page.locator("#tab-yours").count() == 1 and text(page, "#tab-yours").startswith("Your Stuff"), text(page, "#tab-yours") if page.locator("#tab-yours").count() else "no tab")
             page.click("#me-chip")
-            check(f"{tag}: the account menu has Yours", page.locator('#acct [data-yours]').count() == 1 and text(page, '#acct [data-yours]') == "Yours")
+            check(f"{tag}: the account menu has Yours", page.locator('#acct [data-yours]').count() == 1 and text(page, '#acct [data-yours]') == "Your Stuff")
             page.click('#acct [data-yours]')
             page.wait_for_selector("#p-yours .yours")
             check(f"{tag}: the Yours panel shows and the other panels are away", page.locator("#p-yours").is_visible() and not page.locator("#p-summary").is_visible() and page.locator("#tab-yours[aria-selected=true]").count() == 1)
@@ -90,7 +90,10 @@ with sync_playwright() as p:
             check(f"{tag}: today's draft is listed and has no card to open", page.locator('#p-yours section[aria-label="Draft"] [data-seecard]').count() == 0 and "Shorter Eras" in body)
             # leaving it: another tab, and the Yours tab goes out of the row
             page.click("#tab-summary")
-            check(f"{tag}: going to the Summary takes Yours out of the tab row", page.locator("#tab-yours").count() == 0 and page.locator("#p-summary").is_visible() and not page.locator("#p-yours").is_visible())
+            check(f"{tag}: going to the Summary keeps Your Stuff in the tab row and shows the Summary", page.locator("#tab-yours").count() == 1 and page.locator("#p-summary").is_visible() and not page.locator("#p-yours").is_visible())
+            page.click("#tab-yours"); page.wait_for_selector("#p-yours .yours")
+            check(f"{tag}: the Your Stuff tab opens the page by itself (not only from the account menu)", page.locator("#p-yours .yours").is_visible() and page.locator("#tab-yours[aria-selected=true]").count() == 1)
+            page.click("#tab-summary")
             check(f"{tag}: no console errors", not errors, str(errors)); c.close()
     # a visitor: no account menu, so no Yours
     c, page, errors = new_page(b, 390, 844, "light", None)
