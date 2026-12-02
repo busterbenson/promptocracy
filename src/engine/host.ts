@@ -650,7 +650,7 @@ export async function enactStatements(env: Env, game: any, n: number, nowMs: num
 // ---- the night's board (rules 602, 603, 404) -------------------------------------------------------------------------------
 // The guard every board statement carries: the night's board has not run (days.board_at is empty) and the game is still playing.
 // Binds: game id, night, game id.
-const BOARD_OPEN = "(SELECT board_at FROM days WHERE game_id = ? AND n = ?) IS NULL AND EXISTS (SELECT 1 FROM games WHERE id = ? AND status = 'playing')";
+export const BOARD_OPEN = "(SELECT board_at FROM days WHERE game_id = ? AND n = ?) IS NULL AND EXISTS (SELECT 1 FROM games WHERE id = ? AND status = 'playing')";
 
 /**
  * The plain reason History gives for a night rule that was skipped (rule 107.6): what failed, in a sentence a player can read, cut short. @rule 107.6
