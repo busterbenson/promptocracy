@@ -59,7 +59,8 @@ const CORE_HOOKS = {
   actionType: { mode: "sequence", wired: true },
   applyAction: { mode: "sequence", wired: true },
   // The night's board (rules 602-603): called EVERY night, after the night's proposals and actions are applied, with `applied` = the P-numbers
-  // applied tonight (empty on a quiet night). Returns appear, step, move (a living player's or a Ghost's piece), bite, rest and rise effects, applied in order (src/engine/host.ts).
+  // applied tonight (empty on a quiet night). Returns appear, step, move (a living player's or a Ghost's piece), bite, rest, rise and log effects, applied in order (src/engine/host.ts).
+  // A rule that fails is skipped for the night and the others run (rule 107.6; `skip` in nightEffects below).
   // The rules run one at a time, lowest rule number first (rule 602.6), and each is given the ctx AFTER the rules before it: their steps, appearances (with their ids),
   // moves, bites, deaths and risings. A creature a rule rests tonight rests the next night (602.5), so it is not `resting` for the rule that follows.
   night: { mode: "sequence", wired: true },
@@ -207,7 +208,7 @@ export function makeContext(o) {
 //   chart  {type:"chart", tiles:[{x,y,z,entry?}]}     chart tiles; a tile may name a tile entry of the catalog (701.1), kept only when the tile is newly charted (a no-op for charted ones)
 //   grant  {type:"grant", player, entry, count, once?}  (a catalog item to a player: after an action, when they join (onJoin) or at night; with once: "<id>" each player gets it at most once ever, rule 704.1)
 //   points {type:"points", player, delta, reason}      (applied once points arrive)
-//   log    {type:"log", template, args}                (applied once the day log arrives)
+//   log    {type:"log", template, args}                (night only: the template is a History line, written as the rule wrote it; Rickshaw 516.2)
 //   champion {type:"champion", player, reason}         (dayEnd only: this player wins the Era, rule 402)
 //   move   {type:"move", player, to, reason?}          (night only: a living player's or a Ghost's piece goes to a charted tile nothing stands on; a move the board refuses is skipped and logged)
 /** @rule 101 */
@@ -219,11 +220,12 @@ export const ENDINGS = Object.freeze(["paradox", "last_standing", "everyone_dead
 export const APPLIED_EFFECTS = Object.freeze(["chart", "grant", "points", ...Object.entries(capabilityEffects()).filter(([, e]) => e.afterAction).map(([k]) => k)]);
 // What the night's hooks may return, and the engine applies at the unlock (src/lib/day.ts): points when a change takes
 // effect (rule 401) and the Era won at the end of the night (rule 402).
-export const NIGHT_EFFECTS = Object.freeze(["points", "champion", "grant", "appear", "step", "move", "bite", "rest", "rise", "game_over", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]);
+// `log` is a night rule's own History line (Rickshaw 516.2: "told in the night's log"), written by the board as it stands: night only.
+export const NIGHT_EFFECTS = Object.freeze(["points", "champion", "grant", "log", "appear", "step", "move", "bite", "rest", "rise", "game_over", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]);
 // What each night hook's enactment applies (src/engine/host.ts): points from onEnacted, the Era's winner from dayEnd. Any other
 // effect is refused, never dropped, so a rule can't pass its tests with an effect that would silently do nothing.
 export const NIGHT_HOOK_EFFECTS = Object.freeze({ onEnacted: Object.freeze(["points"]), dayEnd: Object.freeze(["champion"]), applyAction: Object.freeze(["points"]),
-  night: Object.freeze(["points", "grant", "appear", "step", "move", "bite", "rest", "rise", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]), ending: Object.freeze(["game_over"]) });
+  night: Object.freeze(["points", "grant", "log", "appear", "step", "move", "bite", "rest", "rise", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]), ending: Object.freeze(["game_over"]) });
 
 // ---- action types (rule 103.5) ----------------------------------------------------
 // What a module's actionType() answers: {type, name, touches: [rule numbers], params: [{key, label, kind: "player" | "int", ...}]}.
@@ -406,19 +408,32 @@ export function assembleRules(modules, { label = "rules" } = {}) {
   // The effects of a night hook, every rule's joined in rule order, each rule's list validated. `after(effects, rule)`, when given, is called with each
   // rule's validated effects (tagged with its rule) and answers the ctx the NEXT rule is given: the night's board uses it so each rule plans from the board the
   // rules before it left (602.6). Without it every rule is given `args[0]`.
+  // `skip({rule, stage, message})`, when given (the host's night board, never a game's own tests), isolates each rule: one whose code throws (stage "code"), whose
+  // effects the night refuses ("refused") or whose effects the board refuses ("board", thrown by `after`, which must then leave the board as it was) is skipped
+  // for the night and the next rule runs on the board as it stood before it. Without `skip` the first failure throws, as it always has: refused, never dropped.
   /** @rule 401, 402, 602.6 */
-  const nightEffects = (hook, args, after) => {
+  const nightEffects = (hook, args, after, skip) => {
     const out = [];
     let ctx = args[0];
     for (const m of implementers(hook)) {
-      const r = call(m, hook, [ctx, ...args.slice(1)]) ?? [];
-      const takes = NIGHT_HOOK_EFFECTS[hook];
-      const bad = validateEffects(r) ?? r.map((e) => (!NIGHT_EFFECTS.includes(e.type) ? `the ${e.type} effect can't be used at night`
-        : takes.includes(e.type) ? null : `the ${e.type} effect can't be returned by ${hook} (it takes: ${takes.join(", ")})`)).find(Boolean);
-      if (bad) throw new RuleError(m.rule, hook, new Error(bad));
-      const tagged = r.map((e) => ({ ...e, rule: m.rule }));
-      out.push(...tagged);
-      if (after) ctx = after(tagged, m.rule) ?? ctx;
+      let stage = "code";
+      try {
+        const r = call(m, hook, [ctx, ...args.slice(1)]) ?? [];
+        stage = "refused";
+        const takes = NIGHT_HOOK_EFFECTS[hook];
+        const bad = validateEffects(r) ?? r.map((e) => (!NIGHT_EFFECTS.includes(e.type) ? `the ${e.type} effect can't be used at night`
+          : takes.includes(e.type) ? null : `the ${e.type} effect can't be returned by ${hook} (it takes: ${takes.join(", ")})`)).find(Boolean);
+        if (bad) throw new RuleError(m.rule, hook, new Error(bad));
+        const tagged = r.map((e) => ({ ...e, rule: m.rule }));
+        stage = "board";
+        const next = after ? after(tagged, m.rule) : undefined;
+        out.push(...tagged);
+        if (after) ctx = next ?? ctx;
+      } catch (e) {
+        if (!skip) throw e;
+        const cause = e instanceof RuleError ? e.cause : e;
+        skip({ rule: m.rule, stage, message: String(cause?.message ?? cause ?? "unknown error") });
+      }
     }
     return out;
   };
@@ -552,10 +567,11 @@ export function assembleRules(modules, { label = "rules" } = {}) {
     },
     // The night's board (rules 602, 603): every rule's `night` effects, joined in rule order, validated. `info` is {applied: [P numbers]}. The rules run one at a
     // time (602.6): `after(effects, rule)` is called with each rule's effects and answers the ctx the next rule sees, so a rule plans from the board the earlier
-    // ones left, not from the board the night started with. Without `after` every rule sees `ctx` (a game's own tests call it so).
+    // ones left, not from the board the night started with. Without `after` every rule sees `ctx` (a game's own tests call it so). `skip`, when given, isolates
+    // each rule: one that fails is reported to it and skipped for the night, and the rest run (src/engine/host.ts writes the History line).
     /** @rule 602.3, 603.3, 602.6 */
-    night(ctx, info, after) {
-      return nightEffects("night", [ctx, deepFreeze({ applied: [...(info?.applied ?? [])] })], after);
+    night(ctx, info, after, skip) {
+      return nightEffects("night", [ctx, deepFreeze({ applied: [...(info?.applied ?? [])] })], after, skip);
     },
     // How the game ends (rule 404): a game_over effect or null, from the one rule that decides it. `info` is {died: [player refs]}.
     /** @rule 404 */

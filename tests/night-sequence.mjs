@@ -245,5 +245,42 @@ console.log("heal and place under at night: a later rule sees the hearts and the
   check("without maxHearts the cap is 3: a bite then a heal ends at 3, and a heal at 3 is nothing", bitten.players[0].hearts === 3 && applyBoard({ n: 4, effects: [effects.heal("a", 1)], tiles: grid, catalog, nextId: 1, players: [P("a", 0, 0, { hearts: 3 })], creatures: [] }).ops.length === 0);
 }
 
+console.log("one rule that fails is skipped for the night, never the whole night (rule 107.6; Rickshaw night 8)");
+{
+  const catalog = [{ id: "C1", kind: "creature", name: "Blob", attrs: { temper: "hostile", hearts: 3 } }];
+  const base = { day: 4, now: "x", settings: getSettings({}), catalog, tiles: grid, rng: () => 0 };
+  const players = () => [P("a", 0, 0, { score: 5 }), P("b", 3, 3)];
+  const creatures = () => [{ id: 1, entry: "C1", x: -2, y: 0, z: 0, hearts: 3, resting: false, restsNight: null }];
+  let seen = null;
+  const throws = { rule: 610, night: () => { throw new Error("the tripwire snapped"); } };
+  // 615 steps the Blob, then asks for a Blob on an uncharted tile: the board refuses the second effect, so the first must not stay on the board either.
+  const half = { rule: 615, night: () => [effects.step(1, t(-1, 0)), effects.appear("C1", t(40, 40))] };
+  const refused = { rule: 620, night: () => [effects.eat(1, "I1")] };
+  const logs = { rule: 625, night: () => [effects.log("A raincloud appears (625.1).")] };
+  const spawns = { rule: 630, night: (ctx) => { seen = ctx; return [effects.appear("C1", t(2, 0)), effects.points("a", 2, "spawned")]; } };
+  const mods = [{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, throws, half, refused, logs, spawns];
+  const rules = assembleRules(mods);
+  const run = (skip) => {
+    const ctx0 = makeContext({ ...base, players: players(), creatures: creatures() });
+    const board = createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 2, players: players(), creatures: creatures() });
+    const out = runNight(rules, board, { ctx: ctx0, base, info: { applied: [] }, skip });
+    return { out, res: board.result() };
+  };
+  let msg = ""; try { run(undefined); } catch (e) { msg = e.message; }
+  check("without a skip handler (a game's own tests) the first failing rule still throws: refused, never dropped", /rule 610 \(night\) failed: the tripwire snapped/.test(msg), msg);
+  const skips = [];
+  const { out, res } = run((s) => skips.push(s));
+  check("with one, each failing rule is reported with its stage, in rule order: 610's code threw, 615's effects the board refused, 620's effect the night refused",
+    J(skips.map((s) => [s.rule, s.stage])) === J([[610, "code"], [615, "board"], [620, "refused"]]) && /tripwire snapped/.test(skips[0].message) && /appear: 40,40,0 is not charted/.test(skips[1].message) && /eat effect can't be used at night/.test(skips[2].message), J(skips));
+  check("the rule after them still acts: 630's Blob appears and its points land", res.ops.some((o) => o.op === "appear" && o.x === 2) && res.ops.some((o) => o.op === "points" && o.player === "a" && o.delta === 2), J(res.ops));
+  check("a skipped rule leaves NOTHING on the board: 615's first step (Blob to -1,0) was undone with the refused appear, and 630 saw the Blob where it started", res.creatures.find((c) => c.id === 1).x === -2 && !res.ops.some((o) => o.op === "step")
+    && seen.creatures.find((c) => c.id === 1).x === -2 && seen.nextCreatureId === 2, J([res.ops, seen.creatures]));
+  check("the log effect is allowed at night: an op with the rule's sentence, in the night's order", J(res.ops.filter((o) => o.op === "log")) === J([{ op: "log", text: "A raincloud appears (625.1).", rule: 625 }]));
+  check("the returned list is only the effects of the rules that acted, tagged with their rule", J(out.map((e) => [e.rule, e.type])) === J([[625, "log"], [630, "appear"], [630, "points"]]), J(out));
+  const atomic = createBoard({ n: 4, tiles: grid, catalog, nextId: 2, players: players(), creatures: creatures() });
+  let threw = false; try { atomic.apply([effects.step(1, t(-1, 0)), effects.points("a", 3, "x"), effects.rise("a")]); } catch { threw = true; }
+  check("board.apply is all or nothing: a list refused at its third effect leaves no step, no points and no op", threw && atomic.result().ops.length === 0 && atomic.result().creatures[0].x === -2 && atomic.result().players.find((p) => p.ref === "a").score === 5);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
