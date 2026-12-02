@@ -77,6 +77,13 @@ try {
     check(`day 4 ${st}: 409 "The game is processing a night; replay after it opens.", and the dry run says it cannot run; nothing written`, r.status === 409 && r.data.error === "The game is processing a night; replay after it opens." && q.data.can_run === false && q.data.problem === r.data.error && day(1).board_at === null && shades() === 0 && nightLines(1).length === 0, J([r, q.data]));
   }
   d1(state, `UPDATE days SET status = 'open' WHERE game_id = '${gid}' AND n = 4`);
+  // The clock is past the day's end but nothing has locked it yet (the cron has not caught up): the flags say open, the midnight lock (rule 107.1) says no.
+  const endsAt = d1(state, `SELECT ends_at FROM days WHERE game_id = '${gid}' AND n = 4`)[0].ends_at, clockWas = "2026-03-09T07:00:05.000Z";
+  setClock(new Date(Date.parse(endsAt) + 60_000).toISOString());
+  const late = await mod("POST", "replay-board", { day: 1 }), lateDry = await mod("GET", "replay-board?day=1");
+  check("the clock past day 4's ends_at with every flag still open: 409 \"The game is processing a night; replay after it opens.\", the dry run cannot run, nothing written",
+    late.status === 409 && late.data.error === "The game is processing a night; replay after it opens." && lateDry.data.can_run === false && day(1).board_at === null && shades() === 0 && nightLines(1).length === 0 && d1(state, `SELECT status FROM days WHERE game_id = '${gid}' AND n = 4`)[0].status === "open", J([late, lateDry.data]));
+  setClock(clockWas);
   console.log("the dry run reads only");
   const dry = await mod("GET", "replay-board?day=1");
   const seenEvent = dry.data?.seen_event;

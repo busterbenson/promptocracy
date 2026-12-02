@@ -41,7 +41,7 @@ import { publicEntriesFor } from "../lib/pending-entries";
 import { endGameStatements } from "../lib/end";
 import { logCall, monthSpend } from "../lib/agent";
 import { PRICES } from "../lib/chat.js";
-import { builderOn, clockNow, deployDeadline, deployedSha, notAppliedStatements, timeZoneOf } from "../lib/day";
+import { builderOn, clockNow, isLocked, deployDeadline, deployedSha, notAppliedStatements, timeZoneOf } from "../lib/day";
 import { claimRows, claimStatements, pendingBuilds, readBuilds } from "../lib/builds.js";
 import { localDate } from "../lib/day-gate.js";
 import { notificationText } from "../lib/escalate.js";
@@ -320,8 +320,9 @@ async function replayCheck(ctx: Ctx, raw: unknown): Promise<{ n: number; boardAt
   if (game.status !== "playing") return { n, boardAt: null, problem: "This game is not playing.", status: 409 };
   if (!game.day || n >= game.day) return { n, boardAt: null, problem: `Night ${n} is not a past night (the game is on day ${game.day || 0}).`, status: 409 };
   // The midnight run is the other writer of the board: while today's day is locked or processing, its night is writing, so the replay waits for the day to open.
-  const today: any = await ctx.env.DB.prepare("SELECT d.status FROM days d WHERE d.game_id = ? AND d.n = ?").bind(game.id, game.day).first();
-  if (game.phase !== "open" || today?.status !== "open") return { n, boardAt: null, problem: "The game is processing a night; replay after it opens.", status: 409 };
+  // Locked is what every write gate means by it (rule 107.1): the flags say so OR the clock has passed the day's end, before the cron has caught up.
+  const today: any = await ctx.env.DB.prepare("SELECT d.n, d.status, d.ends_at FROM days d WHERE d.game_id = ? AND d.n = ?").bind(game.id, game.day).first();
+  if (!today || game.phase !== "open" || isLocked(game, today, await clockNow(ctx.env))) return { n, boardAt: null, problem: "The game is processing a night; replay after it opens.", status: 409 };
   const row: any = await ctx.env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
   if (!row) return { n, boardAt: null, problem: `There is no day ${n}.`, status: 404 };
   if (row.board_at) return { n, boardAt: row.board_at, problem: `Night ${n}'s board already ran.`, status: 409 };
@@ -338,14 +339,14 @@ async function newestEvent(env: Ctx["env"], gameId: string): Promise<number> {
 }
 
 /** The batch's first statement: it fails, and so rolls back the whole batch, when ANY History line of the game came after `seen` (a player's write leaves one in its own batch, and
- * so does a night's board: midnight's, or another replay's) or when today's day is no longer open (a midnight that began meanwhile). It runs before the replay's own lines are
+ * so does a night's board: midnight's, or another replay's) or when today's day is no longer open: its flags say so, or the clock the route read has reached its end (the midnight lock, rule 107.1). It runs before the replay's own lines are
  * inserted (the batch is in order), so those cannot trip it. `abs` of the smallest integer is the SQL error "integer overflow". @rule 107.6 */
 const SEEN_CHANGED = /integer overflow/i;
-const unchanged = (env: Ctx["env"], gameId: string, seen: number) => env.DB.prepare(
+const unchanged = (env: Ctx["env"], gameId: string, seen: number, nowIsoStr: string) => env.DB.prepare(
   `SELECT CASE WHEN EXISTS (SELECT 1 FROM events WHERE game_id = ? AND id > ?)
-                 OR NOT EXISTS (SELECT 1 FROM games g WHERE g.id = ? AND g.status = 'playing' AND g.phase = 'open' AND EXISTS (SELECT 1 FROM days d WHERE d.game_id = g.id AND d.n = g.day AND d.status = 'open'))
+                 OR NOT EXISTS (SELECT 1 FROM games g WHERE g.id = ? AND g.status = 'playing' AND g.phase = 'open' AND EXISTS (SELECT 1 FROM days d WHERE d.game_id = g.id AND d.n = g.day AND d.status = 'open' AND d.ends_at > ?))
                THEN abs(-9223372036854775807 - 1) ELSE 1 END AS ok`,
-).bind(gameId, seen, gameId);
+).bind(gameId, seen, gameId, nowIsoStr);
 
 /** Reads only: whether night n's board can be replayed and how many statements it would apply (a rule that throws shows here, nothing is written). @rule 107.6, 602.3 */
 export const replayBoardDryRun = async (ctx: Ctx) => {
@@ -385,7 +386,7 @@ export const replayBoard = async (ctx: Ctx) => {
     `INSERT INTO events (game_id, kind, text, created_at, day, phase, night_seq)
      SELECT ?, 'moderator_notice', ?, ?, ?, 'night', ${NEXT_NIGHT_SEQ} WHERE ${BOARD_OPEN}`,
   ).bind(game.id, `Night ${n}'s board didn't run on time. The moderator ran it now.`, now, n, game.id, n, game.id, n, game.id);
-  try { await env.DB.batch([unchanged(env, game.id, seen), line, ...stmts]); }
+  try { await env.DB.batch([unchanged(env, game.id, seen, now), line, ...stmts]); }
   catch (e: any) {
     if (SEEN_CHANGED.test(String(e?.message || e) + String(e?.cause?.message || ""))) return json({ error: "The board changed while replaying; run it again.", applied: false }, 409);
     return json({ error: `Night ${n}'s board did not run: ${e?.message || e}`, applied: false }, 500);
