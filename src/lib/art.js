@@ -138,8 +138,25 @@ const TEMPER = Object.freeze({
 export const kindBlock = (kind) => (Object.hasOwn(KIND_BLOCKS, kind) ? kind : "feature");
 
 /**
+ * The footprint a structure is drawn to fill (rule 801.2; Buster 2026-12-02: "make sure that future drawings default to the right size and are properly sized on the
+ * multiple tiles"). A thing on more than one tile each way is told the shape of its footprint and to fill it: a square one as deep as it is wide
+ * (the 4x4 House came out a wide, shallow cottage three times before a hand-written note said this), a longer one in the same proportions; the house style
+ * already gives the corner view. It comes BEFORE the
+ * structure block, so the block's "no base, plinth or patch of ground under it" is the last word on what is under it (until 12-02 a square footprint said nothing,
+ * because naming one drew a floor under the thing). A 1x1 thing (a flower, a chest) is told nothing: it is not a cube. A thing one tile thick is only told its length.
+ * @rule 801.2
+ */
+export function footprintLine(s) {
+  if (!s || !Number.isInteger(s.w) || !Number.isInteger(s.h) || (s.w === 1 && s.h === 1)) return "";
+  if (Math.min(s.w, s.h) < 2) return `It is about ${s.w} units wide by ${s.h} units deep.`;
+  return s.w === s.h
+    ? `It is as deep as it is wide and fills its whole square ${s.w} by ${s.h} footprint, its sides standing on the footprint's edges.`
+    : `It is ${s.w} units wide by ${s.h} units deep and fills that whole footprint, its sides standing on the footprint's edges.`;
+}
+
+/**
  * What the platform makes of Gremlin's words (3.3 of the plan): his words, the description of how they look (describeFor, when there is
- * one), the one block for the entry's kind, for a structure the footprint it fits, and the house style, in that order, as prose. He writes
+ * one), for a structure the footprint it fills (footprintLine), the one block for the entry's kind, and the house style, in that order, as prose. He writes
  * only what the thing is. (The guide's JSON form of the same parts was drawn side by side on 11-23 and passed no more often, so the
  * prompt is prose.)
  * @rule 801.2
@@ -149,9 +166,8 @@ export function stylePrompt(kind, attrs, words, details = "") {
   const k = kindBlock(kind);
   const s = k === "structure" && attrs && typeof attrs.size === "object" && attrs.size ? attrs.size : null;
   const temper = k === "creature" && attrs && Object.hasOwn(TEMPER, attrs.temper) ? ` ${TEMPER[attrs.temper]}` : "";
-  const footprint = s ? s.w === s.h ? "" : `It is about ${s.w} units wide by ${s.h} units deep.` : "";
   const d = shortDetails(details);
-  return [`${what}.`, d, KIND_BLOCKS[k] + temper, footprint, k === "tile" ? HOUSE_TILE : loosePalette(kind, what) ? HOUSE_LOOSE : HOUSE].filter(Boolean).join(" ").replace(/ {2,}/g, " ").trim() + " No people's likenesses.";
+  return [`${what}.`, d, footprintLine(s), KIND_BLOCKS[k] + temper, k === "tile" ? HOUSE_TILE : loosePalette(kind, what) ? HOUSE_LOOSE : HOUSE].filter(Boolean).join(" ").replace(/ {2,}/g, " ").trim() + " No people's likenesses.";
 }
 
 // ---- the description before drawing (rule 801.2) -----------------------------------------------------------------------------------

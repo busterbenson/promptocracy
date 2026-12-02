@@ -38,9 +38,12 @@ export function renderPreviews({ items, house = null, out, slug = "game", sheet 
     // cutter and hands the page the same {cut, stance}. A state that stores nothing (nopage, thin, unsupported) has none, as on the board: the page cuts it itself.
     const withHash = (m) => {
       const bytes = readFileSync(m.file), r = ["structure", "creature"].includes(m.kind) ? cutBytes(bytes, m.kind) : { state: "uncut" };
+      // named by the picture's hash, not the entry's id: a redraw of the House (S1) and the live House shown as the reference (also S1) are two pictures, and an
+      // id-named file let the reference's cut overwrite the new drawing's, so the board showed the old House (12-02)
+      const hash = sha(bytes);
       let cutFile = null;
-      if (r.png && r.stance) { cutFile = join(work, `${m.id}.cut.png`); writeFileSync(cutFile, Buffer.from(r.png)); }
-      return { ...m, hash: sha(bytes), cutFile, stance: cutFile ? r.stance : null, cutState: r.state };
+      if (r.png && r.stance) { cutFile = join(work, `${hash}.cut.png`); writeFileSync(cutFile, Buffer.from(r.png)); }
+      return { ...m, hash, cutFile, stance: cutFile ? r.stance : null, cutState: r.state };
     };
     const manifest = { out: resolve(out), slug, sheet: !!sheet, items: items.map(withHash), house: house ? withHash(house) : null };
     const mf = join(work, "manifest.json");
