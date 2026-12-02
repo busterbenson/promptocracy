@@ -23,7 +23,15 @@ export function blend(file, results, alpha = 0.5, date = new Date().toISOString(
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   const a = process.argv.slice(2);
   let runs = a.flatMap((x, i) => (x === "--run" ? [a[i + 1]] : []));
-  if (!runs.length) runs = [execFileSync("gh", ["run", "list", "--workflow", "daily.yml", "--status", "success", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId"], { cwd: ROOT, encoding: "utf8" }).trim()];
+  // A green daily run that skipped (main unchanged) is "success" with no artifacts: take the latest one that has timings.
+  if (!runs.length) {
+    const gh = (...args) => execFileSync("gh", args, { cwd: ROOT, encoding: "utf8" }).trim();
+    const ids = gh("run", "list", "--workflow", "daily.yml", "--status", "success", "--limit", "10", "--json", "databaseId", "--jq", ".[].databaseId").split("\n").filter(Boolean);
+    const has = (id) => Number(gh("api", `repos/{owner}/{repo}/actions/runs/${id}/artifacts`, "--jq", '[.artifacts[] | select(.name | startswith("ci-result-daily-"))] | length')) > 0;
+    const id = ids.find(has);
+    if (!id) { console.error("no successful daily run with timing artifacts in the last 10; pass --run <id>"); process.exit(1); }
+    runs = [id];
+  }
   const results = [];
   for (const id of runs) {
     const dir = mkdtempSync(tmpdir() + "/ci-durations-");

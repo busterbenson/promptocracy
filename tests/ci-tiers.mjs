@@ -44,15 +44,17 @@ check("a changed tests/browser-*.py maps to the suites that drive it", m(["tests
 check("an unrelated path (docs) maps to nothing", m(["docs/x.md", "README.md"]).length === 0);
 
 // 4. the PR tier: non-browser always, mapped browsers, and at most SMOKE_COUNT more
-const none = plan("pr", { chain, durations, changed: ["README.md"] });
+// exact-inclusion assertions use fixed synthetic durations (every suite 5 s): with the real file a slower suite is correctly demoted, which must never fail a PR
+const even = fake(Object.fromEntries(chain.map((x) => [x, 5])), 45);
+const none = plan("pr", { chain, durations: even, changed: ["README.md"] });
 const browsersIn = (p) => p.picked.filter(isBrowser);
 check(`pr with no mapped change runs exactly ${SMOKE_COUNT} smoke browser suites`, browsersIn(none).length === SMOKE_COUNT && browsersIn(none).join() === BROWSER.slice(0, SMOKE_COUNT).join(), browsersIn(none).join());
 check("pr runs every non-browser suite that fits", chain.filter((s) => !isBrowser(s)).every((s) => none.picked.includes(s) || none.demoted.some((d) => d.suite === s)));
-const chatChange = plan("pr", { chain, durations, changed: ["public/js/chat.js"] });
+const chatChange = plan("pr", { chain, durations: even, changed: ["public/js/chat.js"] });
 const mapped = m(["public/js/chat.js"]);
 check("pr adds the mapped browser suites plus the smoke ones", mapped.every((s) => chatChange.picked.includes(s)) && browsersIn(chatChange).length <= mapped.length + SMOKE_COUNT && browsersIn(chatChange).length > mapped.length - 1);
 check("pr leaves unmapped, non-smoke browser suites to main and daily", !none.picked.includes("tests/art-browser.mjs") && none.notSelected.includes("tests/art-browser.mjs"));
-const wide = plan("pr", { chain, durations, changed: ["src/engine/x.js", "public/board.html", "public/js/chat.js", "public/js/board.js", "src/routes/a.ts"] });
+const wide = plan("pr", { chain, durations: even, changed: ["src/engine/x.js", "public/board.html", "public/js/chat.js", "public/js/board.js", "src/routes/a.ts"] });
 check("a wide change still packs inside the limit", wide.wallS <= TIERS.pr.timeoutMin * 60 - 60);
 
 // 5. demotion: too slow is a placement decision, never an error, and the lowest priority goes first
