@@ -33,7 +33,7 @@ const envKey = (base, slug) => `${base}_${slug.toUpperCase().replace(/-/g, "_")}
  * The pass on a fresh clone of the game's main. Returns {would, skipped} for a dry run; for --apply {drawn, failed, deferred, skipped, commit, tag, deployed}.
  * `deploy` and `fetchFn` are the test's. Nothing is pushed unless something was drawn and committed. @rule 701.6
  */
-export async function run({ slug, api, token, repoUrl, apply = false, only = null, stage = null, stateDir, deploy = triggerDeploy, fetchFn = fetch }) {
+export async function run({ slug, api, token, repoUrl, apply = false, only = null, redraw = null, stage = null, stateDir, deploy = triggerDeploy, fetchFn = fetch }) {
   const base = `${api.replace(/\/+$/, "")}/${slug}/api/moderator`;
   const call = async (path, method, body, ms = 20_000) => {
     const r = await fetchFn(`${base}/${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(ms) });
@@ -48,7 +48,7 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
   try {
     const dir = join(work, "game");
     git(["clone", "-q", "--branch", "main", "--", repoUrl, dir], work);
-    const r = await catalogArtPass({ dir, call: (entry) => call("catalog-art", "POST", { entry }, CALL_TIMEOUT_MS), git, check: (d) => checkGame(d, "catalog art"), dryRun: !apply, max: 50, minLeftMs: 0, only, stage: !!stage });
+    const r = await catalogArtPass({ dir, call: (entry, force) => call("catalog-art", "POST", { entry, ...(force ? { force: true } : {}) }, CALL_TIMEOUT_MS), git, check: (d) => checkGame(d, "catalog art"), dryRun: !apply, max: 50, minLeftMs: 0, only, redraw, stage: !!stage });
     if (apply && stage) {
       // the pictures, to look at: the Worker serves each stored one to the bearer token only
       mkdirSync(stage, { recursive: true });
@@ -93,19 +93,20 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2), slug = args.find((a) => !a.startsWith("--") && !["--only", "--stage"].includes(args[args.indexOf(a) - 1]));
-  if (!slug) { console.error("usage: catalog-art.mjs <slug> [--apply] [--only I2,S3]"); process.exit(2); }
+  const args = process.argv.slice(2), slug = args.find((a) => !a.startsWith("--") && !["--only", "--stage", "--redraw"].includes(args[args.indexOf(a) - 1]));
+  if (!slug) { console.error("usage: catalog-art.mjs <slug> [--apply [--stage DIR]] [--only I2,S3] [--redraw I2,S5]"); process.exit(2); }
   const token = process.env[envKey("PROMPTOCRACY_MODERATOR_TOKEN", slug)];
   if (!token) { console.error(`no ${envKey("PROMPTOCRACY_MODERATOR_TOKEN", slug)} in the environment`); process.exit(2); }
   const repo = JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games?.[slug]?.repo;
   const repoUrl = process.env[envKey("PROMPTOCRACY_GAME_REPO", slug)] || (repo && `https://github.com/${repo}.git`);
   if (!repoUrl) { console.error(`${slug} is not in games.manifest.json`); process.exit(2); }
-  const apply = args.includes("--apply"), si = args.indexOf("--stage"), stage = si >= 0 ? resolve(String(args[si + 1] ?? "")) : null, oi = args.indexOf("--only"), only = oi >= 0 ? String(args[oi + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null;
+  const apply = args.includes("--apply"), si = args.indexOf("--stage"), stage = si >= 0 ? resolve(String(args[si + 1] ?? "")) : null, oi = args.indexOf("--only"), only = oi >= 0 ? String(args[oi + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null, ri = args.indexOf("--redraw"), redraw = ri >= 0 ? String(args[ri + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null;
   if (si >= 0 && (!apply || !args[si + 1] || args[si + 1].startsWith("--"))) { console.error("--stage needs --apply and a folder, like --apply --stage ./pictures"); process.exit(2); }
   if (oi >= 0 && !only?.length) { console.error("--only needs entry ids, like I2,S3"); process.exit(2); }
+  if (ri >= 0 && (!redraw?.length || !apply)) { console.error("--redraw needs --apply and entry ids, like --apply --redraw I2,S5 (they are drawn again although they have a drawing)"); process.exit(2); }
   const stateDir = process.env.MODERATOR_STATE_DIR || join(homedir(), "chalantbot", "logs", "promptocracy-moderator");
   try {
-    const r = await run({ slug, api: process.env.PROMPTOCRACY_API || "https://promptocracy.us", token, repoUrl, apply, only, stage, stateDir });
+    const r = await run({ slug, api: process.env.PROMPTOCRACY_API || "https://promptocracy.us", token, repoUrl, apply, only, redraw, stage, stateDir });
     if (!apply) {
       const lines = r.would.map((e) => `would draw ${e.id} ${e.name} (${e.kind}, made by ${e.madeBy})`);
       console.log(lines.length ? lines.join("\n") : "nothing to draw: every entry has a drawing");

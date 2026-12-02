@@ -1552,6 +1552,13 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
   check("catalog art script: the deploy is written down before it is asked for and cleared once it was: state has deployed = the commit and no pendingDeploy", st.deployed === one.sha && !st.pendingDeploy, J(st));
   const rest = await go({ apply: true });
   check("catalog art script: a second --apply draws what is left (I1 only: S1 has its drawing now), as day-1.2", J(rest.drawn.map((d) => d.id)) === J(["I1"]) && rest.tag === "day-1.2" && (await go()).would.length === 0);
+  // --redraw: entries that HAVE a drawing are drawn again with the Worker's force; the new drawing becomes the default, the old one stays saved
+  state.artCalls = [];
+  state.catalogArt = (entry) => ({ status: 200, body: { id: entry.id, key: KEY(`${entry.name} again`), prompt: `A new drawing of ${entry.name}.`, look: "", verdict: "passed", reason: "", existing: false } });
+  const again = await go({ apply: true, redraw: ["S1"] });
+  const s1 = catalogOn(repo.bare).find((e) => e.id === "S1");
+  check("catalog art script: --redraw S1 draws S1 again although it has a drawing (one request, force: true), makes the new one the default and keeps the old one saved, as day-1.3",
+    J(state.artCalls.map((c) => [c.entry.id, c.force])) === J([["S1", true]]) && again.tag === "day-1.3" && s1.art.default === KEY("Treasure Chest again") && J(s1.art.saved.map((d) => d.key)) === J([KEY("Treasure Chest again"), KEY("Treasure Chest")]), J([state.artCalls, again.tag, s1.art]));
   const repo2 = seedRepo(old);
   const w2 = await fakeWorker({ job: null, catalogArt: drawn() });
   const failed = await backfill({ slug: "g", api: w2.api, token: TOKEN, repoUrl: repo2.bare, apply: true, stateDir: join(repo2.base, "state"), deploy: async () => { throw new Error("the deploy trigger answered 503"); } });
