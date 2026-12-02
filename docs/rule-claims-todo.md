@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-215 of 722 functions outside `src/engine/` are unclaimed.
+217 of 733 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -16,11 +16,11 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 92: `notFound`
 - line 98: `run`
 - line 103: `route`
-- line 247: `fetch`
+- line 248: `fetch`
 
 ## src/lib/art-check.ts (1)
 
-- line 82: `rewriteFor`
+- line 81: `rewriteFor`
 
 ## src/lib/art-cut.js (1)
 
@@ -55,10 +55,10 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 ## src/lib/art.ts (5)
 
 - line 94: `queueNew`
-- line 121: `fail`
-- line 131: `make`
-- line 203: `gateOf`
-- line 208: `kindOfEntry`
+- line 121: `make`
+- line 144: `fail`
+- line 181: `gateOf`
+- line 186: `kindOfEntry`
 
 ## src/lib/auth.ts (6)
 
@@ -79,6 +79,15 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 12: `buildId`
 - line 20: `guardScript`
 - line 32: `stampHtml`
+
+## src/lib/catalog-art.js (1)
+
+- line 8: `clean`
+
+## src/lib/catalog-art.ts (2)
+
+- line 54: `replyOf`
+- line 84: `fail`
 
 ## src/lib/catalog.js (1)
 
@@ -246,33 +255,33 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/util.ts (27)
 
-- line 71: `validShape`
-- line 83: `mixHex`
-- line 85: `legacyInfo`
-- line 89: `colorInfo`
-- line 90: `isOfferedColor`
-- line 93: `colorOf`
-- line 99: `who`
-- line 108: `json`
-- line 118: `readJson`
-- line 127: `base64url`
-- line 133: `randomToken`
-- line 135: `sha256Hex`
-- line 142: `normCode`
-- line 144: `validEmail`
-- line 147: `normEmail`
-- line 151: `cleanName`
-- line 158: `esc`
-- line 163: `siteUrl`
-- line 173: `validSlug`
-- line 179: `plain`
-- line 180: `validRepo`
-- line 182: `validRulesPath`
-- line 184: `validRef`
-- line 187: `gameBase`
-- line 189: `seatsTaken`
-- line 196: `playersLine`
-- line 202: `seatLimit`
+- line 72: `validShape`
+- line 84: `mixHex`
+- line 86: `legacyInfo`
+- line 90: `colorInfo`
+- line 91: `isOfferedColor`
+- line 94: `colorOf`
+- line 100: `who`
+- line 109: `json`
+- line 119: `readJson`
+- line 128: `base64url`
+- line 134: `randomToken`
+- line 136: `sha256Hex`
+- line 143: `normCode`
+- line 145: `validEmail`
+- line 148: `normEmail`
+- line 152: `cleanName`
+- line 159: `esc`
+- line 164: `siteUrl`
+- line 174: `validSlug`
+- line 180: `plain`
+- line 181: `validRepo`
+- line 183: `validRulesPath`
+- line 185: `validRef`
+- line 188: `gameBase`
+- line 190: `seatsTaken`
+- line 197: `playersLine`
+- line 203: `seatLimit`
 
 ## src/lib/votes.js (1)
 
@@ -321,8 +330,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-moderator.ts (2)
 
-- line 67: `unauthorized`
-- line 453: `num`
+- line 69: `unauthorized`
+- line 458: `num`
 
 ## src/routes/api-notes.ts (1)
 
@@ -349,8 +358,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 39: `out`
 - line 51: `visible`
-- line 338: `undo`
-- line 475: `need`
+- line 336: `undo`
+- line 473: `need`
 
 ## src/routes/landing.ts (2)
 
