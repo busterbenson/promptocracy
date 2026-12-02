@@ -181,7 +181,7 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     loadLeftToday(env, game.id, game.day || null),
     loadCreatureHeld(env, game.id),
     loadToday(env, game.id, game.day || null),
-    loadSpellbook(env, game.id, game.day || null),
+    loadSpellbook(env, game.id, game.day || null, hasSpellbook(game)),
   ]);
   return makeContext({
     day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday, today: daily, ...book,
@@ -328,6 +328,8 @@ export function checkWriteSpell(game: any, ctx: any, writer: { ref: string }, en
     return { error: "A rule could not be checked. Try again later.", status: 500, rule: e.rule };
   }
 }
+/** Whether the game has naming or spells at all (a module for nameItem or writeSpell): only then are the Spellbook's facts read. @rule 704.1 */
+export const hasSpellbook = (game: any): boolean => hasNameItem(game) || rulesFor(game).implementers("writeSpell").length > 0;
 /** Whether the game has spells at all (a module for the writeSpell hook). @rule 704.1 */
 export const hasWriteSpell = (game: any): boolean => rulesFor(game).implementers("writeSpell").length > 0;
 
@@ -493,7 +495,7 @@ async function nightContext(env: Env, game: any, nowMs: number) {
   const pieces = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all();
   return makeContext({ day: game.day || null, now: nowIso(nowMs), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], await loadHeld(env, game.id)),
     creatures: creaturesOf(await loadCreatures(env, game.id), game.day || null, await loadCreatureHeld(env, game.id)), structures: structuresOf(await loadStructures(env, game.id)),
-    catalog: await catalogWithRequesters(env, game), biteRules: biteRulesOf(game)});
+    catalog: await catalogWithRequesters(env, game), biteRules: biteRulesOf(game) });
 }
 
 // The order the passed proposals are applied in (rule 107.2), by the game's own rule for it (the applyOrder hook).
@@ -710,7 +712,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const tiles = makeTiles(await loadTiles(env, game.id));
   const rng = rngOf(env, game, `night ${n}`), biteRules = biteRulesOf(game);
   // What was built tonight is placed first (rule 701.5), and the night's own rules see it on the board (the creature ids it takes come before theirs).
-  const book = await loadSpellbook(env, game.id, game.day || null);
+  const book = await loadSpellbook(env, game.id, game.day || null, hasSpellbook(game));
   const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, firstFinders: book.firstFinders, itemNames: book.itemNames };
   const placed = await placeBuilt(env, game, n, makeContext({ ...base, players: ctx.players.map((p: any) => ({ ...p })), creatures: ctx.creatures, structures: ctx.structures }), nextId);
   const full = makeContext({ ...base, spells: book.spells, players: ctx.players.map((p: any) => ({ ...p })), creatures: [...ctx.creatures, ...placed.creatures],
@@ -763,7 +765,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
       stmts.push(...grantStatements(env, game, op.player, item, op.count, { now, rule: op.rule, grantId: op.once ? `rule:${op.once}` : null, skipIfGiven: !!op.once, night: { n, open, ob, seq: NEXT_NIGHT_SEQ } }));
     } else if (op.op === "points") {
       // A rule gave a player points at night (rule 401), never below 0: the score goes up or down by what the board really changed, and History says "+1: <reason>".
-      stmts.push(env.DB.prepare(`UPDATE players SET score = score + ? WHERE game_id = ? AND id = ? AND ${open}`).bind(op.delta, game.id, op.player, ...ob));
+      stmts.push(env.DB.prepare(`UPDATE players SET score = MAX(0, score + ?) WHERE game_id = ? AND id = ? AND ${open}`).bind(op.delta, game.id, op.player, ...ob));
       ev("points", `${op.delta > 0 ? "+" : ""}${op.delta}: ${op.reason}`, "points", { delta: op.delta }, op.player);
     } else if (op.op === "item_moved") {
       // A rule passed an item from one player to another (rule 704.1): the receiver is written first, guarded by "the giver still holds one", and the giver's count goes down last (as a grant's

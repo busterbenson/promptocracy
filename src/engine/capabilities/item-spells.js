@@ -24,7 +24,7 @@ export const NO_RULE_SPELLS = "The game's rules don't let you write a spell.";
 export const cleanSpellField = (s, max, multiline = false) => {
   if (typeof s !== "string") return null;
   const t = (multiline ? s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n") : s.replace(/\s+/g, " ")).trim();
-  return t.length >= 1 && t.length <= max && !(multiline ? /[\u0000-\u0009\u000b-\u001f\u007f]/ : /[\u0000-\u001f\u007f]/).test(t) ? t : null;
+  return t.length >= 1 && t.length <= max && !(multiline ? /[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/ : /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/).test(t) ? t : null;
 };
 
 /**
@@ -45,7 +45,7 @@ export function castOp(e, spells, P, n) {
 
 export default {
   name: "item-spells",
-  sentence: "A holder of a spell-capable item can write a spell when a rule lets them (the writeSpell hook, asked like giveItem: undefined for no say, null to allow, a refusal to forbid): a name (40 characters), a text (280 characters, shown in History only, never read by a rule) and one effect from the fixed menu (+1 point, heal 1 heart, one extra step tomorrow, safe from creature bites for a round, -1 point, one fewer step tomorrow, can't give items for a round), one spell at a time per holder; at night a rule casts it with the castSpell effect (the spell's id and the player it lands on, never its writer, or null for no one), and ctx.spells shows {written: [{id, entry, caster, effect}] (waiting to be cast), active: [{id, entry, caster, target, effect, castNight}] (cast last night: they last the day the night opened and the night that ends it)}; the menu's effects are the rules' to carry out from ctx.spells and the points and heal effects (a night rule may also return points, never taking a score below 0) (704.1).",
+  sentence: "A holder of a spell-capable item can write a spell when a rule lets them (the writeSpell hook, asked like giveItem: undefined for no say, null to allow, a refusal to forbid): a name (40 characters), a text (280 characters, shown in History only, never read by a rule) and one effect from the fixed menu (+1 point, heal 1 heart, one extra step tomorrow, safe from creature bites for a round, -1 point, one fewer step tomorrow, can't give items for a round), one spell at a time per holder; at night a rule casts it with the castSpell effect (the spell's id and the player it lands on, never its writer, or null for no one), and ctx.spells shows {written: [{id, entry, caster, effect}] (waiting to be cast), active: [{id, entry, caster, target, effect, castNight}] (cast last night: they last the day the night opened and the night that ends it)}; the menu's effects are the rules' to carry out from ctx.spells and the points and heal effects (a night rule may also return points, never taking a score below 0); ctx.spells is empty in the turn guard's own may-this-player-act-at-all question, which has no board (704.1).",
   storage: { migration: "0035_item_spellbook.sql", table: "item_spells" },
   hooks: { writeSpell: { mode: "veto", wired: true } },
   effects: {

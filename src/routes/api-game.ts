@@ -1,6 +1,6 @@
 // PUBLIC. Never include emails, player ids or the join code.
 import { getPlayer } from "../lib/auth";
-import { hasNotes, itemEntriesOf, loadHeld, stateOf } from "../engine/host";
+import { hasNotes, hasSpellbook, itemEntriesOf, loadHeld, stateOf } from "../engine/host";
 import { eraView } from "../lib/eras";
 import { itemLabel, loadItemNames } from "../lib/spellbook";
 import { Ctx, colorOf, json, seatLimit } from "../lib/util";
@@ -10,7 +10,7 @@ export const get = async ({ env, data, request }: Ctx) => {
   const g = data.game!;
   const viewer = await getPlayer(env, request, g);
   // What each player holds (rule 704.1): public, like hearts. Each item with its name and the rule that gives it (its `acquired` attribute).
-  const held = await loadHeld(env, g.id), catalog = itemEntriesOf(g), given = await loadItemNames(env, g.id);
+  const held = await loadHeld(env, g.id), catalog = itemEntriesOf(g), given = await loadItemNames(env, g.id, hasSpellbook(g));
   /** @rule 704.1 */
   const itemsOf = (h: Record<string, number>) => Object.entries(h).flatMap(([entry, count]) => {
     const e = catalog.find((c) => c.id === entry);

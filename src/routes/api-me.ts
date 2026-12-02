@@ -1,4 +1,4 @@
-import { itemEntriesOf, loadHeld, stateOf } from "../engine/host";
+import { hasSpellbook, itemEntriesOf, loadHeld, stateOf } from "../engine/host";
 import { effectLabel, itemLabel, loadItemNames } from "../lib/spellbook";
 import { getPlayer } from "../lib/auth";
 import { Ctx, colorOf, json } from "../lib/util";
@@ -35,7 +35,7 @@ export const items = async ({ env, request, data }: Ctx) => {
     `SELECT ${COLS} ${FROM} WHERE t.game_id = ? AND t.player_id = ? ORDER BY t.updated_at DESC, t.number DESC LIMIT ${ITEMS_MAX}`,
   ).bind(game.id, p.id).all()).results as any[];
   // The items you hold (rule 704.1), under the name a holder gave them, each with the spell you have written and not yet cast (private to you until the night casts it).
-  const given = await loadItemNames(env, game.id), spells = (await env.DB.prepare("SELECT entry_id, name, effect FROM item_spells WHERE game_id = ? AND caster_id = ? AND cast_night IS NULL").bind(game.id, p.id).all()).results as any[];
+  const given = await loadItemNames(env, game.id, hasSpellbook(game)), spells = (await env.DB.prepare("SELECT entry_id, name, effect FROM item_spells WHERE game_id = ? AND caster_id = ? AND cast_night IS NULL").bind(game.id, p.id).all()).results as any[];
   const held = itemEntriesOf(game).filter((e) => (held0[e.id] ?? 0) > 0).map((e) => {
     const sp = spells.find((x) => x.entry_id === e.id);
     return { entry: e.id, name: itemLabel(e.name ?? e.id, given[e.id]), count: held0[e.id], spell: sp ? { name: sp.name, effect: effectLabel(sp.effect) ?? sp.effect } : null };

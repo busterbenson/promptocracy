@@ -9,9 +9,10 @@ export type Spellbook = { firstFinders: Record<string, string>; itemNames: Recor
 
 /**
  * What a ctx carries for the Spellbook: the first grant of each item (its first finder, read from item_moves), each item kind's holder-given name, and the spells that are waiting or were cast
- * last night (`day` is the game's day: a spell cast on night n is read through day n+1 and the night that ends it). @rule 704.1
+ * last night (`day` is the game's day: a spell cast on night n is read through day n+1 and the night that ends it). `wanted` is false for a game whose rules answer neither nameItem nor writeSpell. @rule 704.1
  */
-export async function loadSpellbook(env: Env, gameId: string, day: number | null): Promise<Spellbook> {
+export async function loadSpellbook(env: Env, gameId: string, day: number | null, wanted = true): Promise<Spellbook> {
+  if (!wanted) return { firstFinders: {}, itemNames: {}, spells: [] };   // a game whose rules have no naming and no spells pays no queries
   const [fin, nm, sp] = await Promise.all([
     env.DB.prepare("SELECT entry_id, player_id FROM item_moves WHERE game_id = ? AND id IN (SELECT MIN(id) FROM item_moves WHERE game_id = ? AND kind = 'grant' GROUP BY entry_id)").bind(gameId, gameId).all(),
     env.DB.prepare("SELECT entry_id, name, named_by, day FROM item_names WHERE game_id = ?").bind(gameId).all(),
@@ -31,7 +32,8 @@ export const itemLabel = (entryName: string, given?: string | null) => (given ? 
 export const effectLabel = (id: string): string | null => SPELL_EFFECTS.find((e) => e.id === id)?.label ?? null;
 
 /** Every item kind's holder-given name: {entry id: name}. @rule 704.1 */
-export async function loadItemNames(env: Env, gameId: string): Promise<Record<string, string>> {
+export async function loadItemNames(env: Env, gameId: string, wanted = true): Promise<Record<string, string>> {
+  if (!wanted) return {};
   const rows = (await env.DB.prepare("SELECT entry_id, name FROM item_names WHERE game_id = ?").bind(gameId).all()).results as any[];
   return Object.fromEntries(rows.map((r) => [r.entry_id, r.name]));
 }

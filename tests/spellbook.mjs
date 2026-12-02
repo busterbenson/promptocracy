@@ -90,5 +90,7 @@ console.log("the words the site keeps");
 check("names: trimmed, spaces folded, 1 to 40, no control characters", cleanName("  Gus's   Grimoire ") === "Gus's Grimoire" && cleanName("") === null && cleanName("   ") === null && cleanName("x".repeat(NAME_MAX)) !== null && cleanName("x".repeat(NAME_MAX + 1)) === null && cleanName("a\u0007b") === null && cleanName(5) === null);
 check("a spell's words keep a newline, never a control character; 280 at most", cleanSpellField("a\nb", 280, true) === "a\nb" && cleanSpellField("a\u0000b", 280, true) === null && cleanSpellField("x".repeat(281), 280, true) === null && cleanSpellField("x".repeat(280), 280, true) !== null && cleanSpellField("a\nb", 40) === "a b");
 
+check("a name or a spell's words with a bidi override or a zero-width character is refused (it could pass for a player's tag)", cleanName("Gus\u202eevil") === null && cleanName("a\u200bb") === null && cleanSpellField("x\u2066y", 280, true) === null && cleanSpellField("ok \u00e9 text", 280, true) !== null);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

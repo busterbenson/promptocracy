@@ -125,7 +125,8 @@ export const one = async (ctx: Ctx) => {
   const item = itemEntriesOf(game0).find((e) => e.id === id);
   if (!item) return json({ error: "There is no such item." }, 404);
   const nowMs = await clockNow(env);
-  const { game: g } = await loadToday(env, game0, nowMs);
+  const { game: g, day } = await loadToday(env, game0, nowMs);
+  const lock = g.status === "playing" && day && isLocked(g, day, nowMs) ? lockMessage(day.n) : null;
   const nm: any = await env.DB.prepare("SELECT n.name, p.display_name, p.color FROM item_names n LEFT JOIN players p ON p.game_id = n.game_id AND p.id = n.named_by WHERE n.game_id = ? AND n.entry_id = ?").bind(g.id, item.id).first();
   const ff: any = await env.DB.prepare(
     "SELECT p.display_name, p.color FROM item_moves m JOIN players p ON p.game_id = m.game_id AND p.id = m.player_id WHERE m.game_id = ? AND m.entry_id = ? AND m.kind = 'grant' ORDER BY m.id LIMIT 1",
@@ -140,6 +141,7 @@ export const one = async (ctx: Ctx) => {
       if (!has) return null;
       if (!holds) return { allowed: false, reason: `You don't hold the ${item.name ?? item.id}.` };
       if (extra) return { allowed: false, reason: extra };
+      if (lock) return { allowed: false, reason: lock };
       const r = await ask(g, env, check, player.id, item.id);
       return "error" in r ? { allowed: false, reason: r.error } : { allowed: true };
     };

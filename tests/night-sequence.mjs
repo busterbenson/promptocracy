@@ -63,7 +63,7 @@ console.log("the engine: a later rule sees what the earlier ones did");
   rules.night(ctx0, { applied: [] });
   check("called with no callback, rule 611 sees the ctx the night started with, as before", seen.creatures.find((c) => c.id === 1).x === 0 && seen.nextCreatureId === 4 && seen.players.find((p) => p.ref === "b").hearts === 1);
   // each rule's effects are still validated on their own, naming the rule
-  let msg = ""; try { runNight(assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, a, { rule: 612, night: () => [effects.points("a", 1, "x")] }]), createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 4, ...init() }), { ctx: ctx0, base, info: { applied: [] } }); } catch (e) { msg = e.message; }
+  let msg = ""; try { runNight(assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, a, { rule: 612, night: () => [effects.champion("a", "x")] }]), createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 4, ...init() }), { ctx: ctx0, base, info: { applied: [] } }); } catch (e) { msg = e.message; }
   check("a rule's bad effect is refused naming that rule, not dropped", /rule 612 \(night\) failed.*can't be returned by night/.test(msg), msg);
   // an effect the board refuses still throws, so a night is never quietly half-applied
   let thrown = ""; try { runNight(assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, { rule: 613, night: () => [effects.step(99, t(1, 1))] }]), createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 4, ...init() }), { ctx: ctx0, base, info: { applied: [] } }); } catch (e) { thrown = e.message; }

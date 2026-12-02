@@ -184,13 +184,13 @@ export const effects: {
   /** night only: put a structure entry on the board; `tile` is the lowest x and y of its footprint (rule 701.5). */
   place(entry: string, tile: { x: number; y: number; z?: number }): Effect;
   /** afterAction, onJoin or night: give `player` `count` (default 1) of the item entry (rule 704.1). `opts.once` names a grant that reaches each player at most once ever (capability item-grants). */
+  /** afterAction or night: take a structure off the board (rule 701.5). `target` is {structure: id}, an id from ctx.structures. Refused when it is not on the board. */
+  remove(target: { structure: number }): Effect;
+  grant(player: string, entry: string, count?: number, opts?: { once?: string }): Effect;
   /** night only: pass one `entry` item from the player `from` (who holds it) to the different player `to`, without a give action (rule 704.1; capability item-pass). */
   moveItem(entry: string, from: string, to: string): Effect;
   /** night only: cast the written spell `spell` (an id from ctx.spells.written) on `target`, never its writer, or on no one (null) (rule 704.1; capability item-spells). */
   castSpell(spell: number, target?: string | null): Effect;
-  /** afterAction or night: take a structure off the board (rule 701.5). `target` is {structure: id}, an id from ctx.structures. Refused when it is not on the board. */
-  remove(target: { structure: number }): Effect;
-  grant(player: string, entry: string, count?: number, opts?: { once?: string }): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature eats one of the item `entry` it holds (rule 704.1; capability creature-items). Refused when it holds none, counting a give in the same action. */
   eat(creature: number, entry: string): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */

@@ -18,11 +18,12 @@ test("the modules assemble: exactly one spawn rule and one order rule", () => {
   assert.deepEqual(rules.implementers("onEnacted"), [401]);
   assert.deepEqual(rules.implementers("dayEnd"), [402]);
   assert.deepEqual(rules.implementers("actionAllowed"), [202, 504]);
-  assert.deepEqual(rules.implementers("onJoin"), [708]);
-  assert.deepEqual(rules.implementers("night"), [708, 709]);
-  assert.deepEqual(rules.implementers("afterAction"), [504, 709]);
+  assert.deepEqual(rules.implementers("nameItem"), [713]);
+  assert.deepEqual(rules.implementers("writeSpell"), [713]);
+  assert.deepEqual(rules.implementers("night"), [713]);
+  assert.deepEqual(rules.implementers("afterAction"), [504]);
 });
 test("the text still has the rules the modules belong to", () => {
   const nums = parseRulesMd(rulesMd).rules.map((r) => r.number);
-  for (const n of [107, 202, 401, 402, 504, 505, 704, 708, 709]) assert.ok(nums.includes(n));
+  for (const n of [107, 202, 401, 402, 504, 505, 704, 713]) assert.ok(nums.includes(n));
 });

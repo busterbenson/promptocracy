@@ -342,8 +342,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-item-powers.ts (2)
 
-- line 133: `tag`
-- line 139: `verdict`
+- line 134: `tag`
+- line 140: `verdict`
 
 ## src/routes/api-logout.ts (1)
 

@@ -23,7 +23,7 @@ export function passOp(e, P, catalog) {
 export default {
   name: "item-pass",
   sentence: "A rule can pass one item from one player to another at night with the moveItem effect (an item entry, the player who holds it and the player who gets it, two different players), without a give action: it uses no one's turn, is not a give (ctx.today.gives never lists it), is logged with the item moves and History says who passed it to whom; the player who gets it holds it when the next day begins and the next night rule sees it in ctx.players[i].items (704.1).",
-  storage: { migration: "0035_item_spellbook.sql", table: "item_moves" },
+  storage: { migration: "0027_player_items.sql", table: "item_moves" },
   hooks: {},
   effects: {
     moveItem: {

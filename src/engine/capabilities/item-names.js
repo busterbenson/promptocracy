@@ -11,7 +11,7 @@ export const NO_RULE_NAMES = "The game's rules don't let you name that.";
 export const cleanName = (s) => {
   if (typeof s !== "string") return null;
   const t = s.replace(/\s+/g, " ").trim();
-  return t.length >= 1 && t.length <= NAME_MAX && !/[\u0000-\u001f\u007f]/.test(t) ? t : null;
+  return t.length >= 1 && t.length <= NAME_MAX && !/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/.test(t) ? t : null;
 };
 
 export default {
