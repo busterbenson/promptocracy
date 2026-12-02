@@ -2,13 +2,15 @@
 # from Chalant under it, and Chalant's. Checks, at 1280 and 390 (light, and dark at 390): the Notes tab has a count; the list is newest first; a player posts a note and it shows at the top;
 # a comment is posted under a note and is indented under it; a locked game draws the form disabled with the lock's sentence (the answer is stubbed in the page, the server's lock is tests/notes.mjs);
 # a visitor reads and has no form and no Comment button; no text outside labels, pills, bodies, times and a reason; no sideways scroll; no console errors; a game with no postNote rule has no
-# Notes tab. Usage: browser-notes.py <base> <screenshot dir or -> <Ada's session cookie>
+# Notes tab. The tab row fits the screen at 390 and 1280 with no sideways scroll, every tab 44 px tall or more, each tab's count under its label at 390; the page's side padding equals History's;
+# a visitor has no composer and no Post or log-in text; a signed-in player in a game with no notes sees the composer and an empty slot with no sentence.
+# Usage: browser-notes.py <base> <screenshot dir or -> <Ada's cookie> <Eve's cookie (deep)> <state dir> <node> <Zed's cookie (empty)>
 import datetime, json, subprocess, sys
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 from browser_launch import launch
 
-base, out, cookie, deep_cookie, state, node = sys.argv[1:7]
+base, out, cookie, deep_cookie, state, node, empty_cookie = sys.argv[1:8]
 host = urlparse(base).hostname
 failed = []
 
@@ -51,14 +53,24 @@ def stray_text(page):
 with sync_playwright() as p:
     b = launch(p)
     for who, ck in (("Ada", cookie), ("visitor", None)):
-        for scheme, w, h in (("light", 1280, 900), ("light", 390, 844), ("dark", 390, 844)):
-            if who == "visitor" and (scheme, w) != ("light", 390): continue
+        for scheme, w, h in (("light", 1280, 900), ("light", 390, 844), ("dark", 390, 844), ("dark", 1280, 900)):
+            if who == "visitor" and scheme != "light": continue
             tag = f"{who}-{w}-{scheme}"
             c, page, errors = new_page(b, w, h, scheme, ck)
             away_chat(page)
             tab = page.locator("#tab-notes")
             check(f"{tag}: the Notes tab is between Workshop and History and carries its count", page.evaluate("[...document.querySelectorAll('#btabs .btab')].map(t => t.dataset.tab).join()").startswith("summary,rules,workshop,notes,history") and " notes" in tab.inner_text(), tab.inner_text())
+            # the tab row: on the screen, no scrolling in either direction, a finger's height; at 390 a count sits under its label
+            for t in page.evaluate("[...document.querySelectorAll('#btabs .btab')].map(t => t.dataset.tab)"):
+                page.click(f"#tab-{t}"); page.wait_for_timeout(120)
+                r = page.evaluate("""() => { const b = document.getElementById('btabs'), bb = b.getBoundingClientRect(), ts = [...b.querySelectorAll('.btab')].map(t => t.getBoundingClientRect());
+                  return { sw: b.scrollWidth, cw: b.clientWidth, bad: ts.filter(r => r.left < -0.5 || r.right > innerWidth + 0.5 || r.height < 44).length, off: [...b.querySelectorAll('.bday')].filter(e => e.getBoundingClientRect().right > innerWidth + 0.5).length,
+                  under: [...b.querySelectorAll('.btab')].filter(t => t.querySelector('.cnt')).every(t => t.querySelector('.cnt').getBoundingClientRect().top >= t.getBoundingClientRect().top + 20), doc: document.documentElement.scrollWidth } }""")
+                check(f"{tag}: tab row with {t} open: every tab is on the screen and 44 px tall, the row does not scroll, and the page does not scroll sideways" + (", each count under its label" if w < 500 else ""), r["sw"] <= r["cw"] and r["bad"] == 0 and r["off"] == 0 and r["doc"] <= w and (w >= 500 or r["under"]), str(r))
+            page.click("#tab-history"); page.wait_for_timeout(150)
+            hpad = page.evaluate("getComputedStyle(document.querySelector('#p-history .hdays')).paddingLeft")
             tab.click(); page.wait_for_selector("#p-notes .nnote")
+            check(f"{tag}: the page's side padding is History's ({hpad})", page.evaluate("getComputedStyle(document.querySelector('#p-notes .npage')).paddingLeft") == hpad, hpad)
             notes = page.locator("#p-notes .nnote")
             n0 = notes.count()   # three seeded, plus what an earlier run in this file posted (Ada posts at 1280 and 390)
             check(f"{tag}: the tab's count is the number of notes ({n0}), and the three seeded ones are newest first at the bottom (Chalant's, Bo's, Gremlin's)", n0 >= 3 and f"{n0} notes" in tab.inner_text() and "The night went quietly." in notes.nth(n0 - 3).inner_text() and "Bo here" in notes.nth(n0 - 2).inner_text() and "Grumble" in notes.nth(n0 - 1).inner_text())
@@ -71,11 +83,13 @@ with sync_playwright() as p:
             wide = page.evaluate("[...document.querySelectorAll('#p-notes .nnote')].some(n => n.scrollWidth > n.clientWidth + 1)")
             check(f"{tag}: no sideways scroll (scrollWidth {sw} <= {w}), and the long word wraps inside its note", sw <= w and not wide)
             if who == "visitor":
-                check(f"{tag}: a visitor reads and has no form and no Comment button", page.locator("#p-notes textarea").count() == 0 and page.locator('#p-notes [data-nb]').count() == 0)
+                check(f"{tag}: a visitor reads and has no composer, no Post, no Comment button and no log-in text", page.locator("#p-notes textarea, #p-notes .nbform, #p-notes label").count() == 0 and page.locator('#p-notes [data-nb]').count() == 0 and "log in" not in page.locator("#p-notes").inner_text().lower())
                 shot(page, f"notes-{tag}")
             else:
                 check(f"{tag}: the composer is a labelled Note textarea with a Post button, with no placeholder", page.locator('#p-notes label[for="nbNote"]').inner_text() == "Note" and page.locator("#nbNote").get_attribute("placeholder") is None and page.locator('#p-notes [data-nb="note"]').inner_text() == "Post")
                 shot(page, f"notes-{tag}")
+                tt = page.evaluate("[...document.querySelectorAll('#p-notes [data-nb]')].filter(b => b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44).map(b => b.dataset.nb + ' ' + Math.round(b.getBoundingClientRect().width) + 'x' + Math.round(b.getBoundingClientRect().height))")
+                check(f"{tag}: Post and every Comment button are at least 44 x 44", tt == [], str(tt))
                 if scheme == "light":
                     page.fill("#nbNote", f"A note from Ada at {w}.")
                     page.click('#p-notes [data-nb="note"]')
@@ -156,6 +170,19 @@ with sync_playwright() as p:
                     check(f"{tag}: the real path: her note naming him gets his answer under it, no waiting line left", "dragons" in mine.locator(".ncomment").inner_text() and mine.locator(".ncomment .plpill.npc").inner_text().strip() == "Gremlin")
                     shot(page, f"notes-gremlin-real-{tag}")
             check(f"{tag}: no console errors", not errors, str(errors)); c.close()
+    # a game with no notes yet: a signed-in player sees the composer and an empty slot (no sentence), and the tab has no count; a visitor sees only the empty slot
+    for who, ck in (("Zed", empty_cookie), ("visitor", None)):
+        for scheme, w, h in (("light", 390, 844), ("dark", 1280, 900)):
+            tag = f"empty-{who}-{w}-{scheme}"
+            c, page, errors = new_page(b, w, h, scheme, ck, slug="empty")
+            away_chat(page)
+            page.click("#tab-notes"); page.wait_for_selector("#p-notes .npage"); page.wait_for_timeout(300)
+            tab = page.locator("#tab-notes")
+            check(f"{tag}: no notes: the tab has no count, one empty slot is drawn, no note and no text of its own", " ".join(tab.inner_text().split()) == "Notes" and page.locator("#p-notes .nempty").count() == 1 and page.locator("#p-notes .nnote").count() == 0 and page.locator("#p-notes .nempty").inner_text().strip() == "" and stray_text(page) == [], str(stray_text(page)))
+            check(f"{tag}: " + ("the composer is there (Zed can post)" if who == "Zed" else "no composer for a visitor"), (page.locator("#nbNote").count() == 1 and page.locator("#nbNote").is_enabled()) if who == "Zed" else page.locator("#p-notes textarea, #p-notes .nbform").count() == 0)
+            sw = page.evaluate("document.documentElement.scrollWidth")
+            check(f"{tag}: no sideways scroll, no console errors", sw <= w and not errors, str(errors))
+            shot(page, f"notes-{tag}"); c.close()
     # a comment under a note past the first page of 30: Earlier notes shows it, the comment lands under it, and the older pages stay on screen
     c, page, errors = new_page(b, 390, 844, "light", deep_cookie, slug="deep")
     away_chat(page)
