@@ -45,6 +45,15 @@ with sync_playwright() as p:
         for w, h in ((390, 844), (1280, 900)):
             tag = f"{w}-{scheme}"
             c, page, errors = new_page(b, w, h, scheme)
+            if scheme == "light" and w == 390:
+                # Buster 2026-12-01: the badge counts only what you haven't read. Opening the bell marks what it shows as read at once, so leaving the
+                # panel open and coming back later (a phone switching apps, a reload) doesn't bring the badge back. Fails on f7bbb86 (read only on close).
+                had = page.locator("#badge").is_visible()
+                open_bell(page)
+                tinted = page.locator("#notes li.unread").count()
+                page.wait_for_timeout(600)
+                page.reload(wait_until="domcontentloaded"); page.wait_for_selector("#bell"); page.wait_for_timeout(600)
+                check(f"{tag}: opening the bell marks what it shows as read: the badge is gone after a reload without closing it", had and tinted > 0 and page.locator("#badge").is_hidden(), f"had={had} tinted={tinted} badge_visible={page.locator('#badge').is_visible()}")
             open_bell(page)
             rows = page.locator("#notes li")
             check(f"{tag}: three rows are buttons (a proposal, a commission, a new rule); the plain ones (joins) are not", rows.count() >= 4 and page.locator("#notes .nrow").count() == 3 and page.locator("#notes li:has-text('joined') .nrow").count() == 0, str(rows.count()))
