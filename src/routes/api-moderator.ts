@@ -45,7 +45,7 @@ import { builderOn, clockNow, deployDeadline, deployedSha, notAppliedStatements,
 import { claimRows, claimStatements, pendingBuilds, readBuilds } from "../lib/builds.js";
 import { localDate } from "../lib/day-gate.js";
 import { notificationText } from "../lib/escalate.js";
-import { bundleFor, itemEntriesOf, orderPassed } from "../engine/host";
+import { BOARD_OPEN, NEXT_NIGHT_SEQ, bundleFor, itemEntriesOf, nightBoardStatements, orderPassed } from "../engine/host";
 import { carriedLine, noticeProblem, nightPending } from "../lib/carry.js";
 import { parseBook, renumbered } from "../lib/proposals.js";
 import { grantStatements } from "../lib/items";
@@ -305,6 +305,64 @@ export const notice = async (ctx: Ctx) => {
   await env.DB.prepare("INSERT INTO events (game_id, kind, text, created_at, day, phase) SELECT ?, 'moderator_notice', ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM events WHERE game_id = ? AND kind = 'moderator_notice' AND text = ? AND day IS ?)")
     .bind(game.id, text, nowIso(await clockNow(env)), game.day || null, game.day ? "day" : null, game.id, text, game.day || null).run();
   return json({ ok: true, text });
+};
+
+// ---- replaying a night's board (rules 107.6, 602.3) ---------------------------------------------------------------------------------
+// A night whose board never ran (a rule threw at the deadline, so the night ended with no board changes, rule 107.6) has days.board_at empty for good.
+// The operator fixes the rule, then runs that night's board once, now: the same nightBoardStatements the midnight run uses, every statement guarded by
+// "the board has not run", the last one setting board_at, so a second call or a racing midnight applies nothing twice.
+
+/** Whether night n's board can be replayed: a past night of a playing game whose board never ran. `problem` is the refusal, with the status to answer it with. @rule 107.6 */
+async function replayCheck(ctx: Ctx, raw: unknown): Promise<{ n: number; boardAt: string | null; problem: string | null; status: number }> {
+  const game = ctx.data.game!;
+  const n = typeof raw === "string" && /^\d{1,6}$/.test(raw) ? Number(raw) : typeof raw === "number" ? raw : NaN;
+  if (!Number.isInteger(n) || n < 1) return { n: 0, boardAt: null, problem: "Name the night to replay: a whole number, 1 or more.", status: 400 };
+  if (game.status !== "playing") return { n, boardAt: null, problem: "This game is not playing.", status: 409 };
+  if (!game.day || n >= game.day) return { n, boardAt: null, problem: `Night ${n} is not a past night (the game is on day ${game.day || 0}).`, status: 409 };
+  const row: any = await ctx.env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
+  if (!row) return { n, boardAt: null, problem: `There is no day ${n}.`, status: 404 };
+  if (row.board_at) return { n, boardAt: row.board_at, problem: `Night ${n}'s board already ran.`, status: 409 };
+  return { n, boardAt: null, problem: null, status: 200 };
+}
+
+/** Reads only: whether night n's board can be replayed and how many statements it would apply (a rule that throws shows here, nothing is written). @rule 107.6, 602.3 */
+export const replayBoardDryRun = async (ctx: Ctx) => {
+  if (!(await authorized(ctx))) return unauthorized();
+  const { env } = ctx, game = ctx.data.game!;
+  const check = await replayCheck(ctx, new URL(ctx.request.url).searchParams.get("day"));
+  if (check.status === 400 || check.status === 404) return json({ error: check.problem }, check.status);
+  let statements: number | null = null, problem = check.problem;
+  if (!problem) {
+    try { const stmts = await nightBoardStatements(env, game, check.n, await clockNow(env)); if (!stmts) problem = "This game's rules have no night to run."; else statements = stmts.length; }
+    catch (e: any) { problem = `A rule failed: ${e?.message || e}`; }
+  }
+  return json({ applied: false, day: check.n, board_at: check.boardAt, game_day: game.day, can_run: !problem, problem, statements });
+};
+
+/** Runs night n's board now, History first. A rule that throws answers 500 and writes nothing. @rule 107.6, 602.3 */
+export const replayBoard = async (ctx: Ctx) => {
+  if (!(await authorized(ctx))) return unauthorized();
+  const { env } = ctx, game = ctx.data.game!;
+  const body = await readJson(ctx.request);
+  const check = await replayCheck(ctx, body?.day);
+  if (check.problem) return json({ error: check.problem, applied: false, board_at: check.boardAt }, check.status);
+  const n = check.n, nowMs = await clockNow(env), now = nowIso(nowMs);
+  let stmts: any[] | null;
+  try { stmts = await nightBoardStatements(env, game, n, nowMs); }
+  catch (e: any) { return json({ error: `Night ${n}'s board did not run: ${e?.message || e}`, applied: false }, 500); }
+  if (!stmts) return json({ error: "This game's rules have no night to run.", applied: false }, 409);
+  const seq: any = await env.DB.prepare("SELECT COALESCE(MAX(night_seq), 0) AS m FROM events WHERE game_id = ? AND day = ?").bind(game.id, n).first();
+  // The History line takes the first place in the night's order, so the lines the board writes read after it; it carries the board's own guard, so a racing run writes nothing.
+  const line = env.DB.prepare(
+    `INSERT INTO events (game_id, kind, text, created_at, day, phase, night_seq)
+     SELECT ?, 'moderator_notice', ?, ?, ?, 'night', ${NEXT_NIGHT_SEQ} WHERE ${BOARD_OPEN}`,
+  ).bind(game.id, `Night ${n}'s board didn't run on time. The moderator ran it now.`, now, n, game.id, n, game.id, n, game.id);
+  try { await env.DB.batch([line, ...stmts]); }
+  catch (e: any) { return json({ error: `Night ${n}'s board did not run: ${e?.message || e}`, applied: false }, 500); }
+  const after: any = await env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
+  if (!after?.board_at) return json({ error: `Night ${n}'s board was not applied (the game changed while this ran).`, applied: false }, 409);
+  const history = (await env.DB.prepare("SELECT text FROM events WHERE game_id = ? AND day = ? AND night_seq > ? ORDER BY night_seq").bind(game.id, n, seq?.m ?? 0).all()).results as any[];
+  return json({ applied: true, day: n, board_at: after.board_at, statements: stmts.length, history: history.map((h) => h.text) });
 };
 
 // ---- escalations (rule 106.4) -------------------------------------------------------------------------------------------------------
