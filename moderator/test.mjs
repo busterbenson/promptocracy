@@ -10,6 +10,8 @@ import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
 import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
 import { checkRulebook, interpretedTags } from "../src/engine/rulesmd.js";
+import { HISTORY_FILE, checkRuleHistory, generateRuleHistory } from "../scripts/rule-history.mjs";
+import { readHistory } from "../src/lib/rule-history.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${detail ? `\n     ${detail}` : ""}`); } };
@@ -79,13 +81,18 @@ function gameRepo() {
   g(["init", "-q", "-b", "main"], seed);
   g(["add", "-A"], seed);
   g(["commit", "-q", "-m", "day 0"], seed);
+  // a live game has its rules-history.json from the backfill on: the night's regeneration then commits only when a night changed RULES.md
+  writeFileSync(join(seed, HISTORY_FILE), generateRuleHistory(seed).text);
+  g(["add", "-A"], seed);
+  g(["commit", "-q", "--amend", "-m", "day 0"], seed);
   g(["remote", "add", "origin", bare], seed);
   g(["push", "-q", "origin", "main"], seed);
   g(["tag", "day-0"], seed);
   g(["push", "-q", "origin", "day-0"], seed);
   return { base, bare };
 }
-const log = (bare) => g(["log", "--format=%s", "main"], bare).trim().split("\n");
+// The subjects on main, newest first, without the night's "Rule history for day N" commit (it sits on top of a night's commits and has its own section's checks).
+const log = (bare) => g(["log", "--format=%s", "main"], bare).trim().split("\n").filter((s) => !/^Rule history\b/.test(s));
 const remoteTags = (bare) => g(["tag", "-l"], bare).trim().split("\n").filter(Boolean);
 
 // The fake claude, copied with its scenario into a fresh folder.
@@ -198,11 +205,19 @@ console.log("moderator runner");
   const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 }, 5: { action: "win", to: 50 } } }, state: { job: job([P(3, "401"), P(5, "402.2")]) } });
   check("happy path: both passed proposals applied, claimed, tagged and deployed", t.r.status === "claimed", J(t.r));
   check("happy path: one commit each, in the order given (P3 then P5), named 'P3: <title> (day 1, 4-1)'", J(log(t.repo.bare).slice(0, 2)) === J(["P5: Change 402.2 (day 1, 4-1)", "P3: Change 401 (day 1, 4-1)"]), J(log(t.repo.bare)));
-  const body = g(["log", "-1", "--format=%B", "main"], t.repo.bare);
+  const body = g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare);
   check("happy path: each commit carries the 'Proposal: P5' trailer", /^Proposal: P5$/m.test(body));
   check("happy path: the claim names the head commit and both outcomes as applied, with their commits", t.claims.length === 1 && t.claims[0].sha === g(["rev-parse", "main"], t.repo.bare).trim() && t.claims[0].outcomes.every((o) => o.applied && /^[0-9a-f]{40}$/.test(o.commit)), J(t.claims));
   check("happy path: each outcome carries its applied sequence (seq 1, 2: the order the commits were made in)", J(t.claims[0].outcomes.map((o) => [o.number, o.seq])) === J([[3, 1], [5, 2]]), J(t.claims[0].outcomes));
   check("happy path: the tag day-1 is pushed at the claimed commit, then the deploy is triggered for it", remoteTags(t.repo.bare).includes("day-1") && g(["rev-parse", "day-1^{commit}"], t.repo.bare).trim() === t.claims[0].sha && t.deploys.length === 1 && t.deploys[0].sha === t.claims[0].sha);
+  {
+    // The night regenerates rules-history.json in a commit of its own, after the proposals' commits and before the claim names the head, so the day-1 tag holds it.
+    const at = join(TMP, `tag-day1-${++n}`); g(["clone", "-q", "--branch", "day-1", t.repo.bare, at], TMP);
+    const doc = readHistory(readFileSync(join(at, HISTORY_FILE), "utf8"));
+    const top = g(["log", "-3", "--format=%s", "main"], t.repo.bare).trim().split("\n");
+    check("happy path: a commit 'Rule history for day 1' sits on top of the proposals' (the claim's head, the tag's commit), and the tag's rules-history.json is current", top[0] === "Rule history for day 1" && /^P5:/.test(top[1]) && checkRuleHistory(at) === null, J(top));
+    check("happy path: the history has P3 and P5 as the changes to rules 401 and 402, with their day and vote, newest first", doc.rules["401"][0].n === "P3" && doc.rules["401"][0].day === 1 && doc.rules["401"][0].votes === "4-1" && doc.rules["402"][0].n === "P5" && doc.rules["402"].length >= 2, J([doc.rules["401"]?.[0], doc.rules["402"]?.[0]]).slice(0, 400));
+  }
   const rules = g(["show", "main:RULES.md"], t.repo.bare), mod = g(["show", "main:rules/401.ts"], t.repo.bare);
   check("happy path: text, code and tests changed together (107.4)", /gets 15 points/.test(rules) && /proposal\.player, 15,/.test(mod) && /reach 50 points/.test(rules));
   const calls = t.claude.calls();
@@ -385,7 +400,7 @@ console.log("moderator runner");
 {
   const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 }, 5: { action: "points", to: 20 } } }, state: { job: job([P(3, "401"), P(5, "401")]) } });
   const c5 = t.claude.calls().find((c) => c.number === 5 && !c.audit);
-  check("same rule twice (107.3): the later one is told to redraft onto P3, applies on the new text, and its commit says so", c5 && J(c5.redraft_onto) === J(["P3"]) && /gets 20 points/.test(g(["show", "main:RULES.md"], t.repo.bare)) && /Redrafted onto P3/.test(g(["log", "-1", "--format=%B", "main"], t.repo.bare)), J(c5));
+  check("same rule twice (107.3): the later one is told to redraft onto P3, applies on the new text, and its commit says so", c5 && J(c5.redraft_onto) === J(["P3"]) && /gets 20 points/.test(g(["show", "main:RULES.md"], t.repo.bare)) && /Redrafted onto P3/.test(g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare)), J(c5));
 }
 {
   const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 }, 5: { action: "nonsense" } } }, state: { job: job([P(3, "401"), P(5, "401")]) } });
@@ -461,7 +476,7 @@ console.log("the night's fixes, miss classes and cases");
   // The Worker's fallback then lists P3 as not applied; the next run reverts its pushed commit (reconcile).
   check("(the refused night's commit is on main)", log(t.repo.bare)[0] === "P3: Change 401 (day 1, 4-1)");
   const t2 = await night({ scenario: { apply: {} }, state: { job: null, not_applied: [{ number: 3, day: 1, reason: "Chalant did not finish processing by 2:00 am" }], processed: [{ n: 1, status: "timed_out", commit_sha: null }] }, opts: { repo: t.repo } });
-  check("reconcile: the next run reverts the commit of a proposal D1 lists as not applied, with a Reverts-Proposal trailer", t2.r.status === "idle" && t2.r.reconciled && /^Revert P3: not applied \(day 1\)/.test(log(t.repo.bare)[0]) && /^Reverts-Proposal: P3$/m.test(g(["log", "-1", "--format=%B", "main"], t.repo.bare)) && /gets 10 points/.test(g(["show", "main:RULES.md"], t.repo.bare)), J(t2.r));
+  check("reconcile: the next run reverts the commit of a proposal D1 lists as not applied, with a Reverts-Proposal trailer", t2.r.status === "idle" && t2.r.reconciled && /^Revert P3: not applied \(day 1\)/.test(log(t.repo.bare)[0]) && /^Reverts-Proposal: P3$/m.test(g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare)) && /gets 10 points/.test(g(["show", "main:RULES.md"], t.repo.bare)), J(t2.r));
   check("reconcile: the timed-out night gets its tag (107.8) on the reverted rules", remoteTags(t.repo.bare).includes("day-1") && g(["rev-parse", "day-1^{commit}"], t.repo.bare).trim() === g(["rev-parse", "main"], t.repo.bare).trim());
   const t3 = await night({ scenario: { apply: {} }, state: { job: null, not_applied: [{ number: 3, day: 1, reason: "x" }], processed: [{ n: 1, status: "timed_out" }] }, opts: { repo: t.repo } });
   check("reconcile is idempotent: a second run reverts nothing more", !t3.r.reconciled && log(t.repo.bare).filter((s) => /^Revert P3/.test(s)).length === 1);
@@ -484,6 +499,11 @@ console.log("the night's fixes, miss classes and cases");
   check("(the night was claimed and tagged day-1)", t.r.status === "claimed" && remoteTags(t.repo.bare).includes("day-1"));
   const t2 = await night({ scenario: { apply: {} }, state: { job: null, not_applied: [{ number: 3, day: 1, reason: "the change was applied but did not go live by 2:30 am" }], processed: [{ n: 1, status: "timed_out", commit_sha: t.claims[0].sha }] }, opts: { repo: t.repo } });
   check("reconcile after a late deploy: the revert is tagged day-1.1 (the tag the build now picks) and deployed", remoteTags(t.repo.bare).includes("day-1.1") && g(["rev-parse", "day-1.1^{commit}"], t.repo.bare).trim() === g(["rev-parse", "main"], t.repo.bare).trim() && /gets 10 points/.test(g(["show", "day-1.1:RULES.md"], t.repo.bare)) && t2.deploys.length === 1, J([remoteTags(t.repo.bare), t2.deploys]));
+  {
+    const at = join(TMP, `tag-day11-${++n}`); g(["clone", "-q", "--branch", "day-1.1", t.repo.bare, at], TMP);
+    const doc = readHistory(readFileSync(join(at, HISTORY_FILE), "utf8"));
+    check("reconcile after a late deploy: the day-1.1 tag's rules-history.json is current and records the revert of P3 as the newest change to rule 401", checkRuleHistory(at) === null && doc.rules["401"][0].source === "revert" && doc.rules["401"][0].n === "P3" && doc.rules["401"][1].n === "P3", J(doc.rules["401"]?.slice(0, 2)).slice(0, 400));
+  }
   const t3 = await night({ scenario: { apply: {} }, state: { job: null, not_applied: [{ number: 3, day: 1, reason: "x" }], processed: [{ n: 1, status: "timed_out", commit_sha: t.claims[0].sha }] }, opts: { repo: t.repo } });
   check("and a second run tags nothing more", !remoteTags(t.repo.bare).includes("day-1.2") && t3.deploys.length === 0);
 }
@@ -637,6 +657,18 @@ console.log("idle runs");
 section("the main run: the whole night in one process", async () => {
 // ---- the main run: the whole night in one process ---------------------------------------------------------------------
 console.log("main run (watch)");
+
+{
+  // A connection the Worker closed while it sat idle fails the next call once with "fetch failed" before it is read (the claim comes minutes after the pending read): the claim is sent again, once.
+  const repo = gameRepo();
+  const worker = await fakeWorker({ job: job([P(3, "401")]), game: { day: 5 }, onGet: (n, s2) => { if (s2.job?.status === "deploying") s2.job = null; } });
+  let failed = 0;
+  const fetchImpl = async (url, init) => { if (/\/claim$/.test(String(url)) && failed++ === 0) throw new TypeError("fetch failed"); return fetch(url, init); };
+  const claude = fakeClaude({ apply: { 3: { action: "points", to: 15 } } });
+  const r = await runOnce({ slug: "g", libraryDir: join(TMP, "no-library"), api: worker.api, token: TOKEN, repoUrl: repo.bare, stateDir: join(repo.base, "state"), notifyDir: join(repo.base, "notify"), claude: claude.cmd, audit: false, deploy: async () => {}, sleep: async () => {}, fetchImpl });
+  await worker.stop();
+  check("the claim is sent again once when the first try dies with 'fetch failed' (an idle connection the Worker closed): the night is claimed, with one claim on record", r.status === "claimed" && worker.claims.length === 1 && failed === 2, J([r, failed]));
+}
 {
   // The count is the Worker's cron: the first two polls see no night, the third sees it processing.
   const st = { job: null, game: { day: 5 }, onGet: (n, s) => { if (n === 3) s.job = job([P(3, "401")], { deploy_deadline_at: new Date(Date.now() + 150 * 60_000).toISOString() }); if (s.job?.status === "deploying" && n >= 7) s.job = null; } };
@@ -776,12 +808,12 @@ console.log("rulings");
   const st = { job: job([P(3, "401")]), rulings: [ESC(7)] };
   const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 } }, ruling: { 7: { answer: ANS() } } }, state: st, opts: { audit: false } });
   check("ruling: the night claims as usual", t.r.status === "claimed", J(t.r));
-  check("ruling: the proposal's commit comes first, then 'Ruling 1-1' with its Ruling-Escalation trailer", J(log(t.repo.bare).slice(0, 3)) === J(["Ruling 1-1", "P3: Change 401 (day 1, 4-1)", "day 0"]) && /^Ruling-Escalation: E7$/m.test(g(["log", "-1", "--format=%B", "main"], t.repo.bare)), J(log(t.repo.bare)));
+  check("ruling: the proposal's commit comes first, then 'Ruling 1-1' with its Ruling-Escalation trailer", J(log(t.repo.bare).slice(0, 3)) === J(["Ruling 1-1", "P3: Change 401 (day 1, 4-1)", "day 0"]) && /^Ruling-Escalation: E7$/m.test(g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare)), J(log(t.repo.bare)));
   const file = g(["show", "main:rulings/1-1.md"], t.repo.bare);
   check("ruling: rulings/1-1.md has the front matter (ruling, escalation, asked, agent, question, relies_on, precedent, rules, written_at) and the text", /^---\nruling: 1-1\nescalation: E7\nasked: W3\nagent: gremlin\nquestion: "Does a wall count as a creature\?"\nrelies_on: \["401"\]\nprecedent: \[\]\nrules: day-1\nwritten_at: \d{4}-\d\d-\d\dT[\d:.]+Z\n---\nA wall isn't a creature \(401\)\.\n$/.test(file), file);
   check("ruling: the file carries no player text and no name", !/Pat|I think a wall/.test(file));
   check("ruling: it reads the rules after tonight's proposal (the repo's text at the ruling commit has P3's 15 points)", /gets 15 points/.test(g(["show", "main:RULES.md"], t.repo.bare)));
-  check("ruling: day-1 is tagged at the claimed commit, and that commit is the ruling's (the tag carries it)", g(["rev-parse", "day-1^{commit}"], t.repo.bare).trim() === t.claims[0].sha && g(["log", "-1", "--format=%s", t.claims[0].sha], t.repo.bare).trim() === "Ruling 1-1");
+  check("ruling: day-1 is tagged at the claimed commit, and that commit (the rule history's, on top of the ruling's) carries it", g(["rev-parse", "day-1^{commit}"], t.repo.bare).trim() === t.claims[0].sha && g(["log", "-1", "--format=%s", `${t.claims[0].sha}^`], t.repo.bare).trim() === "Ruling 1-1");
   check("ruling: 'ruled' is posted once with the file's text, its path, the restated question and the rules, before the claim", st.ruledPosts?.length === 1 && st.ruledPosts[0].id === 7 && st.ruledPosts[0].body === "A wall isn't a creature (401)." && st.ruledPosts[0].path === "rulings/1-1.md" && st.ruledPosts[0].question === "Does a wall count as a creature?" && J(st.ruledPosts[0].relies_on) === '["401"]');
   check("ruling: it is posted while the night is still locked (the site had a job pending when 'ruled' landed), after the deploy was reported live, and the claim listed it", st.lockedAtPost?.[0] === true && J(t.claims[0].rulings) === "[7]" && st.job === null);
   const rc = rulingCalls(t);
@@ -919,7 +951,7 @@ console.log("rulings");
   // A night that isn't claimed publishes no ruling: it is reverted on main and stays owed, and the next night makes it again on the rules then.
   const st = { job: job([P(3, "401")]), rulings: [ESC(7)], refuseClaim: true };
   const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 } }, ruling: { 7: { answer: ANS() } } }, state: st, opts: { audit: false } });
-  check("claim refused: no ruling was posted, and the ruling is reverted on main (a Reverts-Ruling commit; its file is gone)", t.r.status === "claim_refused" && !st.ruledPosts && /^Revert Ruling 1-1/.test(log(t.repo.bare)[0]) && /^Reverts-Ruling: E7$/m.test(g(["log", "-1", "--format=%B", "main"], t.repo.bare)) && g(["ls-tree", "-r", "--name-only", "main"], t.repo.bare).split("\n").every((p) => !p.startsWith("rulings/")), J(log(t.repo.bare)));
+  check("claim refused: no ruling was posted, and the ruling is reverted on main (a Reverts-Ruling commit; its file is gone)", t.r.status === "claim_refused" && !st.ruledPosts && /^Revert Ruling 1-1/.test(log(t.repo.bare)[0]) && /^Reverts-Ruling: E7$/m.test(g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare)) && g(["ls-tree", "-r", "--name-only", "main"], t.repo.bare).split("\n").every((p) => !p.startsWith("rulings/")), J(log(t.repo.bare)));
   const later = { job: null, processed: [{ n: 1, status: "done", commit_sha: null }], rulings: [ESC(7)] };
   const t2 = await night({ scenario: { apply: {}, ruling: { 7: { answer: ANS({ ruling: "A wall isn't a creature, by the rules as they now stand (401)." }) } } }, state: later, opts: { repo: t.repo, stateDir: join(TMP, "refused-state") } });
   check("claim refused: the next night does not resume the reverted ruling: it asks the model again and posts the new one", rulingCalls(t2).length === 1 && later.ruledPosts?.length === 1 && /as they now stand/.test(later.ruledPosts[0].body) && log(t2.repo.bare)[0] === "Ruling 1-1", J(log(t2.repo.bare)));
@@ -1076,7 +1108,7 @@ section("rule 107.9: the moderator repairs how Starling or Gremlin wrote a draft
   const ops202 = [{ replace: ["RULES.md", "move your piece 1 space in any", "move your piece 2 spaces in any"] }, { replace: ["settings.json", '"turn.move_distance": 1', '"turn.move_distance": 2'] }];
   const p202 = P(4, "202.2", { scope: "clause", after_text: W202, settings: { "turn.move_distance": 2 } });
   const t1 = await night({ scenario: { apply: { 4: { action: "ops", ops: ops202, result: { outcome: "applied", repairs: [{ what: "kept the clause number 202.2", why: "the draft left it out" }, { what: 7 }, null] } } } }, state: { job: job([p202]) }, opts: { audit: false } });
-  const o1 = t1.claims[0]?.outcomes[0], body1 = g(["log", "-1", "--format=%B", "main"], t1.repo.bare);
+  const o1 = t1.claims[0]?.outcomes[0], body1 = g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t1.repo.bare);
   check("107.9 night: a draft with no setting tag and no citation applies (the repair, not a refusal)", o1?.applied === true && /move your piece 2 spaces/.test(g(["show", "main:RULES.md"], t1.repo.bare)), J(t1.claims[0]?.outcomes));
   check("107.9 night: the commit message in the game's repo lists each repair (code's and the model's) with rule 107.9", /^Repairs \(rule 107\.9; each can be appealed under rule 301\):$/m.test(body1) && /^- kept the \[setting: turn\.move_distance\] tag/m.test(body1) && /^- kept the citation \(103\.2\)/m.test(body1) && /^- kept the clause number 202\.2/m.test(body1) && !/^- 7$/m.test(body1), body1);
   const note1 = t1.claims[0].notes?.find((x) => x.number === 4);
@@ -1089,7 +1121,7 @@ section("rule 107.9: the moderator repairs how Starling or Gremlin wrote a draft
   check("107.9 night: with an audit gap the proposer still gets ONE note, holding the gap and the repair", t1b.claims[0].notes.length === 1 && /only on Tuesdays/.test(t1b.claims[0].notes[0].body) && /rule 107\.9/.test(t1b.claims[0].notes[0].body) && t1b.claims[0].notes[0].body.length <= 600, J(t1b.claims[0].notes));
   // The drafter's draft has the tag and the citation the rule has: nothing to repair, nothing reported.
   const t2 = await night({ scenario: { apply: { 4: { action: "ops", ops: ops202 } } }, state: { job: job([P(4, "202.2", { scope: "clause", settings: { "turn.move_distance": 2 }, after_text: "**202.2** On your turn you can move your piece 2\nspaces in any direction, diagonals included [setting: turn.move_distance], and make proposals (103.2). You can do both, in either order, and you move at most once a day." })]) }, opts: { audit: false } });
-  check("107.9 night: bold clause markup and different line wraps apply, and with no repair there is no note and no Repairs block", t2.claims[0]?.outcomes[0]?.applied === true && !t2.claims[0].notes?.length && !/Repairs/.test(g(["log", "-1", "--format=%B", "main"], t2.repo.bare)), J([t2.claims[0]?.outcomes, t2.claims[0]?.notes]));
+  check("107.9 night: bold clause markup and different line wraps apply, and with no repair there is no note and no Repairs block", t2.claims[0]?.outcomes[0]?.applied === true && !t2.claims[0].notes?.length && !/Repairs/.test(g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t2.repo.bare)), J([t2.claims[0]?.outcomes, t2.claims[0]?.notes]));
   // Different words are refused, however the model labels the change.
   const t3 = await night({ scenario: { apply: { 4: { action: "ops", ops: [{ replace: ["RULES.md", "move your piece 1 space in any", "move your piece 3 spaces in any"] }, { replace: ["settings.json", '"turn.move_distance": 1', '"turn.move_distance": 3'] }], result: { outcome: "applied", repairs: [{ what: "fixed the number of spaces", why: "the draft was a typo" }] } } } }, state: { job: job([p202]) }, opts: { audit: false } });
   check("107.9 night: a model that changes the words (3 spaces for the voted 2) and calls it a repair is refused, and nothing is committed", t3.claims[0]?.outcomes[0]?.applied === false && /not in the rule it changes, word for word/.test(t3.claims[0].outcomes[0].reason) && log(t3.repo.bare)[0] === "day 0" && !t3.claims[0].notes?.length, J(t3.claims[0]));
@@ -1136,8 +1168,8 @@ console.log("the night's builds");
   check("entry only: T1 Grass is written with madeBy W1, the night's day, its attrs and flavor, and the drawings kept with the one picked as default",
     J(cat) === J([{ id: "T1", name: "Grass", kind: "tile", attrs: {}, flavor: { colour: "green" }, art: { saved: [{ key: ART("Grass", 1), prompt: "a Grass" }, { key: ART("Grass", 2), prompt: "another Grass" }], default: ART("Grass", 2) }, madeBy: "W1", day: 1 }]), J(cat));
   check("entry only: no model call", t.claude.calls().length === 0, J(t.claude.calls().map((c) => c.ticket ?? c.number)));
-  check("entry only: the claim carries W1 built, with its commit and made [T1]", b?.ticket === "W1" && b.outcome === "built" && /^[0-9a-f]{40}$/.test(b.commit) && J(b.made) === J(["T1"]) && b.commit === g(["rev-parse", "main"], t.repo.bare).trim(), J(t.claims[0]));
-  check("entry only: one commit, 'W1: Ticket 1 (day 1, commission)', with the Ticket: W1 trailer", log(t.repo.bare)[0] === "W1: Ticket 1 (day 1, commission)" && /^Ticket: W1$/m.test(g(["log", "-1", "--format=%B", "main"], t.repo.bare)), J(log(t.repo.bare)));
+  check("entry only: the claim carries W1 built, with its commit and made [T1]", b?.ticket === "W1" && b.outcome === "built" && /^[0-9a-f]{40}$/.test(b.commit) && J(b.made) === J(["T1"]) && b.commit === g(["rev-parse", "main~1"], t.repo.bare).trim(), J(t.claims[0]));
+  check("entry only: one commit, 'W1: Ticket 1 (day 1, commission)', with the Ticket: W1 trailer", log(t.repo.bare)[0] === "W1: Ticket 1 (day 1, commission)" && /^Ticket: W1$/m.test(g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare)), J(log(t.repo.bare)));
   check("only builds: the night is claimed with no proposal outcomes, tagged day-1 at the claimed commit and deployed", t.r.status === "claimed" && J(t.claims[0]?.outcomes) === "[]" && remoteTags(t.repo.bare).includes("day-1") && g(["rev-parse", "day-1^{commit}"], t.repo.bare).trim() === t.claims[0].sha && t.deploys.length === 1 && t.deploys[0].sha === t.claims[0].sha, J([t.r, remoteTags(t.repo.bare), t.deploys]));
   check("entry only: the night log has the build", nightLines(t, "built").some((e) => e.ticket === "W1" && J(e.made) === J(["T1"])), J(nightLines(t, "built")));
 }
@@ -1175,7 +1207,7 @@ console.log("the night's builds");
   const built = t.claims[0]?.builds?.[0]?.commit;
   // The deploy never went live: the site ended the night timed_out, and W1 is still Building ("not built tonight").
   const t2 = await night({ scenario: { apply: {} }, state: { job: null, not_applied: [], processed: [{ n: 1, status: "timed_out", commit_sha: t.claims[0]?.sha }] }, opts: { repo: t.repo, stateDir: t.stateDir } });
-  const body = g(["log", "-1", "--format=%B", "main"], t.repo.bare);
+  const body = g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare);
   check("not built: the next run reverts W1's commit, with a Reverts-Ticket: W1 trailer, and Grass is gone from catalog.json", t2.r.reconciled && /^Revert W1: not built \(day 1\)/.test(log(t.repo.bare)[0]) && /^Reverts-Ticket: W1$/m.test(body) && J(catalogOn(t.repo.bare)) === "[]", J([t2.r, log(t.repo.bare)]));
   check("not built: day-1 held it, so the reverted rules are tagged day-1.1 and deployed", remoteTags(t.repo.bare).includes("day-1.1") && J(catalogOn(t.repo.bare, "day-1.1")) === "[]" && t2.deploys.length === 1, J([remoteTags(t.repo.bare), t2.deploys]));
   const t3 = await night({ scenario: { apply: {} }, state: { job: null, not_applied: [], processed: [{ n: 1, status: "timed_out", commit_sha: t.claims[0]?.sha }] }, opts: { repo: t.repo, stateDir: t.stateDir } });
@@ -1219,7 +1251,7 @@ console.log("the night's builds");
   // (`git revert` refuses an empty commit), so later nights are not stuck behind it.
   const t = await night({ scenario: { apply: {} }, state: { job: job([], { builds: [W(3, [{ kind: "uses", name: "Grass", catalogKind: "tile", num: "T1" }])] }) } });
   const t2 = await night({ scenario: { apply: {} }, state: { job: null, not_applied: [], processed: [{ n: 1, status: "timed_out", commit_sha: t.claims[0]?.sha }] }, opts: { repo: t.repo, stateDir: t.stateDir } });
-  check("not built (empty commit): a uses-only ticket's commit is reverted with its trailer, and the run doesn't fail", t2.r.status === "idle" && /^Revert W3: not built \(day 1\)/.test(log(t.repo.bare)[0]) && /^Reverts-Ticket: W3$/m.test(g(["log", "-1", "--format=%B", "main"], t.repo.bare)), J([t2.r, log(t.repo.bare).slice(0, 3)]));
+  check("not built (empty commit): a uses-only ticket's commit is reverted with its trailer, and the run doesn't fail", t2.r.status === "idle" && /^Revert W3: not built \(day 1\)/.test(log(t.repo.bare)[0]) && /^Reverts-Ticket: W3$/m.test(g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare)), J([t2.r, log(t.repo.bare).slice(0, 3)]));
 }
 {
   // Preflight P2: a rule that is new tonight must hold one of the ticket's drafts; a heading (with a module) that no rule item asked for is refused.
@@ -1343,7 +1375,7 @@ section("M2: every passed item lands (rule 107.10): the landing ladder, the last
   // an engine gap: the model first sends it back, then (told it is the last attempt) lands it with a reading and a dormant part
   const t = await night({ scenario: { apply: { 3: { action: "ops", ops: [], result: { outcome: "not_applied", reason: "the game has no way to grant at night" }, last: { ops: edit401(15), result: landed } } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
   const o = t.claims[0]?.outcomes.find((x) => x.number === 3);
-  const body = g(["log", "-1", "--format=%B", "main"], t.repo.bare);
+  const body = g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare);
   const calls = t.claude.calls().filter((c) => c.number === 3 && !c.audit);
   check("M2 ladder: a model that sends an engine gap back is asked once more, and the item lands (applied, not not_applied)", !!o?.applied && calls.length === 2 && !calls[0].fix, J({ o, n: calls.length }));
   check("M2 ladder: the commit body carries the Interpreted and Dormant trailers", /^Interpreted \(rule 107\.9/m.test(body) && /first thing the night does/.test(body) && /^Dormant \(rule 107\.9/m.test(body) && /wish lets the player choose where to move \(needs: a verb a player can use\)/.test(body), body);
@@ -1365,7 +1397,7 @@ section("M2: every passed item lands (rule 107.10): the landing ladder, the last
   const stale = build805();
   const ONE = [FLOWER, { kind: "rule", draft: FLOWER_DRAFT }];
   const t = await night({ scenario: { build: { W2: { action: "ops", ops: [], result: { outcome: "needs_engine", note: "a give action" }, last: { ops: stale.ops, result: { outcome: "built", dormant: [{ part: "give the Flower away", needs: "a give action" }] } } } } }, state: { job: job([], { builds: [W(2, ONE, { title: "Flower" })] }) } });
-  const b = t.claims[0]?.builds?.[0], body = g(["log", "-1", "--format=%B", "main"], t.repo.bare);
+  const b = t.claims[0]?.builds?.[0], body = g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare);
   check(`M2 build: needs_engine lands dormant on the last rung: built, not waiting, with made [I1, ${FR}]`, b?.outcome === "built" && J(b.made) === J(["I1", FR]), J(t.claims[0]?.builds));
   check("M2 build: the commit has the Dormant trailer and Ticket trailer", /^Dormant \(rule 107\.9/m.test(body) && /give the Flower away \(needs: a give action\)/.test(body) && /^Ticket: W2$/m.test(body), body);
   const f = t.notes.find((x) => /owed-W2/.test(x)), text = f ? readFileSync(join(t.notifyDir, f), "utf8") : "";
@@ -1377,7 +1409,7 @@ section("M2: every passed item lands (rule 107.10): the landing ladder, the last
   const CUT = "A Flower smells of";
   const finishing = { action: "ops", ops: [{ replace: ["RULES.md", "## 900. Actions", `### ${FR} Flowers [m]\n**${FR}.1** ${CUT} what its scent says. [interpreted: W2]\n\n## 900. Actions`] }, { write: [`rules/${FR}.ts`, MOD805] }, { write: [`rules/${FR}.test.ts`, TEST805] }], result: { outcome: "built", interpretations: [{ what: "finished the cut sentence as 'what its scent says'", why: "the draft stopped after 'smells of'", clause: `${FR}.1` }] } };
   const t3 = await night({ scenario: { build: { W2: finishing } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: CUT }], { title: "Flower" })] }) } });
-  const b3 = t3.claims[0]?.builds?.[0], body3 = g(["log", "-1", "--format=%B", "main"], t3.repo.bare);
+  const b3 = t3.claims[0]?.builds?.[0], body3 = g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t3.repo.bare);
   check("M2 build: a cut draft finished with a tagged sentence is built, the voted words first, and the commit lists the reading", b3?.outcome === "built" && new RegExp(`\\*\\*${FR}\\.1\\*\\* A Flower smells of what its scent says\\. \\[interpreted: W2\\]`).test(g(["show", "main:RULES.md"], t3.repo.bare)) && /^Interpreted \(rule 107\.9/m.test(body3) && /finished the cut sentence/.test(body3), J([t3.claims[0]?.builds, body3]));
   // the same finish with no tag is refused by the scope check (and never lands)
   const t4 = await night({ scenario: { build: { W2: { ...finishing, ops: [{ replace: ["RULES.md", "## 900. Actions", `### ${FR} Flowers [m]\n**${FR}.1** ${CUT} what its scent says.\n\n## 900. Actions`] }, ...finishing.ops.slice(1)] } } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: CUT }], { title: "Flower" })] }) } });

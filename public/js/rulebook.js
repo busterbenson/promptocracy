@@ -5,8 +5,10 @@
 //     returns { rulebook, goto, redraw, describe, items, openRule, preview, count }
 // The file's convention (templates/RULES.md): "## 100. Title" is a block (it has no mark), "### 101 Title [u]" a rule with its
 // own mark ([u] and [m], or [unanimous] and [majority]; every rule has one, rule 105.1), "**101.1** text" a clause. File order is
-// reading order. Every rule is shown with its revision; `revisions` maps a rule number to its passed changes, newest
-// first: [{ rev, n: "P15" }]. A rule with none is rev 1, the text it was written with.
+// reading order. Every rule is shown with its revision; `revisions` maps a rule number to its history, newest first (the
+// game's rules-history.json, GENERATED from RULES.md's git log: src/lib/rule-history.js has the entry shape), each with
+// `days_ago` set by the page: [{ rev, source, n: "P15", reason, day, kind, what, changes, days_ago }]. Rev 1 is the rule as it was
+// first written (the starter rules, or the proposal that added it). A rule with no entry reads "unchanged since Day 0".
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const MARKS = { u: "unanimous", m: "majority", unanimous: "unanimous", majority: "majority" };
@@ -130,9 +132,16 @@ export function mountRulebook(root, md, { settings = {}, revisions = {}, propose
     return hl(h, q);
   };
   const paras = (ps, q) => ps.map((p) => (p.t === "p" ? `<p>${inline(p.s, q)}</p>` : `<ul>${p.items.map((i) => `<li>${inline(i, q)}</li>`).join("")}</ul>`)).join("");
-  const revOf = (num) => { const h = revisions[num]; return h && h.length ? h[0] : { rev: 1 }; };
-  const sinceOf = (num) => { const h = revisions[num]; return h && h[0] && Number.isFinite(h[0].days_ago) ? h[0].days_ago : null; };   // days since the rule last changed; none known = unchanged
-  const ageText = (num) => { const s = sinceOf(num); return s == null ? "unchanged since Day 0" : s <= 0 ? "changed today" : s === 1 ? "changed yesterday" : "changed " + s + " days ago"; };
+  const histOf = (num) => revisions[num] || [];
+  const revOf = (num) => { const h = histOf(num); return h.length ? h[0] : { rev: 1 }; };
+  const startOf = (e) => e.rev === 1 && (e.source === "starter" || !e.source);   // the rule as it was written before day 1
+  const sinceOf = (num) => { const h = histOf(num); return h[0] && !startOf(h[0]) && Number.isFinite(h[0].days_ago) ? h[0].days_ago : null; };   // days since the rule last changed (or was added); none known = unchanged
+  const ageText = (num) => {
+    const h = histOf(num)[0], s = sinceOf(num);
+    if (!h || startOf(h)) return "unchanged since Day 0";
+    const w = h.rev === 1 ? "added" : "changed";
+    return s == null ? `${w} day ${h.day}` : s <= 0 ? `${w} today` : s === 1 ? `${w} yesterday` : `${w} ${s} days ago`;
+  };
   const warmOf = (num) => { const s = sinceOf(num); return s == null ? "" : s <= 2 ? "w1" : s <= 6 ? "w2" : ""; };
   const lockedRule = (r) => markOf(r) === "unanimous";
 
@@ -198,13 +207,22 @@ ${RB.warnings.length ? `<div class="sheet" role="alert"><b>This file has ${RB.wa
 
   // ---- a card -----------------------------------------------------------------------------------------------------
   const nodeFor = (key) => (Object.hasOwn(RB.byNum, key) ? RB.byNum[key] : null);
+  // One entry of a rule's history: "rev N · Day D · P38 · Clause 401.2 added", the before and after of each clause under it.
+  const whoOf = (e) => (e.source === "proposal" || e.source === "ticket" ? `<span class="ppill">${esc(e.n)}</span>` : e.source === "revert" ? `<span class="ppill">${esc(e.n)}</span><span class="m">reverted</span>` : e.source === "starter" ? "" : `<span class="hwho">Chalant</span>`);
+  const changeHTML = (c) => `<div class="hc"><span class="m">${c.clause ? esc(c.clause) : c.op === "title" ? "title" : c.op === "mark" ? "mark" : "text"}</span>${c.before != null ? `<p class="hb" data-op="before">${esc(c.before)}</p>` : ""}${c.after != null ? `<p class="ha" data-op="after">${esc(c.after)}</p>` : ""}</div>`;
+  function entryHTML(e) {
+    if (startOf(e)) return `<li class="he"><span class="hh"><b>Starter rule</b><span class="m">Before day 1</span></span></li>`;
+    const head = `<span class="hh"><b>rev ${esc(e.rev)}</b><span class="m">${e.day != null ? "Day " + esc(e.day) : ""}${e.date ? (e.day != null ? " · " : "") + esc(e.date) : ""}</span>${whoOf(e)}${e.was ? `<span class="m">as rule ${esc(e.was)}</span>` : ""}</span>`;
+    const why = e.source === "operator" || e.source === "ticket" || e.source === "revert" ? `<span class="hwhy">${esc(e.reason || "")}</span>` : "";
+    const what = e.what || (e.rev === 1 ? "Added" : "");
+    const body = e.changes && e.changes.length ? `<details class="hchg"><summary>${esc(what)}</summary>${e.changes.map(changeHTML).join("")}</details>` : what ? `<span class="hwhat">${esc(what)}</span>` : "";
+    return `<li class="he" data-rev="${esc(e.rev)}">${head}${why}${body}</li>`;
+  }
   function historyHTML(it, open) {
-    const rows = [];
-    if (it.rule) {
-      for (const e of revisions[it.num] || []) rows.push(`<li><span class="hh"><b>rev ${e.rev}</b>${e.n ? `<span class="ppill">${esc(e.n)}</span>` : ""}</span></li>`);
-      rows.push(`<li><span class="hh"><b>Starter rule</b><span class="m">Before day 1</span></span></li>`);
-    }
-    const n = (revisions[it.num] || []).length;
+    const all = it.rule ? histOf(it.num) : [];
+    const rows = it.rule ? all.map(entryHTML) : [];
+    if (it.rule && !all.some((e) => e.rev === 1)) rows.push(entryHTML({ rev: 1, source: "starter" }));
+    const n = all.filter((e) => e.rev > 1).length;
     return `<div class="mhist"><button type="button" class="mhbtn" data-mhist aria-expanded="${!!open}"><span>HISTORY · ${n ? n + (n === 1 ? " change" : " changes") : "unchanged"}</span><span aria-hidden="true">${open ? "▴" : "▾"}</span></button>${open ? `<ol class="hist">${rows.join("")}</ol>` : ""}</div>`;
   }
   function ruleCard(spec) {

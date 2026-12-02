@@ -22,7 +22,7 @@ import { tileLabel } from "../lib/geometry.js";
 import { APPLIED_EFFECTS, NO_RULE_GIVES, RuleError, assembleRules, makeContext, makeTiles, rngFor } from "./hooks.js";
 
 export { RuleError, NO_RULE_GIVES };
-type Bundle = { slug?: string; day?: number; sha?: string; rulesMd: string; settings: any; modules: any[] };
+type Bundle = { slug?: string; day?: number; sha?: string; rulesMd: string; settings: any; modules: any[]; ruleHistory?: { commits?: number; rules: Record<string, any[]> } };
 type Refusal = { error: string; status: number; rule?: number };
 
 const assembled = new WeakMap<Bundle, ReturnType<typeof assembleRules>>();

@@ -291,10 +291,13 @@ import { createNotes } from "/js/notes.js";
     if (!g.ok) $("movebar").innerHTML = '<span class="err">No game has been set up yet.</span>';
     else { drawGame(g.data); if (hasNotes()) { await NB.load(); drawTabs(); } }
     // the rulebook shows each rule's settings, so it waits for the board's reply (which carries them)
-    const [rules] = await Promise.all([fetch(BASE + "/api/rules").then(async r => { if (!r.ok) throw new Error("rules " + r.status); return r.text(); }).catch(() => null), boardLoaded]);
+    const [rules, history] = await Promise.all([fetch(BASE + "/api/rules").then(async r => { if (!r.ok) throw new Error("rules " + r.status); return r.text(); }).catch(() => null), fetch(BASE + "/api/rule-history").then(r => r.ok ? r.json() : null).catch(() => null), boardLoaded]);
     await Promise.all([PROP.load(), BAL.load(), WS.load()]);
     if (rules === null) { $("rules").innerHTML = '<p class="err" style="padding:20px 28px">Rules unavailable right now.</p>'; drawBook(); return; }
-    BOOK = mountRulebook($("rules"), rules, { settings: (BOARD && BOARD.settings) || {}, proposer: PROP, cards: CARDS, action: ruleAction });
+    // each rule's history (generated from the game repo's git log), with how many days ago each change was: a rule not in it has never changed
+    const today = DAY && Number.isFinite(DAY.day) ? DAY.day : null, revisions = {};
+    for (const [num, list] of Object.entries((history && history.rules) || {})) revisions[num] = list.map(e => ({ ...e, days_ago: today != null && Number.isFinite(e.day) ? Math.max(0, today - e.day) : null }));
+    BOOK = mountRulebook($("rules"), rules, { settings: (BOARD && BOARD.settings) || {}, revisions, proposer: PROP, cards: CARDS, action: ruleAction });
     BOOK.onCount(() => { drawTabs(); drawBook(); });
     RULES_OK = true;
     drawTabs(); drawBook();
