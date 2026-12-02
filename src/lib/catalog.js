@@ -14,6 +14,11 @@
 //   entry      { id, name, kind, attrs, flavor, art, madeBy, day, copiedFrom }               one line of catalog.json (701.1)
 //   draft item { kind: "entry", name, catalogKind?, attrs?, flavor?, needsBuild?, art?, copiedFrom? }   one of a ticket's `makes`
 
+// The size classes a drawing may carry (art gates, 2026-12-02). The SAME list as public/js/size-class.js (tests/size-class.mjs pins that they are equal): this file is staged
+// into the game's sandbox (scripts/bundle-games.mjs stageEngine), which can read nothing outside the engine, so it cannot import from public/.
+export const SIZE_CLASS_IDS = Object.freeze(["tiny", "small", "medium", "large", "huge"]);
+const sizeClassOf = (v) => (SIZE_CLASS_IDS.includes(v) ? v : null);
+
 /** The kinds of entry, in the order the Workshop groups them (rule 702.1). */
 export const KINDS = Object.freeze([
   { id: "item", letter: "I", label: "Item" },
@@ -241,6 +246,11 @@ export function readEntryDraft(m, ctx = {}) {
       if (k === "key" && s && (!ART_KEY.test(s) || s.includes(".."))) return { error: "An entry's art key may hold letters, digits and . _ / - only." };
       if (s) art[k] = s;
     }
+    if (m.art.scale !== undefined && m.art.scale !== null) {
+      const sc = sizeClassOf(clean(m.art.scale).toLowerCase());
+      if (!sc) return { error: "An entry's art scale is one of tiny, small, medium, large or huge." };
+      art.scale = sc;
+    }
     if (Object.keys(art).length) out.art = art;
   }
   const bags = { attrs: m.attrs ?? {}, flavor: m.flavor ?? {} };
@@ -304,7 +314,9 @@ export function readCatalog(raw, ctx = {}) {
     }
     const dflt = art.default ?? null;
     if (dflt !== null && !saved.some((d) => d.key === dflt)) return bad("the default drawing must be one of the saved drawings");
-    out.art = { saved, default: dflt };
+    // the size class the board draws it by (public/js/size-class.js); one that is not a class is dropped, so an entry without one is sized as it always was
+    const scale = sizeClassOf(art.scale);
+    out.art = { saved, default: dflt, ...(scale ? { scale } : {}) };
     ids.add(e.id); names.add(`${kind}|${name.toLowerCase()}`);
     entries.push(out);
   });
@@ -409,6 +421,6 @@ export function entryView(e, ctx = {}) {
     rows, missing, flavor: flavorRows, flavorTop: flavorRows.slice(0, FLAVOR_SHOWN), flavorMore: Math.max(0, flavorRows.length - FLAVOR_SHOWN),
     madeBy: e.madeBy ?? null, day: e.day ?? null, copiedFrom: e.copiedFrom ?? null,
     needsBuild: [...needsBuild],
-    art: art ? { saved: Array.isArray(art.saved) ? art.saved : [], default: art.default ?? null, prompt: art.prompt ?? null, key: art.key ?? null } : { saved: [], default: null, prompt: null, key: null },
+    art: art ? { saved: Array.isArray(art.saved) ? art.saved : [], default: art.default ?? null, prompt: art.prompt ?? null, key: art.key ?? null, ...(sizeClassOf(art.scale) ? { scale: art.scale } : {}) } : { saved: [], default: null, prompt: null, key: null },
   };
 }

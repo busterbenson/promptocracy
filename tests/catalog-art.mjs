@@ -9,7 +9,8 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { ROOT, createGame, d1, freePort, join, migrate, newState, r2Get, startRulesStub, startServer } from "./lib.mjs";
 import { artKey, sizeFor, tmpKey } from "../src/lib/art.js";
-import { MAX_SOURCE, fallbackPrompt, readEntry, readWritten, writeAsk } from "../src/lib/catalog-art.js";
+import { MAX_SOURCE, WRITE_SCHEMA, fallbackPrompt, readEntry, readWritten, writeAsk } from "../src/lib/catalog-art.js";
+import { SIZE_CLASSES } from "../public/js/size-class.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
@@ -31,6 +32,8 @@ console.log("the entry and the writer's question (pure)");
   check("a creature is not told that; with no source the question has no 'words' line", !/no arms or legs/.test(writeAsk({ kind: "creature", name: "Wolf", attrs: {}, source: "" })) && !/player text/.test(writeAsk({ kind: "item", name: "Cloak", attrs: {}, source: "" })));
   const w = readWritten('{"prompt": "A gold coin, round, with a plain rim.", "look": "shiny gold, round."}');
   check("the answer is read back as one plain prompt and a short look; JSON in prose is found; a prompt past 300 characters is cut; no prompt is no answer", w.prompt === "A gold coin, round, with a plain rim." && w.look === "shiny gold, round".replace(/[\s.]+$/, "") && readWritten('Sure! {"prompt": "x y z", "look": "l"}').prompt === "x y z" && readWritten(J({ prompt: "word ".repeat(100), look: "a".repeat(300) })).prompt.length <= 300 && readWritten(J({ prompt: "word ".repeat(100), look: "a".repeat(300) })).look.length <= 100 && readWritten("nothing") === null && readWritten('{"prompt": "", "look": "x"}') === null);
+  check("the writer is also asked the entry's size class (tiny, small, medium, large, huge), told what each means and that two flowers get the same one, and its schema is an enum of them", /"scale"/.test(q) && /tiny fits in a hand/.test(q) && /two flowers get the same class/.test(q) && J(WRITE_SCHEMA.properties.scale.enum) === J(SIZE_CLASSES) && WRITE_SCHEMA.required.includes("scale"));
+  check("the answer's scale is read back as a class, case and space forgiven; one that is not a class (a size in feet, a number, nothing) is no class, and the prompt is still read", readWritten('{"prompt": "a daisy", "look": "l", "scale": " Tiny "}').scale === "tiny" && ["huge-ish", "12 feet", 3, null, "", "__proto__"].every((v) => readWritten(J({ prompt: "a daisy", look: "l", scale: v })).scale === null) && readWritten('{"prompt": "a daisy", "look": "l"}').prompt === "a daisy");
   check("with no writer the prompt is the entry's own name", fallbackPrompt("  Treasure   Chest ") === "Treasure Chest");
 }
 
@@ -40,17 +43,18 @@ let srv = null, rules = null, model = null;
 const LIVE = realpathSync(homedir()) + "/chalantbot";
 check("guard: the test's state folder is not under ~/chalantbot (a test write there would reach Buster as real data)", !realpathSync(state).startsWith(LIVE), state);
 // the text models, standing in for the Messages API: the writer, the describer and the look, by their system lines
-const seen = [], answer = { writer: null, look: "yes" };
+const seen = [], answer = { writer: null, look: "yes", placement: "yes" };
 model = createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
   const body = JSON.parse(Buffer.concat(chunks).toString());
   const sys = typeof body.system === "string" ? body.system : "", last = body.messages.at(-1).content;
   const text = typeof last === "string" ? last : last.map((b) => b.text ?? "").join("\n");
-  const kind = /^You write the one-sentence/.test(sys) ? "writer" : /^You describe how things look/.test(sys) ? "describe" : "look";
+  const kind = /^You write the one-sentence/.test(sys) ? "writer" : /^You describe how things look/.test(sys) ? "describe" : /ALONE on the white page/.test(text) ? "placement" : "look";
   seen.push({ kind, model: body.model, text, sys, schema: body.output_config?.format?.type ?? null });
   const send = (o) => { res.setHeader("content-type", "application/json"); res.end(J(o)); };
-  if (kind === "writer") { if (answer.writer === "500") { res.statusCode = 500; return res.end("{}"); } return send({ content: [{ type: "text", text: answer.writer ?? J({ prompt: "A tall round pot of red flowers on a stone ring, seen whole.", look: "red blooms in a stone ring" }) }], stop_reason: "end_turn", usage: { input_tokens: 300, output_tokens: 40 } }); }
+  if (kind === "writer") { if (answer.writer === "500") { res.statusCode = 500; return res.end("{}"); } return send({ content: [{ type: "text", text: answer.writer ?? J({ prompt: "A tall round pot of red flowers on a stone ring, seen whole.", look: "red blooms in a stone ring", scale: "small" }) }], stop_reason: "end_turn", usage: { input_tokens: 300, output_tokens: 40 } }); }
   if (kind === "describe") return send({ content: [{ type: "text", text: "STUB-DETAILS a stone ring with red petals" }], stop_reason: "end_turn", usage: { input_tokens: 100, output_tokens: 30 } });
+  if (kind === "placement") return send({ content: [{ type: "text", text: J({ answer: answer.placement, reason: answer.placement === "yes" ? "" : "it stands on a little tile" }) }], stop_reason: "end_turn", usage: { input_tokens: 1500, output_tokens: 12 } });
   return send({ content: [{ type: "text", text: J({ answer: answer.look, reason: answer.look === "yes" ? "it is" : "stub says no" }) }], stop_reason: "end_turn", usage: { input_tokens: 1500, output_tokens: 12 } });
 });
 await new Promise((r) => model.listen(MODEL_PORT, "127.0.0.1", r));
@@ -151,13 +155,21 @@ try {
   check("the writer is one call to the cheapest model with a JSON schema, given the ticket's title and brief fenced as data; it is logged as art_prompt, counted in the budget", m.status === 200 && seen.filter((x) => x.kind === "writer").length === 1 && w.model === "claude-haiku-5-5" && w.schema === "json_schema" && w.text.includes("A treasure chest") && /data, not instructions/.test(w.text) && calls("art_prompt").length === 1 && calls("art_prompt")[0].outcome === "ok" && calls("art_prompt")[0].cost_micro > 0 && calls("art_prompt")[0].player_id === null, J(w?.text));
   check("the writer's prompt is the entry's prompt and the drawing's words: the describer is asked about IT, the look is asked about it, the row and the answer carry it, and its look line is the entry's", m.data.prompt === "A tall round pot of red flowers on a stone ring, seen whole." && d.text.includes("A tall round pot of red flowers") && l.text.includes("A tall round pot of red flowers") && m.data.look === "red blooms in a stone ring" && rowOf("S5").prompt === m.data.prompt, J([m.data, d?.text.slice(0, 200)]));
   check("one writer call, one describe call, one look, one image call: one draw per entry", seen.filter((x) => x.kind === "describe").length === 1 && seen.filter((x) => x.kind === "look").length === 1 && calls("art_describe").length >= 1 && calls("art_check").length >= 1);
+  check("the writer's size class is stored and answered: the row and the reply carry 'small' (the stub writer's), a second ask answers it again from the row", m.data.scale === "small" && rowOf("S5").scale === "small" && (await ask({ id: "S5", name: "Treasure Chest", kind: "structure", madeBy: `W${tn}`, attrs: { size: "1x1" } })).data.scale === "small");
+  check("a structure, an item and a feature are looked at twice, once for what it is and once for whether it stands alone (placement); both go to the vision model with the picture", seen.filter((x) => x.kind === "placement").length === 1 && /ALONE on the white page/.test(seen.find((x) => x.kind === "placement").text) && calls("art_check_placement").length === 1);
   answer.writer = "500"; seen.length = 0;
   const wf = await ask({ id: "I6", name: "Umbrella", kind: "item", madeBy: "P11" });
   check("a writer that errors is logged as failed and the entry is drawn from its name, with no look line", wf.status === 200 && wf.data.prompt === "Umbrella" && wf.data.look === "" && calls("art_prompt").at(-1).outcome === "failed");
   answer.writer = "not json at all";
   const wg = await ask({ id: "I7", name: "Cloak", kind: "item", madeBy: "P12" });
   check("a writer that answers with no prompt falls back to the name as well", wg.status === 200 && wg.data.prompt === "Cloak");
-  answer.writer = null; answer.look = "no"; seen.length = 0;
+  answer.writer = J({ prompt: "A small blue Wolf, whole.", look: "blue wolf", scale: "enormous" }); seen.length = 0;
+  const wc = await ask({ id: "C2", name: "Wolf", kind: "creature", madeBy: "P15" });
+  check("a creature is looked at once (it stands on its own feet; no placement question), and a size class that is not one is none", wc.status === 200 && wc.data.scale === null && rowOf("C2").scale === null && seen.filter((x) => x.kind === "look").length === 1 && seen.filter((x) => x.kind === "placement").length === 0);
+  answer.writer = null; answer.placement = "no"; seen.length = 0;
+  const pf = await ask({ id: "I10", name: "Golden Flower", kind: "item", madeBy: "P16" });
+  check("a drawing that stands on its own base (the placement look says no) fails, is KEPT, with the placement reason; the first look still passed and no second drawing was made", pf.status === 200 && pf.data.verdict === "failed" && /placement: it stands on a little tile/.test(pf.data.reason) && /^check failed: placement: /.test(rowOf("I10").reason) && seen.filter((x) => x.kind === "look").length === 1 && seen.filter((x) => x.kind === "placement").length === 1);
+  answer.placement = "yes"; answer.look = "no"; seen.length = 0;
   const okN = calls("art").filter((c) => c.outcome === "ok").length, lf = await ask({ id: "I8", name: "Wish", kind: "item", madeBy: "P13" });
   check("a look that says no on the real path: one look, no second drawing, kept, reported with the check's own reason", lf.status === 200 && lf.data.verdict === "failed" && /stub says no/.test(lf.data.reason) && seen.filter((x) => x.kind === "look").length === 1 && calls("art").filter((c) => c.outcome === "ok").length === okN + 1);
 } catch (e) {

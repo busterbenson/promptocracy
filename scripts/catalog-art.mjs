@@ -12,6 +12,9 @@
 //   node scripts/catalog-art.mjs <slug> --apply --stage DIR   draws them and saves each picture to DIR/<id>.png to LOOK AT, then stops: nothing is committed,
 //                                                            tagged or deployed. The Worker remembers each drawing, so the plain --apply that follows
 //                                                            commits exactly those pictures (it asks again, and an entry already drawn costs nothing).
+//                                                            Beside each picture it writes DIR/previews/<id>-<390|1280>-<light|dark>.png: that drawing placed the way the
+//                                                            board will place it (the real sizing code, the board's cut) next to a player's piece and the game's House,
+//                                                            and at the catalog card's sizes (scripts/art-preview.mjs). LOOK AT THESE before the plain --apply.
 //
 // Run it by hand, once, after the pictures have been looked at (they are in the bucket the moment they are drawn, but nobody sees one until the deploy
 // names it: the art route serves a hash only when a bundled catalog.json does). It refuses to --apply while a night is in progress. A draw that failed
@@ -25,6 +28,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { catalogArtPass, CALL_TIMEOUT_MS, reportOf } from "../moderator/catalog-art.mjs";
 import { checkGame, commitRuleHistory, git, triggerDeploy } from "../moderator/process-day.mjs";
+import { renderPreviews, sizeOf } from "./art-preview.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const envKey = (base, slug) => `${base}_${slug.toUpperCase().replace(/-/g, "_")}`;
@@ -33,7 +37,7 @@ const envKey = (base, slug) => `${base}_${slug.toUpperCase().replace(/-/g, "_")}
  * The pass on a fresh clone of the game's main. Returns {would, skipped} for a dry run; for --apply {drawn, failed, deferred, skipped, commit, tag, deployed}.
  * `deploy` and `fetchFn` are the test's. Nothing is pushed unless something was drawn and committed. @rule 701.6
  */
-export async function run({ slug, api, token, repoUrl, apply = false, only = null, redraw = null, stage = null, stateDir, deploy = triggerDeploy, fetchFn = fetch }) {
+export async function run({ slug, api, token, repoUrl, apply = false, only = null, redraw = null, stage = null, stateDir, deploy = triggerDeploy, fetchFn = fetch, preview = renderPreviews }) {
   const base = `${api.replace(/\/+$/, "")}/${slug}/api/moderator`;
   const call = async (path, method, body, ms = 20_000) => {
     const r = await fetchFn(`${base}/${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(ms) });
@@ -63,6 +67,19 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
           writeFileSync(d.file, Buffer.from(await pic.arrayBuffer()));
         } catch (e) { r.failed.push({ id: d.id, name: d.name, error: `drawn, but its picture could not be saved here: ${e.message}` }); }   // one picture's trouble does not lose the report
       }
+      // and each one placed the way the board will place it (art gates): next to a player's piece and the game's House, at 390 and 1280 wide, light and dark, plus the card's
+      // thumbnail sizes, in DIR/previews/. A browser that will not start never loses the staged pictures: it is reported and the pictures stand.
+      try {
+        const houseKey = (() => { const h = JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")).find((e) => e?.kind === "structure" && (/^house$/i.test(e.name) || e.id === "S1")); const k = h?.art?.default ?? h?.art?.saved?.[0]?.key; return h && /^[0-9a-f]{64}$/.test(String(k)) ? { h, k } : null; })();
+        let house = null;
+        if (houseKey) {   // the House's own drawing is public (the art route serves a bundled drawing to anyone): a plain GET, nothing is drawn
+          try {
+            const pic = await fetchFn(`${api.replace(/\/+$/, "")}/${slug}/art/${houseKey.k}`, { signal: AbortSignal.timeout(30_000) });
+            if (pic.ok) { const f = join(stage, "previews", `.house-${houseKey.k.slice(0, 12)}.img`); mkdirSync(join(stage, "previews"), { recursive: true }); writeFileSync(f, Buffer.from(await pic.arrayBuffer())); house = { id: houseKey.h.id, name: houseKey.h.name, kind: "structure", size: sizeOf(houseKey.h.attrs), scale: houseKey.h.art?.scale ?? null, file: f }; }
+          } catch { /* no House to compare with: the player's piece is the reference */ }
+        }
+        r.previews = preview({ items: r.drawn.filter((d) => d.file).map((d) => ({ id: d.id, name: d.name, kind: d.kind, scale: d.scale, size: sizeOf({ size: d.size }), file: d.file, verdict: d.verdict, reason: d.reason })), house, out: join(stage, "previews"), slug });
+      } catch (e) { r.previewError = String(e?.message || e); }
       return { ...r, staged: true, tag: null, deployed: false };
     }
     if (!apply) return r;
@@ -115,7 +132,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (r.skipped.length) console.log(`\nleft alone (no madeBy: the starter's own look on the board): ${r.skipped.join(", ")}`);
       if (lines.length) console.log("\ndry run: nothing was asked and nothing written. Run again with --apply to draw them, commit, tag and deploy.");
     } else {
-      for (const d of r.drawn) console.log(`drawn ${d.id} ${d.name}: ${d.key.slice(0, 12)} ${d.verdict}${d.reason ? ` (${d.reason})` : ""}${d.file ? `\n  picture: ${d.file}` : ""}`);
+      for (const d of r.drawn) console.log(`drawn ${d.id} ${d.name}: ${d.key.slice(0, 12)} ${d.verdict}${d.reason ? ` (${d.reason})` : ""}, size class ${d.scale ?? "none"}${d.file ? `\n  picture: ${d.file}` : ""}${r.previews?.[d.id] ? `\n  in context: ${r.previews[d.id].files.join("\n              ")}\n  ${r.previews[d.id].lines.join("\n  ")}` : ""}`);
+      if (r.previewError) console.log(`\nthe in-context previews were NOT made (${r.previewError}); the pictures above stand. Fix the browser step, or look at them on the board before applying.`);
       const said = reportOf(r); if (said) console.log(`\n${said}`);
       if (r.staged) console.log("\nstaged: nothing was committed, tagged or deployed. Look at the pictures, then run --apply again (without --stage) to commit and deploy these same drawings.");
       else console.log(r.commit ? `\ncommitted ${r.commit.slice(0, 8)} to main; revision ${r.tag}; ${r.deployed ? "deploy triggered" : `deploy NOT triggered (${r.deployError ?? "no commit"}): the moderator's next run will trigger it`}` : "\nnothing was committed");

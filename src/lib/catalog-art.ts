@@ -10,6 +10,7 @@ import { CUT_FAILED, ensureCut } from "./art-cuts";
 import { callModel, logCall } from "./agent";
 import { MADE_BY, WRITE_SCHEMA, WRITE_SYSTEM, fallbackPrompt, readEntry, readWritten, writeAsk } from "./catalog-art.js";
 import { clockNow, timeZoneOf } from "./day";
+import { sizeClassOf } from "../../public/js/size-class.js";
 import { Ctx, Env, json, nowIso, readJson } from "./util";
 
 type Entry = { id: string; name: string; kind: string; madeBy: string | null; attrs: any };
@@ -32,10 +33,10 @@ async function sourceOf(env: Env, game: any, madeBy: string | null): Promise<str
  * entry is still drawn. ART_PROMPT_STUB (the tests only): "fail" makes the call fail; with the tests' image stand-in and no model stub the answer
  * is made from the name, so a test can tell what was stored. Never throws. @rule 701.6
  */
-export async function writeFor(env: Env, game: any, tz: string, e: Entry, source: string): Promise<{ prompt: string; look: string; written: boolean }> {
-  const fall = { prompt: fallbackPrompt(e.name), look: "", written: false };
+export async function writeFor(env: Env, game: any, tz: string, e: Entry, source: string): Promise<{ prompt: string; look: string; scale: string | null; written: boolean }> {
+  const fall = { prompt: fallbackPrompt(e.name), look: "", scale: null, written: false };
   if (env.ART_PROMPT_STUB === "fail") return fall;
-  if (env.ART_STUB && env.ART_CHECK_STUB !== "model") return { prompt: `${e.name}, a ${e.kind}`, look: `a ${e.name}`.slice(0, 100), written: true };
+  if (env.ART_STUB && env.ART_CHECK_STUB !== "model") return { prompt: `${e.name}, a ${e.kind}`, look: `a ${e.name}`.slice(0, 100), scale: null, written: true };
   const t0 = Date.now();
   let r;
   try {
@@ -52,7 +53,7 @@ export async function writeFor(env: Env, game: any, tz: string, e: Entry, source
 
 /** The reply for a row: what the moderator writes into the entry, and what it reports. */
 const replyOf = (row: any, extra: any = {}) => ({
-  id: row.entry_id, key: row.hash, prompt: row.prompt ?? "", look: row.look ?? "",
+  id: row.entry_id, key: row.hash, prompt: row.prompt ?? "", look: row.look ?? "", scale: sizeClassOf(row.scale),
   // "passed" a clean look, "failed" a drawing kept with a failed look or cut, "unchecked" one that was not looked at
   verdict: !row.reason ? "passed" : String(row.reason).startsWith("unchecked") ? "unchecked" : "failed",
   reason: plainReason("done", row.reason), ...extra,
@@ -76,7 +77,7 @@ export async function catalogArt(ctx: Ctx): Promise<Response> {
   if (await overBudget(env, game, tz, nowMs)) return json({ error: "The game is over its month's model budget; nothing was drawn." }, 503);
   // one call per entry at a time: a pending row younger than DRAWING_STALE_MS blocks (the upsert changes nothing); an older one is a call that died
   const reserve: any = await env.DB.prepare(`INSERT INTO catalog_art (game_id, entry_id, name, kind, state, started_at) VALUES (?, ?, ?, ?, 'pending', ?)
-    ON CONFLICT (game_id, entry_id) DO UPDATE SET name = excluded.name, kind = excluded.kind, state = 'pending', prompt = NULL, look = NULL, hash = NULL, reason = NULL, model = NULL, started_at = excluded.started_at, ended_at = NULL
+    ON CONFLICT (game_id, entry_id) DO UPDATE SET name = excluded.name, kind = excluded.kind, state = 'pending', prompt = NULL, look = NULL, scale = NULL, hash = NULL, reason = NULL, model = NULL, started_at = excluded.started_at, ended_at = NULL
     WHERE catalog_art.state != 'pending' OR catalog_art.started_at < ?`).bind(game.id, e.id, e.name, e.kind, nowIso(nowMs), nowIso(nowMs - DRAWING_STALE_MS)).run();
   if (!((reserve as any)?.meta?.changes > 0)) return json({ error: `${e.id} is being drawn already.` }, 409);
   const t0 = Date.now(), model = modelOf(env), startedAt = nowIso(nowMs);
@@ -99,8 +100,8 @@ export async function catalogArt(ctx: Ctx): Promise<Response> {
     const cut = await ensureCut(env, hash, e.kind).catch(() => ({ state: "error" }));
     if (out.looked && !note && CUT_FAILED.includes(cut.state) && CUT_JUDGED.includes(e.kind)) note = `${CHECK_FAILED}cut: ${cut.state}`;
     // only while the row is still THIS call's (its own started_at): a call that ran past DRAWING_STALE_MS may have been taken over, and its late answer must not overwrite the newer one
-    const done: any = await env.DB.prepare("UPDATE catalog_art SET state = 'done', prompt = ?, look = ?, hash = ?, reason = ?, model = ?, ended_at = ? WHERE game_id = ? AND entry_id = ? AND state = 'pending' AND started_at = ?")
-      .bind(w.prompt, w.look, hash, note ? note.slice(0, 120) : null, env.ART_STUB ? `stub:${env.ART_STUB}` : model, nowIso(Date.now()), game.id, e.id, startedAt).run();
+    const done: any = await env.DB.prepare("UPDATE catalog_art SET state = 'done', prompt = ?, look = ?, scale = ?, hash = ?, reason = ?, model = ?, ended_at = ? WHERE game_id = ? AND entry_id = ? AND state = 'pending' AND started_at = ?")
+      .bind(w.prompt, w.look, w.scale, hash, note ? note.slice(0, 120) : null, env.ART_STUB ? `stub:${env.ART_STUB}` : model, nowIso(Date.now()), game.id, e.id, startedAt).run();
     if (!(done?.meta?.changes > 0)) return json({ error: `${e.id} was taken over by a newer call while this one drew; ask again.`, id: e.id }, 409);
     const row: any = await env.DB.prepare("SELECT * FROM catalog_art WHERE game_id = ? AND entry_id = ?").bind(game.id, e.id).first();
     return json(replyOf(row, { existing: false }));

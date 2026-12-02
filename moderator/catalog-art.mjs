@@ -4,7 +4,7 @@
 // the night's proposals and builds are applied (never inside a proposal's own commit, which must stay an append), it asks the Worker to draw
 // each entry that has none, ONE at a time (POST /<slug>/api/moderator/catalog-art: the Worker writes the prompt and the look, draws once, looks
 // once, stores the picture), writes `art` (and `flavor.look` when the entry has none) into that entry, and commits it as its own commit
-// ("Catalog art: I2, I3", trailer Catalog-Art). Never touches attrs, name, kind or any entry that already has a drawing.
+// ("Catalog art: I2, I3", trailer Catalog-Art). Also writes the size class the writer chose (`art.scale`). Never touches attrs, name, kind or any entry that already has a drawing.
 //
 // It never fails a night: a draw that errors is a log line, the entry stays undrawn and the next night's pass asks again; a time or draw cap
 // defers the rest the same way; the checks run before the commit and a failure puts catalog.json back. An entry with no madeBy (the starter
@@ -12,6 +12,7 @@
 // It takes git, the checks and the Worker call as parameters, so this file imports nothing from process-day.mjs and scripts/catalog-art.mjs can use it.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { sizeClassOf } from "../public/js/size-class.js";
 
 export const MAX_DRAWS = 6;                 // draws a night; the rest wait for the next
 export const MIN_LEFT_MS = 150_000;         // a draw is started only with this long left before the claim (one takes up to ~60 s, and the checks follow)
@@ -62,10 +63,12 @@ export async function catalogArtPass({ dir, call, left = () => Infinity, git, ch
     if (r.status === 200 && KEY.test(String(r.body?.key ?? ""))) {
       const prompt = String(r.body.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
       const kept = again && Array.isArray(e.art?.saved) ? e.art.saved.filter((d) => d?.key !== r.body.key) : [];
-      e.art = { saved: [{ key: r.body.key, ...(prompt ? { prompt } : {}) }, ...kept], default: r.body.key };
+      // the size class the writer chose (public/js/size-class.js): one that is not a class is none, and a redraw keeps the entry's own when the writer gave none
+      const scale = sizeClassOf(r.body.scale) ?? (again ? sizeClassOf(e.art?.scale) : null);
+      e.art = { saved: [{ key: r.body.key, ...(prompt ? { prompt } : {}) }, ...kept], default: r.body.key, ...(scale ? { scale } : {}) };
       const look = String(r.body.look ?? "").replace(/\s+/g, " ").trim();
       if (look && !e.flavor?.look) e.flavor = { ...(isObj(e.flavor) ? e.flavor : {}), look };
-      drawn.push({ id: e.id, name: e.name, key: r.body.key, verdict: String(r.body.verdict ?? ""), reason: String(r.body.reason ?? "") });
+      drawn.push({ id: e.id, name: e.name, kind: e.kind, scale: e.art.scale ?? null, size: e.attrs?.size ?? null, key: r.body.key, verdict: String(r.body.verdict ?? ""), reason: String(r.body.reason ?? "") });
       log({ event: "catalog_art", id: e.id, key: r.body.key, verdict: r.body.verdict, existing: r.body.existing === true });
     } else {
       failed.push({ id: e.id, name: e.name, error: String(r.body?.error ?? `answered ${r.status}`).slice(0, 200) });

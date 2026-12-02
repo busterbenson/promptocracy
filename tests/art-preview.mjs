@@ -1,0 +1,53 @@
+// The in-context previews of staged drawings (scripts/art-preview.mjs, art-preview.py, art-preview/page.html), on stub drawings drawn here (a thin flower, a wide chest, a
+// House, a creature, each on a white page, as the model makes them) and in real Chromium: the page uses public/js/pieces.js's own sizing, so the previews show what the board
+// will draw. Proves the files (PNG, 390 and 1280 wide, light and dark, for each entry), that the class changes what is drawn, that a drawing with no class is shown as before,
+// and that nothing outside the folder is written. Does NOT prove how a real FLUX drawing looks: that is what the previews are for. Run: node tests/art-preview.mjs
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { deflateSync, crc32 } from "node:zlib";
+import { renderPreviews, sizeOf } from "../scripts/art-preview.mjs";
+
+let pass = 0, fail = 0;
+const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
+const J = JSON.stringify;
+
+// a PNG: a white page with a coloured shape. `shape(x, y)` returns an [r, g, b] inside the figure or null on the page.
+function png(size, shape) {
+  const rows = [];
+  for (let y = 0; y < size; y++) { const row = [0]; for (let x = 0; x < size; x++) row.push(...(shape(x, y) ?? [255, 255, 255])); rows.push(Buffer.from(row)); }
+  const chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc32(b) >>> 0); const l = Buffer.alloc(4); l.writeUInt32BE(d.length); return Buffer.concat([l, b, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(Buffer.concat(rows))), chunk("IEND", Buffer.alloc(0))]);
+}
+const S = 160;
+const FLOWER = png(S, (x, y) => (Math.abs(x - 80) < 4 && y > 40 && y < 150 ? [40, 120, 50] : (x - 80) ** 2 + (y - 40) ** 2 < 600 ? [230, 60, 90] : null));   // a thin stem and a head
+const CHEST = png(S, (x, y) => (x > 20 && x < 140 && y > 70 && y < 150 ? [150, 100, 40] : null));
+const HOUSE = png(S, (x, y) => (x > 30 && x < 130 && y > 60 && y < 150 ? [200, 190, 170] : y < 62 && y > 20 && Math.abs(x - 80) < (y - 20) * 1.2 ? [160, 60, 50] : null));
+const CAT = png(S, (x, y) => ((x - 80) ** 2 / 3600 + (y - 110) ** 2 / 1200 < 1 ? [90, 90, 100] : null));
+const dir = mkdtempSync(join(tmpdir(), "art-preview-test-"));
+const LIVE = realpathSync(homedir()) + "/chalantbot";
+check("guard: the test's folder is not under ~/chalantbot", !realpathSync(dir).startsWith(LIVE), dir);
+const put = (n, b) => { const f = join(dir, n); writeFileSync(f, b); return f; };
+const out = join(dir, "out");
+const items = [
+  { id: "S3", name: "Flower", kind: "structure", scale: "tiny", size: sizeOf({ size: "1x1" }), file: put("S3.png", FLOWER), verdict: "passed", reason: "" },
+  { id: "S4", name: "Chest", kind: "structure", scale: "small", size: sizeOf({ size: { w: 1, h: 1 } }), file: put("S4.png", CHEST), verdict: "failed", reason: "The drawing did not pass the check: placement: it stands on a tile" },
+  { id: "S5", name: "Gate", kind: "structure", scale: null, size: sizeOf({ size: "2x1" }), file: put("S5.png", CHEST) },
+  { id: "C2", name: "Cat", kind: "creature", scale: "small", size: { w: 1, h: 1 }, file: put("C2.png", CAT) },
+  { id: "I2", name: "Cloak", kind: "item", scale: "small", size: { w: 1, h: 1 }, file: put("I2.png", CHEST) },
+];
+const res = renderPreviews({ items, house: { id: "S1", name: "House", kind: "structure", size: { w: 2, h: 2 }, scale: null, file: put("house.png", HOUSE) }, out, slug: "game" });
+const wide = (f) => readFileSync(f).readUInt32BE(16);
+check("a size is read from text ('2x1'), from {w, h}, and is 1x1 when there is none or it is not one", J(sizeOf({ size: "2x1" })) === J({ w: 2, h: 1 }) && J(sizeOf({ size: { w: 3, h: 2 } })) === J({ w: 3, h: 2 }) && J(sizeOf({})) === J({ w: 1, h: 1 }) && J(sizeOf({ size: "big" })) === J({ w: 1, h: 1 }));
+check("each entry gets four PNGs: 390 and 1280 wide, light and dark", items.every((m) => J(res[m.id].files.map((f) => f.split("/").pop())) === J(["390", "1280"].flatMap((w) => ["light", "dark"].map((t) => `${m.id}-${w}-${t}.png`)))) && items.every((m) => res[m.id].files.every((f) => readFileSync(f).slice(1, 4).toString() === "PNG")), J(res));
+check("the pictures are as wide as their viewport (390 / 1280 css px at scale 1), and light and dark differ", items.every((m) => res[m.id].files.every((f, i) => wide(f) === (i < 2 ? 390 : 1280))) && !readFileSync(res.S3.files[0]).equals(readFileSync(res.S3.files[1])));
+check("it writes only into its folder (the staged pictures and the folder 'out' are all there is)", J(readdirSync(dir).sort()) === J(["C2.png", "I2.png", "S3.png", "S4.png", "S5.png", "house.png", "out"]) && readdirSync(out).length === 20, J(readdirSync(dir)));
+const h = (id, label) => { const l = res[id].lines.find((x) => x.startsWith(label + ":")); const m = l && /picture ([\d.]+) x ([\d.]+) units/.exec(l); return m ? Number(m[2]) : null; };
+const flower = h("S3", "Flower"), chest = h("S4", "Chest"), houseOnFlower = h("S3", "House"), houseOnChest = h("S4", "House");
+check("the House is drawn the same next to every drawing (it is the reference), and a tiny flower is drawn smaller than a small chest, which is smaller than the House", houseOnFlower !== null && houseOnFlower === houseOnChest && flower !== null && chest !== null && flower < chest && chest < houseOnFlower, J({ flower, chest, houseOnFlower, houseOnChest }));
+check("the page numbers a player's piece beside it (the reference for a creature)", res.C2.lines.some((l) => /a player's piece is 37 units tall/.test(l)) && h("C2", "Cat") !== null, J(res.C2.lines));
+check("an item is shown at the catalog card's sizes only (it is not placed on the board), so it has no picture line but still gets its four files", res.I2.lines.every((l) => !/^Cloak:/.test(l)) && res.I2.files.length === 4);
+check("a drawing with no size class is still previewed (sized as the board sizes it today)", h("S5", "Gate") !== null);
+console.log(`${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

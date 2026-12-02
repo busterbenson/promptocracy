@@ -1430,7 +1430,7 @@ section("catalog art: every entry gets a drawing (rule 701.6)", async () => {
 // time, and commits the result on its own, after the proposal's commit (which stays an append). Nothing here reaches a model or the real Worker.
 console.log("catalog art");
 const KEY = (name) => createHash("sha256").update(name).digest("hex");
-const drawn = (verdict = "passed", reason = "") => (entry) => ({ status: 200, body: { id: entry.id, key: KEY(entry.name), prompt: `A drawing of ${entry.name}.`, look: `how ${entry.name} looks`, verdict, reason, existing: false } });
+const drawn = (verdict = "passed", reason = "", scales = {}) => (entry) => ({ status: 200, body: { id: entry.id, key: KEY(entry.name), prompt: `A drawing of ${entry.name}.`, look: `how ${entry.name} looks`, ...(scales[entry.id] !== undefined ? { scale: scales[entry.id] } : {}), verdict, reason, existing: false } });
 const append = (entries) => [{ replace: ["RULES.md", "gets 10 points when it is applied", "gets 15 points when it is applied"] }, { replace: ["rules/401.ts", "proposal.player, 10,", "proposal.player, 15,"] }, { replace: ["rules/401.test.ts", "delta: 10,", "delta: 15,"] }, { write: ["catalog.json", `${J(entries, null, 2)}\n`] }];
 const CLOAK = { id: "I1", name: "Invisible cloak", kind: "item", attrs: {}, madeBy: "P4" };
 const CHEST = { id: "S1", name: "Treasure Chest", kind: "structure", attrs: { size: "1x1" }, madeBy: "P4" };
@@ -1455,6 +1455,20 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
   check("catalog art: when the checks refuse the catalog with its drawing, catalog.json is put back as it was, nothing is committed, and every entry is reported as failed", !refused.commit && /refused/.test(refused.error) && refused.failed.length === 1 && !/"art"/.test(readFileSync(join(dir, "catalog.json"), "utf8")) && g(["log", "--format=%s", "-1"], dir).trim() === "P4: a cloak", J(refused));
   const dry = await catalogArtPass({ dir, call: async () => { throw new Error("must not be called"); }, git: gg, check: () => ({ ok: true }), dryRun: true });
   check("catalog art: a dry run asks nothing and writes nothing, and lists what it would draw", J(dry.would) === J([{ id: "I1", name: "Invisible cloak", kind: "item", madeBy: "P4" }]) && !/"art"/.test(readFileSync(join(dir, "catalog.json"), "utf8")));
+}
+
+{
+  // the size class the writer chose (art gates): written into the entry's art beside its key; one that is not a class is none; a redraw keeps the entry's own when the writer gives none
+  const repo = gameRepo(), dir = join(repo.base, "work");
+  g(["clone", "-q", repo.bare, dir], repo.base);
+  writeFileSync(join(dir, "catalog.json"), `${J([CLOAK, CHEST, { id: "I9", name: "Daisy", kind: "item", attrs: {}, madeBy: "P5" }], null, 2)}\n`); g(["add", "-A"], dir); g(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "P4: a cloak and a chest"], dir);
+  const gg = (args, cwd) => g(["-c", "user.name=t", "-c", "user.email=t@t", ...args], cwd);
+  const r = await catalogArtPass({ dir, call: async (e) => drawn("passed", "", { I1: "small", S1: "gigantic", I9: "tiny" })(e), git: gg, check: () => ({ ok: true }) });
+  const cat = JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")), by = (id) => cat.find((e) => e.id === id);
+  check("catalog art: the writer's size class is written into the entry's art (art.scale) beside its key and default; a word that is not a class is none (no scale key); the result reports each entry's class", by("I1").art.scale === "small" && !("scale" in by("S1").art) && by("I9").art.scale === "tiny" && J(r.drawn.map((d) => [d.id, d.scale])) === J([["I1", "small"], ["S1", null], ["I9", "tiny"]]) && J(Object.keys(by("I1").art)) === J(["saved", "default", "scale"]), J(cat));
+  const re = await catalogArtPass({ dir, call: async (e) => { const r = drawn()(e); r.body.key = KEY(`${e.name} again`); return r; }, git: gg, check: () => ({ ok: true }), redraw: ["I1", "I9"], only: null });
+  const cat2 = JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8"));
+  check("catalog art: a redraw whose writer gives no class keeps the class the entry has (a redraw of a tiny flower is still tiny)", cat2.find((e) => e.id === "I1").art.scale === "small" && cat2.find((e) => e.id === "I9").art.scale === "tiny" && re.drawn.every((d) => d.scale !== null), J([re.drawn, cat2]));
 }
 
 // the night
@@ -1534,7 +1548,8 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
   const BLOB = { id: "C1", name: "Blob", kind: "creature", attrs: {} };
   const old = [BLOB, { ...CLOAK, madeBy: "P2", day: 1 }, { ...CHEST, madeBy: "P3", day: 1 }];
   const repo = seedRepo(old), state = { job: null, catalogArt: drawn() }, w = await fakeWorker(state), stateDir = join(repo.base, "state"), deploys = [];
-  const go = (o = {}) => backfill({ slug: "g", api: w.api, token: TOKEN, repoUrl: repo.bare, stateDir, deploy: async (d) => { if (o.deployFails) throw new Error("the deploy trigger answered 503"); deploys.push(d); }, ...o });
+  const previewCalls = [];
+  const go = (o = {}) => backfill({ slug: "g", api: w.api, token: TOKEN, repoUrl: repo.bare, stateDir, preview: (x) => { previewCalls.push(x); return Object.fromEntries(x.items.map((m) => [m.id, { files: [join(x.out, `${m.id}-390-light.png`)], lines: [`${m.name}: stub`] }])); }, deploy: async (d) => { if (o.deployFails) throw new Error("the deploy trigger answered 503"); deploys.push(d); }, ...o });
   const head0 = g(["rev-parse", "main"], repo.bare).trim();
   const dry = await go();
   check("catalog art script: the dry run lists the entries without a drawing and the starter it leaves alone, asks the Worker nothing and changes nothing on main", J(dry.would.map((e) => e.id)) === J(["I1", "S1"]) && J(dry.skipped) === J(["C1"]) && (state.artCalls ?? []).length === 0 && g(["rev-parse", "main"], repo.bare).trim() === head0);
@@ -1545,6 +1560,9 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
   const stageDir = join(repo.base, "pictures");
   const staged = await go({ apply: true, stage: stageDir });
   check("catalog art script: --apply --stage draws every entry and saves each picture to the folder to look at, then stops: nothing committed, no tag, no deploy, no state written", staged.staged === true && J(staged.drawn.map((d) => d.id)) === J(["I1", "S1"]) && readFileSync(join(stageDir, "I1.png"), "utf8") === "PNG:I1" && readFileSync(join(stageDir, "S1.png"), "utf8") === "PNG:S1" && !staged.commit && deploys.length === 0 && g(["rev-parse", "main"], repo.bare).trim() === head0 && !existsSync(join(stateDir, "g.state.json")), J(staged));
+  check("catalog art script: --stage also asks for the in-context previews, into DIR/previews, for every drawn entry with its kind, size class and footprint and the picture saved above; the game here has no House drawing, so the player's piece is the only reference", previewCalls.length === 1 && previewCalls[0].out === join(stageDir, "previews") && J(previewCalls[0].items.map((m) => [m.id, m.kind, m.size])) === J([["I1", "item", { w: 1, h: 1 }], ["S1", "structure", { w: 1, h: 1 }]]) && previewCalls[0].items.every((m) => m.file === join(stageDir, `${m.id}.png`)) && previewCalls[0].house === null && Object.keys(staged.previews).length === 2, J(previewCalls));
+  const nobrowser = await go({ apply: true, stage: join(repo.base, "pictures-nb"), preview: () => { throw new Error("no browser here"); } });
+  check("catalog art script: a preview step that cannot run never loses the staged pictures: they are saved, the error is on the result, nothing is committed", nobrowser.staged === true && /no browser here/.test(nobrowser.previewError) && readFileSync(join(repo.base, "pictures-nb", "I1.png"), "utf8") === "PNG:I1" && !nobrowser.commit);
   state.artCalls = [];
   const one = await go({ apply: true, only: ["S1"] });
   check("catalog art script: --only draws just those entries (one request), commits them, pushes main, tags the revision day-1.1 at that commit and triggers its deploy", J(state.artCalls.map((c) => c.entry.id)) === J(["S1"]) && J(one.drawn.map((d) => d.id)) === J(["S1"]) && /^Catalog art: S1$/.test(log(repo.bare)[0]) && one.tag === "day-1.1" && g(["rev-parse", "day-1.1^{commit}"], repo.bare).trim() === g(["rev-parse", "main"], repo.bare).trim() && J(deploys) === J([{ slug: "g", day: 1, sha: one.sha }]) && one.deployed === true, J([one, deploys]));

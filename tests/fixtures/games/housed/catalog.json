@@ -74,7 +74,8 @@
      "prompt": "A small house."
     }
    ],
-   "default": "e7e41ddf2d0c3cee8733e5e1286ff928b448eca399a5727d7e566dfd3e5e6a94"
+   "default": "e7e41ddf2d0c3cee8733e5e1286ff928b448eca399a5727d7e566dfd3e5e6a94",
+   "scale": "medium"
   },
   "madeBy": "W6",
   "day": 1
