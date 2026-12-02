@@ -1185,7 +1185,7 @@ console.log("the night's builds");
 {
   // A rule item: one model call (moderator/BUILD.md); the rule's text, module and tests are committed with the entry, in one commit.
   const t = await night({ scenario: { build: { W2: build805() } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: FLOWER_DRAFT }], { title: "Flower" })] }) } });
-  const b = t.claims[0]?.builds?.[0], files = g(["show", "--name-only", "--format=", "main"], t.repo.bare).trim().split("\n").sort();
+  const b = t.claims[0]?.builds?.[0], files = g(["show", "--name-only", "--format=", "main~1"], t.repo.bare).trim().split("\n").sort();
   check(`rule item: built, with made [I1, ${FR}]`, b?.outcome === "built" && J(b.made) === J(["I1", FR]), J(t.claims[0]?.builds));
   check(`rule item: the one commit has catalog.json, RULES.md, rules/${FR}.ts, its test and game.json`, J(files) === J(["RULES.md", "catalog.json", "game.json", `rules/${FR}.test.ts`, `rules/${FR}.ts`]) && log(t.repo.bare)[0] === "W2: Flower (day 1, commission)", J([files, log(t.repo.bare)]));
   check(`rule item: the voted draft is in RULES.md word for word and the entry keeps its scent (the attribute rule ${FR} defines)`, g(["show", "main:RULES.md"], t.repo.bare).includes(`**${FR}.1** ${FLOWER_DRAFT}`) && J(catalogOn(t.repo.bare)[0].attrs) === J({ scent: "sweet" }) && catalogOn(t.repo.bare)[0].madeBy === "W2", J(catalogOn(t.repo.bare)));

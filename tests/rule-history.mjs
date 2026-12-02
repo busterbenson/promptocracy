@@ -104,9 +104,18 @@ console.log("a number that already has a history");
   check("a rule that moves into a number the old rule left keeps that number's whole story (added, changed, repealed) and then carries the moved rule's: revs run 1..n, the carried ones say `was`", J(seq) === J(["1:added", "2:changed", "3:repealed", "4:added:was 302", "5:moved"]) && hh["302"].at(0).kind === "moved" && hh["302"].at(0).moved_to === "301", J(seq));
   check("the carried entries keep their own text (rule 302's first clause is still there, as a rev of 301)", hh["301"].some((e) => e.was === "302" && e.changes.some((c) => /gardens/.test(c.after ?? ""))), J(hh["301"].map((e) => e.what)));
 }
+{
+  // a swap and a chain in one commit: 201 -> 202 and 202 -> 203 (each number then holds the rule that came from below it)
+  const rule = (n, word) => `### ${n} R${word} [m]\n**${n}.1** Every ${word}one ${word}two ${word}three ${word}four ${word}five.\n\n**${n}.2** Whoever ${word}six ${word}seven ${word}eight ${word}nine ${word}ten.`;
+  const book = (rs) => `# Rules\n\n## 200. Block\n\n${rs.join("\n\n")}\n`;
+  const C = (i, text) => ({ sha: String(i).repeat(40), subject: `op ${i}`, body: "", date: "2026-11-2" + i, first: i === 1, day: 0, text });
+  const hh = buildHistory([C(1, book([rule(201, "alpha"), rule(202, "bravo")])), C(2, book([rule(202, "alpha"), rule(203, "bravo")]))]).rules;
+  const seq = (n) => hh[n].map((e) => `${e.rev}:${e.kind}${e.was ? ":was " + e.was : ""}`).reverse();
+  check("a chain in one commit (201 -> 202, 202 -> 203): each number's revs run 1..n; the new 202 carries 201's story, the new 203 carries 202's (not 202's own move-out)", J(seq("201")) === J(["1:added", "2:moved"]) && J(seq("202")) === J(["1:added", "2:moved", "3:added:was 201", "4:moved"]) && J(seq("203")) === J(["1:added:was 202", "2:moved"]), J([seq("201"), seq("202"), seq("203")]));
+}
 console.log("days, subjects and cuts");
 {
-  check("dayOf: an operator's prose that says \"(day 3)\" is not a date (the game was in day 6 after day-5), a night's subject is its own day", dayOf({ subject: "fix the thing (day 3) again", body: "" }, 5) === 6 && dayOf({ subject: "P4: Add rule (day 3, 2-0)", body: "Proposal: P4" }, 5) === 3 && dayOf({ subject: "x", body: "" }, 0) === 0 && dayOf({ subject: "x", body: "" }, null) === 0);
+  check("dayOf: an operator's prose that says \"(day 3)\" is not a date (the game was in day 6 after day-5), a night's subject is its own day", dayOf({ subject: "fix the thing (day 3) again", body: "" }, 5) === 6 && dayOf({ subject: "P4: Add rule (day 3, 2-0)", body: "Proposal: P4" }, 5) === 3 && dayOf({ subject: "Revert P4: not applied (day 3)", body: "Reverts-Proposal: P4" }, 5) === 3 && dayOf({ subject: "x", body: "" }, 0) === 0 && dayOf({ subject: "x", body: "" }, null) === 0);
   const long = "ab ".repeat(300).trim();   // index 599 is a space: the cut lands exactly on a word's end
   const mk = (t) => parseBook(`### 101 R [u]\n**101.1** ${t}\n`);
   const hx = buildHistory([{ sha: "a".repeat(40), subject: "Starter", body: "", date: "2026-11-18", first: true, day: 0, text: `### 101 R [u]\n**101.1** short\n` }, { sha: "b".repeat(40), subject: "edit", body: "", date: "2026-11-19", first: false, day: 0, text: `### 101 R [u]\n**101.1** ${long}\n` }]).rules["101"][0].changes[0].after;
@@ -168,6 +177,8 @@ console.log("the bundler");
   setManifest({ ruleHistory: "required" });
   r = run();
   check("a game whose manifest entry says ruleHistory: required fails the build without the file", r.err instanceof BundleError && /rules-history\.json is missing/.test(r.err.message), String(r.err?.message ?? "no error").slice(0, 200));
+  r = run({ RULE_HISTORY_CHECK: "warn" });
+  check("the warn valve does not relax a required file: a game that requires it and has none still fails", r.err instanceof BundleError && /rules-history\.json is missing/.test(r.err.message), String(r.err?.message ?? "no error").slice(0, 200));
   setManifest();
 
   execFileSync(process.execPath, [join(ROOT, "scripts/rule-history.mjs"), dir, "--write"], { stdio: "ignore" }); commit("Rule history"); git(dir, "tag", "day-1.1");

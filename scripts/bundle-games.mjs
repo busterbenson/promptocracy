@@ -269,7 +269,8 @@ export function settleRuleHistory({ label, dir, generated, required = false, war
   if (generated) {
     const problem = currencyProblem(generated.doc, text, { required });
     // RULE_HISTORY_CHECK=warn: the emergency valve for a build blocked by a stale file (a hand-made tag): bundle the history the log gives, which is always right, and say so.
-    if (problem && warn) { log(`WARNING ${label}: ${problem} Bundling the history RULES.md's git log gives instead (RULE_HISTORY_CHECK=warn).`); return generated.doc; }
+    // a stale file only: a game whose manifest REQUIRES the file and has none still fails (the valve does not relax that), and so does a file that is not a rule history
+    if (problem && warn && text !== null) { log(`WARNING ${label}: ${problem} Bundling the history RULES.md's git log gives instead (RULE_HISTORY_CHECK=warn).`); return generated.doc; }
     if (problem) fail(`${label}: ${problem}`);
     return file ?? generated.doc;
   }
@@ -360,9 +361,9 @@ export function bundleGames(env = process.env) {
       for (const [slug, g] of Object.entries(manifest.games ?? {})) {
         if (!SLUG.test(slug)) fail(`manifest slug ${JSON.stringify(slug)} is not valid`);
         if (!REPO.test(g?.repo ?? "") || g.repo.includes("..")) fail(`manifest repo for ${slug} must look like owner/name`);
+        if (g.ruleHistory !== undefined && g.ruleHistory !== "required") fail(`manifest ${slug}: ruleHistory may only be "required", not ${JSON.stringify(g.ruleHistory)}`);
         const f = fetchGame(slug, g.repo, base, work);
         const c = checkTree(f.dir, `${slug} (${g.repo} ${f.tag})`, { skipTests, started: f.day >= 1 });
-        if (g.ruleHistory !== undefined && g.ruleHistory !== "required") fail(`manifest ${slug}: ruleHistory may only be "required", not ${JSON.stringify(g.ruleHistory)}`);
         const ruleHistory = settleRuleHistory({ label: `${slug} (${g.repo} ${f.tag})`, dir: f.dir, generated: f.history, required: g.ruleHistory === "required", warn: env.RULE_HISTORY_CHECK === "warn", log });
         if (!existsSync(join(f.dir, HISTORY_FILE))) log(`${slug}: no ${HISTORY_FILE} committed at ${f.tag}; bundling the history RULES.md's git log gives (${Object.keys(ruleHistory.rules).length} rules)`);
         entries.push({ slug, repo: g.repo, tag: f.tag, day: f.day, sha: f.sha, dir: f.dir, ...c, ruleHistory });
