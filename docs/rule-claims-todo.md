@@ -365,7 +365,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 ## src/routes/api-moderator.ts (2)
 
 - line 71: `unauthorized`
-- line 464: `num`
+- line 470: `num`
 
 ## src/routes/api-notes.ts (1)
 

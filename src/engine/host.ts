@@ -526,11 +526,11 @@ export const NEXT_NIGHT_SEQ = "(SELECT COALESCE(MAX(night_seq), 0) + 1 FROM even
 
 // The Era ends (rule 402.3): the winner is crowned Champion, the Era's final scores are kept, everyone's points go back to
 // 0, the next Era opens the next day, and History says so. The statements for the night's batch, in this order (each one
-// guarded by "a proposal of this night is still passed", like the points before it, and the later ones by "this Era ended
-// by this run", so a second run writes nothing twice): make sure the open Era has a row (a game that began before
+// guarded by `guard`, the guard of the points before it: "a proposal of this night is still passed" at the count, BOARD_OPEN on the night's board; and the later
+// ones by "this Era ended by this run", so a second run writes nothing twice): make sure the open Era has a row (a game that began before
 // migration 0011), end it, write the event, reset the points, open the next Era.
-/** @rule 402.3 */
-async function eraEndStatements(env: Env, game: any, n: number, now: string, champ: { player: string; reason: string; rule: number }, before: Record<string, number>, given: { player: string; delta: number }[], anyPassed: string) {
+/** @rule 402.2, 402.3 */
+async function eraEndStatements(env: Env, game: any, n: number, now: string, champ: { player: string; reason: string; rule: number }, before: Record<string, number>, given: { player: string; delta: number }[], guard: { sql: string; binds: any[] }) {
   const scores: Record<string, number> = { ...before };
   for (const g of given) scores[g.player] = (scores[g.player] ?? 0) + g.delta;
   const names = new Map(((await env.DB.prepare("SELECT id, display_name FROM players WHERE game_id = ?").bind(game.id).all()).results as any[]).map((p) => [p.id, p.display_name as string]));
@@ -539,16 +539,17 @@ async function eraEndStatements(env: Env, game: any, n: number, now: string, cha
   const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]).map(([id, pts]) => `${names.get(id) ?? "?"} ${pts}`).join(", ");
   const label = open?.name ? `Era ${era}, ${open.name},` : `Era ${era}`;
   const text = `${label} ended. ${names.get(champ.player) ?? "A player"} ${champ.reason} and is the Champion. Final scores: ${ranked}.`;
-  const thisRun = `EXISTS (SELECT 1 FROM eras WHERE game_id = ? AND n = ? AND ended_day = ? AND champion_id = ?) AND ${anyPassed}`;
+  const thisRun = `EXISTS (SELECT 1 FROM eras WHERE game_id = ? AND n = ? AND ended_day = ? AND champion_id = ?) AND ${guard.sql}`;
+  const tb = [game.id, era, n, champ.player, ...guard.binds];
   return [
-    env.DB.prepare(`INSERT OR IGNORE INTO eras (game_id, n, started_day) SELECT ?, 1, 1 WHERE NOT EXISTS (SELECT 1 FROM eras WHERE game_id = ?) AND ${anyPassed}`).bind(game.id, game.id, game.id, n),
-    env.DB.prepare(`UPDATE eras SET ended_day = ?, champion_id = ?, final_scores = ? WHERE game_id = ? AND n = ? AND ended_day IS NULL AND ${anyPassed}`)
-      .bind(n, champ.player, JSON.stringify(scores), game.id, era, game.id, n),
+    env.DB.prepare(`INSERT OR IGNORE INTO eras (game_id, n, started_day) SELECT ?, 1, 1 WHERE NOT EXISTS (SELECT 1 FROM eras WHERE game_id = ?) AND ${guard.sql}`).bind(game.id, game.id, ...guard.binds),
+    env.DB.prepare(`UPDATE eras SET ended_day = ?, champion_id = ?, final_scores = ? WHERE game_id = ? AND n = ? AND ended_day IS NULL AND ${guard.sql}`)
+      .bind(n, champ.player, JSON.stringify(scores), game.id, era, ...guard.binds),
     env.DB.prepare(
       `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id, night_seq)
        SELECT ?, 'era_ended', ?, ?, ?, 'night', 'eraEnded', json_object('era', ?, 'rule', ?, 'reason', ?, 'scores', json(?)), ?, ${NEXT_NIGHT_SEQ} WHERE ${thisRun}`,
-    ).bind(game.id, text, now, n, era, champ.rule, champ.reason, JSON.stringify(scores), champ.player, game.id, n, game.id, era, n, champ.player, game.id, n),
-    env.DB.prepare(`UPDATE players SET score = 0 WHERE game_id = ? AND ${thisRun}`).bind(game.id, game.id, era, n, champ.player, game.id, n),
+    ).bind(game.id, text, now, n, era, champ.rule, champ.reason, JSON.stringify(scores), champ.player, game.id, n, ...tb),
+    env.DB.prepare(`UPDATE players SET score = 0 WHERE game_id = ? AND ${thisRun}`).bind(game.id, ...tb),
     env.DB.prepare(
       `INSERT OR IGNORE INTO eras (game_id, n, started_day) SELECT game_id, n + 1, ended_day + 1 FROM eras WHERE game_id = ? AND n = ? AND ended_day = ? AND champion_id = ?`,
     ).bind(game.id, era, n, champ.player),
@@ -630,7 +631,7 @@ export async function enactStatements(env: Env, game: any, n: number, nowMs: num
   }
   const champ = rules.dayEnd(ctx, { before, given: given.map(({ player, delta }) => ({ player, delta })), enacted: ordered.map((q) => q.number) }).find((e: any) => known.has(e.player)); // dayEnd can only return a champion
   const anyPassed = `EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND ${nightPending()})`;
-  if (champ) stmts.push(...(await eraEndStatements(env, game, n, now, champ, before, given, anyPassed)));
+  if (champ) stmts.push(...(await eraEndStatements(env, game, n, now, champ, before, given, { sql: anyPassed, binds: [game.id, n] })));
   stmts.push(env.DB.prepare(`UPDATE games SET rules_day = ? WHERE id = ? AND rules_day < ? AND EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind != 'action')`).bind(n, game.id, n, game.id, n));
   // Each enacted proposal raises its rule's revision by one (rule 107.2): 1 + the proposals enacted on it before, counted
   // by the rule they change (a clause, 402.1, is rule 402; an added rule is its new number).
@@ -650,6 +651,14 @@ export async function enactStatements(env: Env, game: any, n: number, nowMs: num
 // The guard every board statement carries: the night's board has not run (days.board_at is empty) and the game is still playing.
 // Binds: game id, night, game id.
 const BOARD_OPEN = "(SELECT board_at FROM days WHERE game_id = ? AND n = ?) IS NULL AND EXISTS (SELECT 1 FROM games WHERE id = ? AND status = 'playing')";
+
+/**
+ * The plain reason History gives for a night rule that was skipped (rule 107.6): what failed, in a sentence a player can read, cut short. @rule 107.6
+ */
+export function skipReason(stage: string, message: string): string {
+  const m = String(message || "unknown error").replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "").slice(0, 200);
+  return stage === "code" ? `its code failed (${m})` : stage === "board" ? `the board could not take what it did (${m})` : m;
+}
 
 /** The hearts a new player starts with (rule 601.1). @rule 601.1 */
 export function heartsStart(game: { slug: string; settings: string }): number {
@@ -735,7 +744,16 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
     creatures: rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, restsNight: c.rests_night, resting: !!resting.get(c.id), items: ctx.creatures.find((k: any) => k.id === c.id)?.items ?? {} })),
   });
   board.apply(placed.effects);
-  runNight(rules, board, { ctx: full, base, info: { applied } });
+  // One rule that fails (its code throws, or the night or the board refuses its effects) is skipped for the night and the others run (rule 107.6): none of its effects
+  // are on the board, History says it did not act, and the moderator is told (the pending route lists the night's skips). Before this, one such rule held the whole
+  // board until the deadline and then the night ended with no board at all (night 8, Rickshaw 401.2).
+  const skipped: { rule: number; why: string }[] = [];
+  /** @rule 107.6 */
+  const skip = ({ rule, stage, message }: { rule: number; stage: string; message: string }) => {
+    console.error(`night ${game.slug} ${n}: rule ${rule} skipped (${stage}):`, message);
+    skipped.push({ rule, why: skipReason(stage, message) });
+  };
+  runNight(rules, board, { ctx: full, base, info: { applied }, skip });
   const res = board.result();
   const now = nowIso(nowMs);
   const names = new Map(((await env.DB.prepare("SELECT id, display_name, color, mirrored FROM players WHERE game_id = ?").bind(game.id).all()).results as any[]).map((p) => [p.id, { name: p.display_name as string, color: p.color as string, mirrored: p.mirrored as number }]));
@@ -833,8 +851,25 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
     } else if (op.op === "rise") {
       stmts.push(env.DB.prepare(`UPDATE players SET ghost_day = ? WHERE game_id = ? AND id = ? AND dead_day IS NOT NULL AND ghost_day IS NULL AND ${open}`).bind(n, game.id, op.player, ...ob));
       ev("rose", `${pn(op.player)} rose as a Ghost.`, "rose", {}, op.player);
+    } else if (op.op === "log") {
+      // A night rule's own line (Rickshaw 516.2, "told in the night's log"), as the rule wrote it.
+      ev("rule_log", op.text, "ruleLog", { rule: op.rule }, null);
     }
   }
+  // The Era is won by points from any rule (402.2), the night's board included (401.2, 515, 518, 609.2 give points at night): the board's points are counted as the
+  // count's are, even on a night nothing was enacted. Not on a night whose count already ended an Era (every score is back to 0 and the next Era opens tomorrow).
+  const boardGiven = res.ops.filter((o: any) => o.op === "points").map((o: any) => ({ player: o.player as string, delta: o.delta as number }));
+  if (boardGiven.length && !eraEnded) {
+    const before: Record<string, number> = Object.fromEntries(ctx.players.map((p: any) => [p.ref, p.score ?? 0]));
+    let champ: any = null;
+    try {
+      champ = rules.dayEnd(makeContext({ ...base, ...board.snapshot() }), { before, given: boardGiven, enacted: applied }).find((e: any) => names.has(e.player));
+    } catch (e: any) {
+      skip({ rule: e?.rule ?? 0, stage: "code", message: String(e?.cause?.message ?? e?.message ?? e) });
+    }
+    if (champ) stmts.push(...(await eraEndStatements(env, game, n, now, champ, before, boardGiven, { sql: open, binds: ob })));
+  }
+  for (const s of skipped) ev("rule_skipped", `Rule ${s.rule} didn't act tonight: ${s.why}.`, "ruleSkipped", { rule: s.rule, why: s.why }, null);
   if (res.died.length) {
     const after = makeContext({ day: game.day || null, now, settings: ctx.settings, tiles, rng: rngOf(env, game, `night ${n} ending`), catalog: ctx.catalog,
       players: res.players.map((p: any) => ({ ...p })), creatures: res.creatures.map((c: any) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: false })), structures: res.structures.map((o: any, i: number) => ({ id: i + 1, ...o })), biteRules });
