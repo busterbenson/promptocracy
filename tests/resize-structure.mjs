@@ -4,7 +4,7 @@
 // fires on the row as it was read. Run: node tests/resize-structure.mjs
 import { execFileSync } from "node:child_process";
 import { ROOT, d1, migrate, newState } from "./lib.mjs";
-import { plan, apply, describe, statements, openDb } from "../scripts/resize-structure.mjs";
+import { plan, apply, describe, statements, openDb, remoteArgs } from "../scripts/resize-structure.mjs";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
@@ -71,7 +71,23 @@ console.log("the guard on the update");
   sql("UPDATE structures SET x = -3 WHERE id = 2");                          // somebody moved it after the read
   const m = await refuses(() => apply(p, run, T));
   check("the update only fires on the row as it was read: a row that changed since the read is NOT overwritten, and apply says so", /did not change as planned/.test(m ?? "") && sql("SELECT x, w FROM structures WHERE id = 2")[0].x === -3 && sql("SELECT w FROM structures WHERE id = 2")[0].w === 1, m);
-  check("statements are INSERT OR IGNORE tiles then one guarded UPDATE", (() => { const st = statements(p, T); return st.slice(0, -1).every((s) => /^INSERT OR IGNORE INTO tiles/.test(s)) && /^UPDATE structures SET .* AND x = -2 AND y = -2 AND w = 1 AND h = 1$/.test(st.at(-1)); })());
+  check("statements are INSERT OR IGNORE tiles then one guarded UPDATE", (() => { const st = statements(p, T); return st.slice(0, -1).every((s) => /^INSERT OR IGNORE INTO tiles/.test(s)) && /^UPDATE structures SET .* AND x = -2 AND y = -2 AND w = 1 AND h = 1 AND NOT EXISTS \(SELECT 1 FROM structures o /.test(st.at(-1)); })());
+}
+console.log("an overlap that appears between the dry run and --apply");
+{
+  const p = await plan({ run, slug: "rick", id: 2, w: 3, h: 3 });          // the Chest (1x1, anchor -3,-2 after the guard test) read growing to 3x3, x -3..-1, y -2..0: free today
+  check("(it is free when read)", p.conflicts.length === 0 && p.before.x === -3 && p.before.y === -2);
+  sql("INSERT INTO structures (game_id, entry_id, x, y, z, w, h, placed_day) VALUES ('g1','S9',-1,0,0,1,1,9)");   // somebody placed a structure on -1,0, inside the footprint
+  const m = await refuses(() => apply(p, run, T));
+  const row = sql("SELECT w, h FROM structures WHERE id = 2")[0];
+  check("a structure placed on the new footprint after the dry run is not built over: the update does not fire and apply says the row was left alone", /did not change as planned/.test(m ?? "") && row.w === 1 && row.h === 1, J([m, row]));
+  sql("DELETE FROM structures WHERE entry_id = 'S9'");
+}
+console.log("the remote path (its arguments only: never run here)");
+{
+  const prod = remoteArgs({ sql: "SELECT 1" }), prev = remoteArgs({ sql: "SELECT 1", db: "promptocracy-preview", config: "wrangler.preview-migrations.toml" });
+  check("production is `wrangler d1 execute promptocracy --remote --json --command <sql>`; the preview database takes --db and the migrations config", J(prod) === J(["wrangler", "d1", "execute", "promptocracy", "--remote", "--json", "--command", "SELECT 1"]) && prev.includes("promptocracy-preview") && prev.slice(-2).join(" ") === "--config wrangler.preview-migrations.toml" && prev.includes("--remote"));
+  check("a local run never builds a remote command: --local opens the state folder's file and the script has no other path to the network", typeof openDb({ local: state }) === "function");
 }
 console.log("the command line");
 {

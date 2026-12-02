@@ -8,9 +8,12 @@
 //   node scripts/resize-structure.mjs <slug> <structure id> --w 4 --h 4 [--x X --y Y] --apply    does it, then reads it back
 //
 // --x/--y default to the structure's own anchor (it grows up and out from that corner). The database is the real one: `wrangler d1 execute <--db, default promptocracy> --remote` from this repo (its wrangler.toml
-// names the database; add --env preview for the preview one), or a LOCAL state folder with `--local <dir>` (the tests' way; never remote). It REFUSES (nothing written) when the new footprint overlaps another live
+// names the database; for the PREVIEW database pass `--db promptocracy-preview --config wrangler.preview-migrations.toml`, the same file the migrations use), or a LOCAL state folder with `--local <dir>` (the tests' way; never remote). It REFUSES (nothing written) when the new footprint overlaps another live
 // structure, when the structure is gone or is not the one named, or when the sizes are not whole numbers from 1 to 8. The update only fires on the row exactly as the dry run read it (same anchor and size), and the
 // tile inserts are INSERT OR IGNORE, so a second run after a half-finished one finishes it and a second run after a finished one changes nothing. Every number printed is a read, not an echo of the arguments.
+//
+// Read this before running it: the DRY RUN reads the real database (production unless --local / --db say otherwise; reads only). Pieces and creatures that already stand on the new footprint are allowed, and are
+// listed (a normal placement, src/engine/capabilities/structures.js, forbids them; here the structure grows over them and they are "inside" it, public/js/inside.js). A charted tile under the footprint keeps its tile entry.
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -24,15 +27,17 @@ const cells = (x, y, w, h) => { const out = []; for (let dy = 0; dy < h; dy++) f
 const covers = (s, x, y) => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h;
 
 /** The database: `run(sql)` -> the rows of the first statement. local: a state folder's D1 file (no network); otherwise wrangler against the real one. */
-export function openDb({ local = null, db = "promptocracy", env = null } = {}) {
+/** The wrangler arguments for one remote statement (exported for the test: the remote path itself is never run by the tests). */
+export const remoteArgs = ({ sql, db = "promptocracy", env = null, config = null }) => ["wrangler", "d1", "execute", db, "--remote", "--json", "--command", sql, ...(env ? ["--env", env] : []), ...(config ? ["--config", config] : [])];
+export function openDb({ local = null, db = "promptocracy", env = null, config = null } = {}) {
   if (local) {
     let mod;
     return async (sql) => { mod ??= await import("./local-d1.mjs"); return mod.localD1(local, sql); };
   }
   return async (sql) => {
-    const args = ["wrangler", "d1", "execute", db, "--remote", "--json", "--command", sql, ...(env ? ["--env", env] : [])];
+    const args = remoteArgs({ sql, db, env, config });
     const out = execFileSync("npx", args, { cwd: ROOT, encoding: "utf8", timeout: 120000, env: { ...process.env, CI: "1", NO_COLOR: "1", WRANGLER_SEND_METRICS: "false" } });
-    const j = JSON.parse(out.slice(out.indexOf("[")));
+    const j = JSON.parse(out.slice(Math.max(0, out.search(/^\[/m))));   // wrangler may print warnings before the JSON array, which starts a line
     return j[0]?.results ?? [];
   };
 }
@@ -66,7 +71,9 @@ export async function plan({ run, slug, id, w, h, x = null, y = null }) {
 export function statements(p, now = new Date().toISOString()) {
   const { game, before, after, missing } = p;
   const out = missing.map(([cx, cy]) => `INSERT OR IGNORE INTO tiles (game_id, x, y, z, charted_at, entry_id) VALUES (${q(game.id)}, ${cx}, ${cy}, ${after.z}, ${q(now)}, NULL)`);
-  out.push(`UPDATE structures SET x = ${after.x}, y = ${after.y}, w = ${after.w}, h = ${after.h} WHERE game_id = ${q(game.id)} AND id = ${before.id} AND gone_day IS NULL AND x = ${before.x} AND y = ${before.y} AND w = ${before.w} AND h = ${before.h}`);
+  // fires only on the row as it was read AND while no other live structure overlaps the new footprint (one placed between the dry run and --apply is not built over)
+  const free = `NOT EXISTS (SELECT 1 FROM structures o WHERE o.game_id = ${q(game.id)} AND o.gone_day IS NULL AND o.id <> ${before.id} AND o.z = ${after.z} AND o.x < ${after.x + after.w} AND o.x + o.w > ${after.x} AND o.y < ${after.y + after.h} AND o.y + o.h > ${after.y})`;
+  out.push(`UPDATE structures SET x = ${after.x}, y = ${after.y}, w = ${after.w}, h = ${after.h} WHERE game_id = ${q(game.id)} AND id = ${before.id} AND gone_day IS NULL AND x = ${before.x} AND y = ${before.y} AND w = ${before.w} AND h = ${before.h} AND ${free}`);
   return out;
 }
 
@@ -100,15 +107,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const args = process.argv.slice(2), pos = [], o = {};
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (["--w", "--h", "--x", "--y", "--local", "--db", "--env"].includes(a)) o[a.slice(2)] = args[++i];
+    if (["--w", "--h", "--x", "--y", "--local", "--db", "--env", "--config"].includes(a)) o[a.slice(2)] = args[++i];
     else if (a === "--apply" || a === "--dry-run") o[a.slice(2)] = true;
     else if (a.startsWith("--")) { console.error(`unknown option ${a}`); process.exit(2); }
     else pos.push(a);
   }
   const [slug, idArg] = pos;
-  if (!slug || !idArg || o.w === undefined || o.h === undefined) { console.error("usage: resize-structure.mjs <slug> <structure id> --w N --h N [--x X --y Y] [--apply] [--local DIR | --db NAME --env NAME]"); process.exit(2); }
+  if (!slug || !idArg || o.w === undefined || o.h === undefined) { console.error("usage: resize-structure.mjs <slug> <structure id> --w N --h N [--x X --y Y] [--apply] [--local DIR | --db NAME --env NAME --config FILE]"); process.exit(2); }
   try {
-    const run = openDb({ local: o.local ?? null, db: o.db ?? "promptocracy", env: o.env ?? null });
+    const run = openDb({ local: o.local ?? null, db: o.db ?? "promptocracy", env: o.env ?? null, config: o.config ?? null });
     const p = await plan({ run, slug, id: int(idArg), w: int(o.w), h: int(o.h), x: o.x === undefined ? null : int(o.x), y: o.y === undefined ? null : int(o.y) });
     console.log(describe(p).join("\n"));
     if (p.conflicts.length) process.exit(1);
