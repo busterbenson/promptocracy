@@ -7,9 +7,13 @@
 //   const b = await createBoard(container, { onSelect(x, y) })   // onSelect(null, null) = tapped the sea
 //   b.setData(board, meKey)   redraw from an /api/board reply (meKey: the color key of the person looking)
 //   b.select(x, y)            highlight a tile (null clears)
+//   b.selectStructure(id, center)  outline a structure's footprint (null clears); center also moves the view onto it
+// A piece or creature inside a building (public/js/inside.js) is not drawn; the building carries a small badge of colour dots, one per occupant the viewer can see.
+// createBoard also takes onInside(structure): called when "You" is pressed and the viewer's own piece is inside a building.
 //   b.setReach(tiles)         dashed highlight on the tiles you may move to ([{x, y}]); none clears
 //   b.screenPos(x, y)         page coordinates of a tile's centre (tests use this to click it)
 //   b.recenter(meKey)         back to the whole island, or onto the viewer's piece
+import { insideOf, occupantsOf } from "/js/inside.js";
 import { HW, HH, DEPTH, ensureDefs, pieceSVG, creatureSVG, creatureArtSVG, structureArtSVG, structureArt, creatureZ, cutBoardArt } from "/js/pieces.js";
 
 export const LONG_PRESS_MS = 500;
@@ -82,17 +86,19 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
     for (const [fx, fy] of [[1, 1], [-1, -1]]) { const p = far(fx, fy), c = dn(P(p[0] + .5, p[1] + .5), DEPTH + 4); s += `<text class="uncharted" x="${f1(c[0])}" y="${f1(c[1])}" text-anchor="middle">UNCHARTED</text>`; }
   }
   const inset = (x, y, k) => { const c = P(x + .5, y + .5); return pts(top(x, y).map((v) => [c[0] + (v[0] - c[0]) * k, c[1] + (v[1] - c[1]) * k])); };
-  const pieces = board.pieces.filter((p) => p.at.z === 0).sort((a, b) => (b.at.x + b.at.y) - (a.at.x + a.at.y));
+  const pieces = board.pieces.filter((p) => p.at.z === 0 && !insideOf(p, structures)).sort((a, b) => (b.at.x + b.at.y) - (a.at.x + a.at.y));
   for (const p of pieces) s += `<polygon class="rim" points="${inset(p.at.x, p.at.y, .86)}" style="stroke:${esc(p.color.hex)}"/>`;
   for (const t of reach) s += `<polygon class="reach" points="${inset(t.x, t.y, .86)}"/>`;
-  if (sel) s += `<polygon class="selected" points="${inset(sel.x, sel.y, .94)}"/>`;
+  const selO = sel && sel.structure != null ? structures.find((o) => o.id === sel.structure) : null;
+  if (selO) s += `<polygon class="selected" points="${pts([P(selO.at.x, selO.at.y), P(selO.at.x + selO.w, selO.at.y), P(selO.at.x + selO.w, selO.at.y + selO.h), P(selO.at.x, selO.at.y + selO.h)])}"/>`;
+  else if (sel && sel.x != null) s += `<polygon class="selected" points="${inset(sel.x, sel.y, .94)}"/>`;
   s += `<polygon class="hover" id="${id}-hov" points=""/>`;
   // Pieces and creatures (rule 602) together, back to front, so the nearer one draws on top. A creature is its own piece
   // (the Blob), or else a ring and the entry's kind letter; a resting one carries a z. Every shadow first, then every
   // figure: a shadow never paints over a piece, its own or a neighbour's.
   // A structure's drawing stands among them, its front corner on its front tile: what is in front of it draws over it, what is
   // behind it is hidden by it, and a piece standing on one of its tiles draws in front of it, so it is never lost inside.
-  const creatures = (board.creatures || []).filter((c) => c.at.z === 0);
+  const creatures = (board.creatures || []).filter((c) => c.at.z === 0 && !insideOf(c, structures));
   const drawn = structures.filter((o) => structureArtSVG(o));
   const onStructure = (at) => drawn.find((o) => at.x >= o.at.x && at.x < o.at.x + o.w && at.y >= o.at.y && at.y < o.at.y + o.h);
   // an occupant draws just in front of its structure, and the occupants keep their own back-to-front order among themselves
@@ -117,6 +123,13 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
       s += `<g class="creature" data-creature="${c.id}" transform="translate(${f1(at[0])},${f1(at[1])})">${art}${c.resting ? (({ x, y }) => `<text x="${f1(x)}" y="${f1(y)}" class="czz">z</text>`)(creatureZ(c)) : ""}</g>`;
     }
   }
+  // A building with someone inside carries a small badge at its door (its front corner): one colour dot each, no text. Who is in it is on its card.
+  for (const o of structures) {
+    const who = occupantsOf(o, board, { me }).slice(0, 5);
+    if (!who.length) continue;
+    const c = P(o.at.x, o.at.y), w = who.length * 8 + 4;
+    s += `<g class="inside-badge" data-structure="${o.id}" transform="translate(${f1(c[0])},${f1(c[1] - 7)})"><rect x="${f1(-w / 2)}" y="-6" width="${w}" height="12" rx="6"/>${who.map((q, i) => `<circle cx="${f1(-w / 2 + 6 + i * 8)}" cy="0" r="3" style="${q.kind === "player" ? `fill:${esc(q.piece.color.hex)}` : ""}"${q.kind === "creature" ? ' class="cdot"' : ""}/>`).join("")}</g>`;
+  }
   // the fitted view takes in every standing structure's picture, which can rise above the land's own bounds
   const box = bbox(new Set([...charted, ...ring(charted, 1)]));
   for (const o of drawn) {
@@ -126,7 +139,7 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
   return { markup: s, box, tiles };
 }
 
-export async function createBoard(container, { onSelect } = {}) {
+export async function createBoard(container, { onSelect, onInside } = {}) {
   ensureDefs();
   container.dataset.renderer = "svg";
   container.style.position = "relative";
@@ -159,9 +172,11 @@ export async function createBoard(container, { onSelect } = {}) {
     touched = true;
     const p = board && board.pieces.find((q) => q.color.key === key);
     if (!p) return fit();
-    const c = P(p.at.x + .5, p.at.y + .5);
+    const o = insideOf(p, board.structures);   // inside a building: the view goes to the building, which is where the piece is not drawn
+    const c = o ? P(o.at.x + o.w / 2, o.at.y + o.h / 2) : P(p.at.x + .5, p.at.y + .5);
     view.cx = c[0]; view.cy = c[1] - 10; view.w = Math.min(view.w, HW * 2 * 7.5);
     apply();
+    return o;
   }
   function draw() {
     if (!board) return;
@@ -172,8 +187,9 @@ export async function createBoard(container, { onSelect } = {}) {
     labels = new Map(r.tiles.map((t) => [K(t.x, t.y), t.label]));
     // names show only on hover (mouse) or press-and-hold (touch): the tile's tip leads with whoever stands on it
     const named = new Map();
-    for (const p of board.pieces) if (p.at.z === 0 && p.name) { const k = K(p.at.x, p.at.y); named.set(k, [...(named.get(k) || []), me && p.color.key === me ? `${p.name} (you)` : p.name]); }
-    for (const c of board.creatures || []) if (c.at.z === 0) { const k = K(c.at.x, c.at.y); named.set(k, [...(named.get(k) || []), `${c.name}${c.resting ? " (resting)" : ""}`]); }
+    const inside = (q) => insideOf(q, board.structures);
+    for (const p of board.pieces) if (p.at.z === 0 && p.name && !inside(p)) { const k = K(p.at.x, p.at.y); named.set(k, [...(named.get(k) || []), me && p.color.key === me ? `${p.name} (you)` : p.name]); }
+    for (const c of board.creatures || []) if (c.at.z === 0 && !inside(c)) { const k = K(c.at.x, c.at.y); named.set(k, [...(named.get(k) || []), `${c.name}${c.resting ? " (resting)" : ""}`]); }
     for (const o of board.structures || []) if (o.at.z === 0) for (let dx = 0; dx < o.w; dx++) for (let dy = 0; dy < o.h; dy++) { const k = K(o.at.x + dx, o.at.y + dy); named.set(k, [...(named.get(k) || []), o.name]); }   // a structure's name on each tile of it
     for (const t of board.tiles) if (t.z === 0 && t.name) { const k = K(t.x, t.y); named.set(k, [...(named.get(k) || []), t.name]); }   // a tile entry's name comes after whoever stands on it
     for (const [k, names] of named) labels.set(k, labels.get(k) ? `${names.join(", ")} · ${labels.get(k)}` : names.join(", "));
@@ -239,7 +255,7 @@ export async function createBoard(container, { onSelect } = {}) {
   ctl.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-ctl]"); if (!b) return;
     const r = svg.getBoundingClientRect();
-    if (b.dataset.ctl === "me") centerOnMe(me); else zoomAt(b.dataset.ctl === "in" ? 0.75 : 1.33, r.left + r.width / 2, r.top + r.height / 2);
+    if (b.dataset.ctl === "me") { const o = centerOnMe(me); if (o && onInside) onInside(o); } else zoomAt(b.dataset.ctl === "in" ? 0.75 : 1.33, r.left + r.width / 2, r.top + r.height / 2);
   });
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (fitted) (touched ? apply() : fit()); }) : null;
   ro && ro.observe(container);
@@ -249,6 +265,12 @@ export async function createBoard(container, { onSelect } = {}) {
     setData(b, meKey) { board = b; me = meKey || me; draw(); },
     setMe(key) { me = key; draw(); },
     select(x, y) { sel = x == null ? null : { x, y }; draw(); },
+    selectStructure(id, center) {
+      sel = id == null ? null : { structure: id };
+      const o = center && board && (board.structures || []).find((q) => q.id === id);
+      if (o) { touched = true; const c = P(o.at.x + o.w / 2, o.at.y + o.h / 2); view.cx = c[0]; view.cy = c[1] - 10; view.w = Math.min(view.w, HW * 2 * 7.5); }
+      draw();
+    },
     setReach(tiles) { const k = (a) => a.map((t) => t.x + "," + t.y).join(";"); if (k(tiles) === k(reach)) return; reach = tiles; draw(); },
     screenPos(x, y) { const n = svg.querySelector(`polygon.top[data-x="${x}"][data-y="${y}"]`), b = n && n.getBoundingClientRect(); return b ? { x: b.left + b.width / 2, y: b.top + b.height / 2 } : null; },
     recenter(key) { centerOnMe(key || me); },

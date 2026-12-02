@@ -149,6 +149,10 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 .prow b{font-family:var(--font-mono);font-size:.8rem}
 .players li.mine .prow{font-weight:700}
 .players .you{font-weight:400}
+.inside-badge{pointer-events:none}
+.inside-badge rect{fill:var(--surface);stroke:var(--outline);stroke-width:1.2}
+.inside-badge circle{stroke:var(--outline);stroke-width:1}
+.inside-badge .cdot{fill:var(--ink-muted)}
 .structure{fill:none}
 .structure.plain{fill:var(--land);stroke:var(--line);stroke-width:1.5;fill-opacity:.55}
 .cring{fill:var(--land);stroke:#b3261e;stroke-width:2.2}

@@ -84,6 +84,7 @@
   import { createCards } from "/js/cards.js";
   import { createBallot } from "/js/ballot.js";
   import { mini, playerPill, hexOf } from "/js/people.js";
+  import { insideOf, isBuilding, occupantsOf, visibleBuildingOf } from "/js/inside.js";
 import { rulingsHTML } from "/js/rulings.js";
 import { createWorkshop } from "/js/workshop.js";
   import { createYours } from "/js/yours.js";
@@ -267,7 +268,7 @@ import { createNotes } from "/js/notes.js";
   // ---- loading ----------------------------------------------------------------------------------------------------
   async function load() {
     showNotice();
-    CARDS = createCards({ root: $("mroot"), describe });   // closing a card keeps what you were writing: it is there when the card opens again
+    CARDS = createCards({ root: $("mroot"), describe, onClose: () => { if (VIEW && VIEW.selectStructure && !SEL) VIEW.selectStructure(null); } });   // closing a card keeps what you were writing: it is there when the card opens again
     BAL = createBallot({ api, pill: by => pill(by, false), refreshed: refresh, player: () => !!(ME && ME.player) });
     WS = createWorkshop({ api, me: () => ME, pill, rpill: n => PROP.rpill(n), when: whenText, canCommission: () => PROP.canCommission(), refresh: async () => { await refresh(); loadNotes(); }, cards: CARDS, chat: () => CHAT });
     CHAT = createChat({ api, root: $("bwrap"), me: () => ME, started: () => gameStarted(), slug: SLUG, rpill: n => PROP.rpill(n), wpill: wPill,
@@ -533,6 +534,7 @@ import { createNotes } from "/js/notes.js";
     if (!p) return null;
     const me = !!(ME && ME.player && ME.player.color.key === p.color.key);
     const board = BOARD && BOARD.pieces.find(q => q.color.key === p.color.key);
+    const inB = board && visibleBuildingOf(board, BOARD, viewer());   // in a building: its name stands in for a coordinate
     const R = (BOARD && BOARD.rules) || {}, S = (BOARD && BOARD.settings) || {};
     const chip = (num, label) => `<button type="button" class="rref" data-seecard="${num}" data-clause="${label || num}" aria-haspopup="dialog" aria-label="Preview rule ${label || num}">${label || num}</button>`;
     const row = (k, v, refs, text, slot) => `<div class="cs"><dt>${k}</dt><dd>${v}</dd><span class="rr">${refs}</span>${text ? `<p>${text}</p>` : ""}${slot ? `<div class="ca slot" data-slot="${slot}"></div>` : ""}</div>`;
@@ -548,7 +550,7 @@ import { createNotes } from "/js/notes.js";
       `<div class="cs"><dt>Give</dt><dd><button type="button" class="btn small givebtn" data-giveitem="${esc(p.color.key)}" data-item="${esc(id)}"${c.allowed ? "" : " disabled"}>Give ${esc(p.name)} a ${esc(c.name)}</button></dd><span class="rr">${chip("704.1")}</span>${c.allowed ? "" : `<p>${esc(c.reason || "")}</p>`}</div>`).join("");
     const rows = [row("Hearts", heartsHTML(p.hearts), chip("601") + stRef, ""), row("Points", esc(p.score), chip("401") + chip("402"), "", "points-text"),
       row("Today", esc(today), chip("202"), "", "player-today"),
-      row("Piece", esc(p.state === "ghost" ? "Ghost" : pieceName(p.shape)), chip(p.state === "ghost" ? "604" : "504"), board ? `At ${esc(noLevel(board.at.label))}. Moves ${Number(R.move_distance) === 1 ? "one space" : (Number(R.move_distance) || 1) + " spaces"} a day${R.diagonal_moves ? ", diagonals included" : ""}, and charts the tiles within ${Number(S["board.chart_radius"]) || 2}.` : "")];
+      row("Piece", esc(p.state === "ghost" ? "Ghost" : pieceName(p.shape)), chip(p.state === "ghost" ? "604" : "504"), board ? `${inB ? `In the ${esc(inB.name)}` : `At ${esc(noLevel(board.at.label))}`}. Moves ${Number(R.move_distance) === 1 ? "one space" : (Number(R.move_distance) || 1) + " spaces"} a day${R.diagonal_moves ? ", diagonals included" : ""}, and charts the tiles within ${Number(S["board.chart_radius"]) || 2}.` : "")];
     return { cls: "crit", label: p.name, backLabel: p.name,
       html: `<div class="mtop"><div class="cart">${mini(p, "cartico")}</div><h2>${esc(p.name)}${me ? ' <span class="you">(you)</span>' : ""}</h2><span class="mmeta">${esc(p.color.name)} · player</span><span class="mpill">${esc(stateText(p))}</span></div><dl class="cstats">${rows.join("")}${holds}${give}${giveItems}</dl>` };
   }
@@ -557,7 +559,7 @@ import { createNotes } from "/js/notes.js";
   // and the entry link are shared.
   const THINGS = { creature: { list: () => (BOARD && BOARD.creatures) || [], rows: creatureRows }, structure: { list: () => (BOARD && BOARD.structures) || [], rows: structureRows } };
   // a thing is on a tile when the tile is in its footprint (a structure covers w by h tiles from its corner; anything else is one tile)
-  const thingsAt = t => Object.entries(THINGS).flatMap(([kind, T]) => T.list().filter(c => c.at.z === t.z && t.x >= c.at.x && t.x < c.at.x + (c.w || 1) && t.y >= c.at.y && t.y < c.at.y + (c.h || 1)).map(c => ({ kind, key: c.id, thing: c })));
+  const thingsAt = t => Object.entries(THINGS).flatMap(([kind, T]) => T.list().filter(c => !(kind === "creature" && insideOf(c, BOARD.structures)) && c.at.z === t.z && t.x >= c.at.x && t.x < c.at.x + (c.w || 1) && t.y >= c.at.y && t.y < c.at.y + (c.h || 1)).map(c => ({ kind, key: c.id, thing: c })));
   // The Holds row (rule 704.1), the same on a player's card and a creature's: the catalog items held, each with its drawing, its name as an entry link and "x N" when more than one, and the rule that gave
   // each. "" when nothing is held.
   /** @rule 704.1 */
@@ -566,7 +568,13 @@ import { createNotes } from "/js/notes.js";
   }
   /** @rule 701.5, 704.1 */
   function structureRows(c, chip, row) {
-    return [row("Size", `${esc(c.w)}×${esc(c.h)} tiles`, chip("704.1")), row("At", esc(noLevel(c.at.label)), chip("701.5"))];
+    const rows = [row("Size", `${esc(c.w)}×${esc(c.h)} tiles`, chip("704.1")), row("At", esc(noLevel(c.at.label)), chip("701.5"))];
+    // Inside (public/js/inside.js): who is in this building, as far as the viewer can see; each opens that player's or creature's card. No row when nobody is.
+    const who = isBuilding(c) ? occupantsOf(c, BOARD, viewer()) : [];
+    if (who.length) rows.push(row("Inside", who.map(o => o.kind === "player"
+      ? playerPill({ name: o.piece.name, color: o.piece.color, shape: o.piece.shape }, { you: !!ME && !!ME.player && o.piece.color.key === myKey() }).replace("<button ", "<button data-direct=\"1\" ")
+      : `<button type="button" class="plpill" data-direct="1" data-icreature="${esc(o.piece.id)}">${esc(o.piece.name)}</button>`).join(" "), ""));
+    return rows;
   }
   /** @rule 602.1, 602.3, 602.4, 602.5, 601, 704.1 */
   function creatureRows(c, chip, row) {
@@ -595,6 +603,9 @@ import { createNotes } from "/js/notes.js";
       html: `<div class="mtop"><div class="cart">${art}</div><h2>${esc(c.name)}</h2><span class="mmeta">${esc(c.kind || spec.kind)}${c.temper ? " · " + esc(c.temper) : ""}</span>${c.resting ? '<span class="mpill">Resting</span>' : ""}</div><dl class="cstats">${T.rows(c, chip, row).join("")}${link}</dl>` };
   }
   function describe(spec) { return spec.kind === "player" ? playerCard(spec) : THINGS[spec.kind] ? thingCard(spec) : spec.kind === "ticket" || spec.kind === "entry" ? WS.card(spec) : BOOK ? BOOK.describe(spec) : null; }
+  const viewer = () => ({ me: myKey() });   // who is looking, for what a building shows of its inside
+  // Select a building on the board (its footprint outlined, the view on it) and open its card.
+  function showBuilding(o, center = true) { SEL = null; if (VIEW) { VIEW.select(null, null); VIEW.selectStructure(o.id, center); } drawMoveBar(); CARDS.open({ kind: "structure", key: o.id }); }
   const openPlayer = (key, push) => CARDS.open({ kind: "player", key }, { push: !!push });
 
   // 504's card carries its own action: move your piece (it takes you to the board).
@@ -687,10 +698,11 @@ import { createNotes } from "/js/notes.js";
   });
   function select(q, r) {
     // a piece's tile opens that player's card (S1-PLY-03); a tile you may move to is picked (a pending move); any other tile is not
-    const t = q == null ? null : tileAt(q, r), here = t ? piecesAt(t) : [];
+    const t = q == null ? null : tileAt(q, r), here = t ? piecesAt(t).filter(p => !insideOf(p, BOARD.structures)) : [];   // a piece inside a building is not on the board: its tile opens the building
     if (here.length) { SEL = null; if (VIEW) VIEW.select(null, null); drawMoveBar(); openPlayer(here[0].color.key); return; }
     const things = t ? thingsAt(t) : [];   // no piece here: a creature (or any other thing) on the tile opens its card
-    if (things.length) { SEL = null; if (VIEW) VIEW.select(null, null); drawMoveBar(); CARDS.open({ kind: things[0].kind, key: things[0].key }); return; }
+    if (things.length) { SEL = null; if (VIEW) VIEW.select(null, null); drawMoveBar(); if (things[0].kind === "structure") showBuilding(things[0].thing, false); else CARDS.open({ kind: things[0].kind, key: things[0].key }); return; }
+    // (the tile of a building opens its card above, which lists who is inside)
     const mv = t && t.entry ? myMove() : null;
     if (t && t.entry && !(mv.ok && canMoveTo(t))) { SEL = null; if (VIEW) VIEW.select(null, null); drawMoveBar(); CARDS.open({ kind: "entry", key: t.entry }); return; }   // nothing stands here and you can't move there: a tile that is a catalog entry opens its card (701.1); a tile you may move to is still picked as a move
     SEL = q == null ? null : { x: q, y: r };
@@ -754,7 +766,7 @@ import { createNotes } from "/js/notes.js";
     const wrap = $("board-wrap");
     try {
       const { createBoard } = await import("/js/board.js");
-      VIEW = await createBoard(wrap, { onSelect: select });
+      VIEW = await createBoard(wrap, { onSelect: select, onInside: showBuilding });
       window.__board = VIEW;   // handle for the browser tests
       if (BOARD) VIEW.setData(BOARD, myKey());
       if (SEL) VIEW.select(SEL.x, SEL.y);
@@ -789,7 +801,15 @@ import { createNotes } from "/js/notes.js";
       return;
     }
     const pl = t.closest("[data-pl]");
-    if (pl && DATA) { CARDS.hidePreview(); if (pl.dataset.fromacct) await closePanels(); openPlayer(pl.dataset.pl, inCard); return; }
+    const cr = t.closest("[data-icreature]");
+    if (cr && BOARD) { CARDS.hidePreview(); CARDS.open({ kind: "creature", key: Number(cr.dataset.icreature) }, { push: inCard }); return; }
+    if (pl && DATA) {
+      CARDS.hidePreview(); if (pl.dataset.fromacct) await closePanels();
+      // someone inside a building has no piece to point at: their name selects the building and opens its card, with them in the Inside row
+      const pc = BOARD && !pl.dataset.direct ? BOARD.pieces.find(q => q.color.key === pl.dataset.pl) : null, bld = pc && visibleBuildingOf(pc, BOARD, viewer());
+      if (bld) { showBuilding(bld); return; }
+      openPlayer(pl.dataset.pl, inCard); return;
+    }
     const use = t.closest("[data-muse]");
     if (use) { CARDS.close(); jumpTo("board"); return; }
     const tk = t.closest("[data-ticket]");
