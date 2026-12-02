@@ -17,6 +17,7 @@
 // The size classes a drawing may carry (art gates, 2026-12-02). The SAME list as public/js/size-class.js (tests/size-class.mjs pins that they are equal): this file is staged
 // into the game's sandbox (scripts/bundle-games.mjs stageEngine), which can read nothing outside the engine, so it cannot import from public/.
 export const SIZE_CLASS_IDS = Object.freeze(["tiny", "small", "medium", "large", "huge"]);
+/** @rule 701.1 */
 const sizeClassOf = (v) => (SIZE_CLASS_IDS.includes(v) ? v : null);
 
 /** The kinds of entry, in the order the Workshop groups them (rule 702.1). */

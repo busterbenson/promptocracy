@@ -54,6 +54,7 @@ model = createServer(async (req, res) => {
   const send = (o) => { res.setHeader("content-type", "application/json"); res.end(J(o)); };
   if (kind === "writer") { if (answer.writer === "500") { res.statusCode = 500; return res.end("{}"); } return send({ content: [{ type: "text", text: answer.writer ?? J({ prompt: "A tall round pot of red flowers on a stone ring, seen whole.", look: "red blooms in a stone ring", scale: "small" }) }], stop_reason: "end_turn", usage: { input_tokens: 300, output_tokens: 40 } }); }
   if (kind === "describe") return send({ content: [{ type: "text", text: "STUB-DETAILS a stone ring with red petals" }], stop_reason: "end_turn", usage: { input_tokens: 100, output_tokens: 30 } });
+  if (kind === "placement" && answer.placement === "500") { res.statusCode = 500; return res.end("{}"); }
   if (kind === "placement") return send({ content: [{ type: "text", text: J({ answer: answer.placement, reason: answer.placement === "yes" ? "" : "it stands on a little tile" }) }], stop_reason: "end_turn", usage: { input_tokens: 1500, output_tokens: 12 } });
   return send({ content: [{ type: "text", text: J({ answer: answer.look, reason: answer.look === "yes" ? "it is" : "stub says no" }) }], stop_reason: "end_turn", usage: { input_tokens: 1500, output_tokens: 12 } });
 });
@@ -169,6 +170,12 @@ try {
   answer.writer = null; answer.placement = "no"; seen.length = 0;
   const pf = await ask({ id: "I10", name: "Golden Flower", kind: "item", madeBy: "P16" });
   check("a drawing that stands on its own base (the placement look says no) fails, is KEPT, with the placement reason; the first look still passed and no second drawing was made", pf.status === 200 && pf.data.verdict === "failed" && /placement: it stands on a little tile/.test(pf.data.reason) && /^check failed: placement: /.test(rowOf("I10").reason) && seen.filter((x) => x.kind === "look").length === 1 && seen.filter((x) => x.kind === "placement").length === 1);
+  answer.placement = "yes"; answer.look = "no"; answer.placement = "no"; seen.length = 0;
+  const bf = await ask({ id: "I11", name: "Golden Flower two", kind: "item", madeBy: "P17" });
+  check("when BOTH looks say no, the first look's reason is the one given (what it is comes before where it stands), not the placement's", bf.status === 200 && bf.data.verdict === "failed" && /stub says no/.test(bf.data.reason) && !/placement/.test(bf.data.reason) && !/placement/.test(rowOf("I11").reason));
+  answer.look = "yes"; answer.placement = "500"; seen.length = 0;
+  const pu = await ask({ id: "I12", name: "Cloak two", kind: "item", madeBy: "P18" });
+  check("a placement look that could not be made (the model errored) with the first look passing is unchecked, never a pass: the drawing is kept", pu.status === 200 && pu.data.verdict === "unchecked" && /^unchecked: /.test(rowOf("I12").reason) && calls("art_check_placement").at(-1).outcome === "failed", J([pu.data, rowOf("I12")]));
   answer.placement = "yes"; answer.look = "no"; seen.length = 0;
   const okN = calls("art").filter((c) => c.outcome === "ok").length, lf = await ask({ id: "I8", name: "Wish", kind: "item", madeBy: "P13" });
   check("a look that says no on the real path: one look, no second drawing, kept, reported with the check's own reason", lf.status === 200 && lf.data.verdict === "failed" && /stub says no/.test(lf.data.reason) && seen.filter((x) => x.kind === "look").length === 1 && calls("art").filter((c) => c.outcome === "ok").length === okN + 1);

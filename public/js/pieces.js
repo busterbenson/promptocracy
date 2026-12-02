@@ -126,6 +126,11 @@ export function creatureArtSVG(c, { part = "" } = {}) {
   const over = `<image class="cart-img" data-art="${c.art}" href="${href}" x="${(-st.cx * u).toFixed(2)}" y="${(-st.cy * u).toFixed(2)}" width="${(st.w * u).toFixed(2)}" height="${(st.h * u).toFixed(2)}" preserveAspectRatio="none"/>`;
   return part === "shadow" ? under : part === "art" ? over : under + over;
 }
+/** Where the top of a creature's cut drawing is, relative to its tile's centre (negative = above it), or null while it has no cut drawing: the fitted view takes it in. */
+export function creatureArtTop(c) {
+  const st = c && stanceOf(c).st;
+  return st ? -st.cy * creatureScale(c, st) : null;
+}
 /** Where a resting creature's z goes: by its figure's top right once its drawing is cut, else where it always was. */
 export function creatureZ(c) {
   const st = c && stanceOf(c).st;

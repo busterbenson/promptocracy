@@ -27,6 +27,7 @@ export function sizeOf(attrs) {
  */
 export function renderPreviews({ items, house = null, out, slug = "game", python = previewPython() }) {
   if (!items.length) return {};
+  for (const m of [...items, ...(house ? [house] : [])]) if (!/^[A-Za-z0-9_-]{1,12}$/.test(String(m.id))) throw new Error(`a preview id must be letters, digits, _ or - (got ${JSON.stringify(m.id)})`);   // it becomes part of a file name
   mkdirSync(out, { recursive: true });
   const work = mkdtempSync(join(tmpdir(), "art-preview-"));
   try {

@@ -16,7 +16,7 @@ const tileArt = (slug: string, e: any): string | null => {
   return typeof key === "string" && HASH.test(key) ? `/${slug}/art/${key}` : null;
 };
 
-/** The size class of an entry's drawing (public/js/size-class.js), or null: the board sizes a drawing by it. */
+/** The size class of an entry's drawing (public/js/size-class.js), or null: the board sizes a drawing by it. @rule 701.1 */
 const scaleOf = (e: any): string | null => sizeClassOf(e?.art?.scale);
 
 /** A drawing's stored cut-out (rule 801.2): where to get it and the floor ellipse it stands by, in its own pixels; null when it has none (the page then cuts the drawing itself). */

@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-241 of 786 functions outside `src/engine/` are unclaimed.
+241 of 790 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -20,7 +20,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/art-check.ts (1)
 
-- line 81: `rewriteFor`
+- line 93: `rewriteFor`
 
 ## src/lib/art-cut.js (1)
 
@@ -40,17 +40,17 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 50: `tmpKey`
 - line 55: `artCutKey`
 - line 228: `plainReason`
-- line 373: `nanoRequest`
-- line 394: `scrub`
-- line 396: `fail`
-- line 398: `timedOut`
-- line 409: `n`
-- line 419: `crcTable`
-- line 420: `crc32`
-- line 421: `u32`
-- line 422: `chunk`
-- line 428: `stubPngWith`
-- line 448: `concat`
+- line 387: `nanoRequest`
+- line 408: `scrub`
+- line 410: `fail`
+- line 412: `timedOut`
+- line 423: `n`
+- line 433: `crcTable`
+- line 434: `crc32`
+- line 435: `u32`
+- line 436: `chunk`
+- line 442: `stubPngWith`
+- line 462: `concat`
 
 ## src/lib/art.ts (5)
 
@@ -82,16 +82,16 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/catalog-art.js (1)
 
-- line 8: `clean`
+- line 9: `clean`
 
 ## src/lib/catalog-art.ts (2)
 
-- line 54: `replyOf`
-- line 84: `fail`
+- line 55: `replyOf`
+- line 85: `fail`
 
 ## src/lib/catalog.js (1)
 
-- line 281: `bad`
+- line 292: `bad`
 
 ## src/lib/creature-items.ts (1)
 
@@ -326,8 +326,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-board.ts (2)
 
-- line 19: `cutOf`
-- line 46: `addrOf`
+- line 23: `cutOf`
+- line 50: `addrOf`
 
 ## src/routes/api-chat.ts (7)
 

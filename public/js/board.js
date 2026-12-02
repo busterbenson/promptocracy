@@ -14,7 +14,7 @@
 //   b.screenPos(x, y)         page coordinates of a tile's centre (tests use this to click it)
 //   b.recenter(meKey)         back to the whole island, or onto the viewer's piece
 import { insideOf, occupantsOf } from "/js/inside.js";
-import { HW, HH, DEPTH, ensureDefs, pieceSVG, creatureSVG, creatureArtSVG, structureArtSVG, structureArt, structureMarkerSVG, structureMarker, creatureZ, cutBoardArt } from "/js/pieces.js";
+import { HW, HH, DEPTH, ensureDefs, pieceSVG, creatureSVG, creatureArtSVG, structureArtSVG, structureArt, structureMarkerSVG, structureMarker, creatureZ, creatureArtTop, cutBoardArt } from "/js/pieces.js";
 
 export const LONG_PRESS_MS = 500;
 const f1 = (n) => n.toFixed(1);
@@ -135,6 +135,11 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
   for (const o of drawn) {
     const a = structureArt(o), f = P(o.at.x, o.at.y), top = f[1] + (a ? a.y : structureMarker(o).top);
     if (top < box.y) { box.h += box.y - top; box.y = top; }
+  }
+  // and every creature's cut picture: a huge one (a size class) stands taller than the ring of land above it
+  for (const c of creatures) {
+    const d = creatureArtTop(c), top = d === null ? null : P(c.at.x + .5, c.at.y + .5)[1] + d;
+    if (top !== null && top < box.y) { box.h += box.y - top; box.y = top; }
   }
   return { markup: s, box, tiles };
 }

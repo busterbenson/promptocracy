@@ -28,12 +28,12 @@ export async function lookAt(env: Env, game: { id: string }, tz: string, playerI
   const questions = [checkQuestion(kind, words), placementQuestion(kind, words)].filter((q): q is string => !!q);
   const looks = await Promise.all(questions.map((q, i) => ask(env, game, tz, playerId, q, i === 0 ? "art_check" : "art_check_placement", made, timeoutMs)));
   const failed = looks.find((l) => l.verdict === "fail");
-  if (failed) return failed.q === 1 ? { verdict: "fail", reason: `placement: ${failed.reason || "not alone"}`.slice(0, 100) } : failed;
+  if (failed) return { verdict: "fail", reason: failed.q === 1 ? `placement: ${failed.reason || "not alone"}`.slice(0, 100) : failed.reason };
   const unchecked = looks.find((l) => l.verdict === "unchecked");
-  return unchecked ?? { verdict: "pass", reason: "" };
+  return unchecked ? { verdict: "unchecked", reason: unchecked.reason } : { verdict: "pass", reason: "" };
 }
 
-/** One vision call: the picture and one question; the answer read as a look. Never throws. */
+/** One vision call: the picture and one question; the answer read as a look. Never throws. @rule 801.2 */
 async function ask(env: Env, game: { id: string }, tz: string, playerId: string | null, question: string, purpose: string, made: { bytes: Uint8Array; type: string }, timeoutMs: number): Promise<Look & { q: number }> {
   const t0 = Date.now(), q = purpose === "art_check" ? 0 : 1;
   let r;

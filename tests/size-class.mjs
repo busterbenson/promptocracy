@@ -4,7 +4,7 @@
 // The stances of the structures are the live Rickshaw ones (as tests/structure-fit.mjs); the creatures' are SHAPED like a cat, a dog and a wolf (no live cut was read). Run: node tests/size-class.mjs
 import { HEIGHT } from "../public/js/pieces-data.js";
 import { SIZE_CLASS_IDS, readCatalog, readEntryDraft } from "../src/lib/catalog.js";
-import { structureArt, creatureArtSVG, creatureScale, creatureZ, HW, HH, SIZE_CLASSES, sizeClassOf, CREATURE_CLASS_TALL, STRUCTURE_CLASS_TALL, CLASS_MAX_ASPECT } from "../public/js/pieces.js";
+import { structureArt, creatureArtSVG, creatureScale, creatureZ, creatureArtTop, HW, HH, SIZE_CLASSES, sizeClassOf, CREATURE_CLASS_TALL, STRUCTURE_CLASS_TALL, CLASS_MAX_ASPECT } from "../public/js/pieces.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
@@ -55,6 +55,8 @@ console.log("creatures: the class sets the height, in a player's piece's heights
   check("a long low creature (a snake) is held to CLASS_MAX_ASPECT times its class's height wide", creatureScale({ scale: "medium" }, long) * long.w <= CLASS_MAX_ASPECT * HEIGHT * CREATURE_CLASS_TALL.medium + 1e-9);
   const z = creatureZ({ art: A, scale: "tiny", cut: { art: `${A}/cut`, stance: CAT } });
   check("its z sits at its figure's top right, so it follows the class too", z.y > creatureZ({ art: A, scale: "large", cut: { art: `${A}/cut`, stance: CAT } }).y, J(z));
+  const tops = SIZE_CLASSES.map((c) => creatureArtTop({ art: A, scale: c, cut: { art: `${A}/cut`, stance: DOG } }));
+  check("the fitted view can take in a creature's picture: its top is above its tile's centre, higher for a bigger class, and none before it is cut", tops.every((v, i) => v < 0 && (i === 0 || v < tops[i - 1])) && creatureArtTop({ art: A }) === null && creatureArtTop(null) === null, J(tops));
   const none = creatureScale({}, DOG);
   check("a creature with no class (the Blob, every creature drawn before) is sized as it always was: floor ellipse 14 wide at most, no taller than 1.2 pieces", Math.abs(none - Math.min(14 / DOG.rx, HEIGHT * 1.2 / (DOG.front - DOG.top))) < 1e-12 && creatureScale({ scale: "big" }, DOG) === none);
 }

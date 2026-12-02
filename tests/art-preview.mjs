@@ -49,5 +49,10 @@ check("the House is drawn the same next to every drawing (it is the reference), 
 check("the page numbers a player's piece beside it (the reference for a creature)", res.C2.lines.some((l) => /a player's piece is 37 units tall/.test(l)) && h("C2", "Cat") !== null, J(res.C2.lines));
 check("an item is shown at the catalog card's sizes only (it is not placed on the board), so it has no picture line but still gets its four files", res.I2.lines.every((l) => !/^Cloak:/.test(l)) && res.I2.files.length === 4);
 check("a drawing with no size class is still previewed (sized as the board sizes it today)", h("S5", "Gate") !== null);
+{
+  let threw = null;
+  try { renderPreviews({ items: [{ ...items[0], id: "../x" }], out: join(dir, "out2") }); } catch (e) { threw = e.message; }
+  check("an id that is not letters, digits, _ or - is refused before anything is written (it becomes a file name)", /preview id/.test(threw ?? "") && !existsSync(join(dir, "out2")) && !existsSync(join(dir, "x-390-light.png")), String(threw));
+}
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
