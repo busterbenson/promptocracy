@@ -75,7 +75,8 @@ export const get = async ({ env, data }: Ctx) => {
     })),
     // The structures on the board (701.5): `at` is the lowest corner of the footprint, w tiles along x and h along y.
     structures: structures.map((o) => ({
-      id: o.id, entry: o.entry_id, name: entries.get(o.entry_id)?.name ?? o.entry_id, kind: "structure", w: o.w, h: o.h, art: tileArt(g.slug, entries.get(o.entry_id)), cut: cutOf(cuts, addrOf(o.entry_id)),
+      id: o.id, entry: o.entry_id, name: entries.get(o.entry_id)?.name ?? o.entry_id, kind: "structure", w: o.w, h: o.h, building: (entries.get(o.entry_id)?.attrs as any)?.building === true,   // a 1x1 hut is a building when its entry says so; more than one tile always is (public/js/inside.js)
+       art: tileArt(g.slug, entries.get(o.entry_id)), cut: cutOf(cuts, addrOf(o.entry_id)),
       at: { x: o.x, y: o.y, z: o.z, label: tileLabel(o.x, o.y, o.z) },
     })),
   });

@@ -96,5 +96,14 @@
   },
   "madeBy": "W4",
   "day": 0
+ },
+ {
+  "id": "S2",
+  "name": "Flower",
+  "kind": "structure",
+  "attrs": {
+   "size": "1x1"
+  },
+  "flavor": {}
  }
 ]

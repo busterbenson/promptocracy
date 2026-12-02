@@ -240,8 +240,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 94: `clauseSort`
 - line 116: `summarize`
 - line 117: `by`
-- line 166: `cut`
-- line 180: `tidy`
+- line 169: `cut`
+- line 183: `tidy`
 
 ## src/lib/settings.js (12)
 
