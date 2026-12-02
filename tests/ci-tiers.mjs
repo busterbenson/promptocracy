@@ -56,7 +56,9 @@ const mapped = m(["public/js/chat.js"]);
 check("pr runs the mapped browser suites", mapped.every((s) => chatChange.picked.includes(s)));
 check("a changed src/lib/<name> runs tests/<name>.mjs and tests/<name>-browser.mjs", ["tests/notes.mjs", "tests/notes-browser.mjs"].every((s) => m(["src/lib/notes.ts"]).includes(s) || !chain.includes(s)) && m(["src/lib/votes.js"]).includes("tests/votes.mjs"));
 check("a changed src/routes/api-<name>.ts runs tests/<name>.mjs", m(["src/routes/api-notes.ts"]).includes("tests/notes.mjs"));
-check("the critical PR set on real durations stays well under the limit", plan("pr", { chain, changed: ["README.md"] }).wallS <= 5 * 60, String(plan("pr", { chain, changed: ["README.md"] }).wallS));
+// the PR set stays small: on synthetic durations it is a minority of the suites (real durations are only printed: a slower suite must never turn a PR red)
+check("the critical PR set is under half of all suites", none.picked.length * 2 < chain.length, `${none.picked.length} of ${chain.length}`);
+console.log(`  info  critical PR set on real durations: predicted wall ${plan("pr", { chain, changed: ["README.md"] }).wallS}s`);
 const bchain = [CORE[0], "tests/chrome.mjs", "tests/chat-browser.mjs", "tests/structures-browser.mjs", "tests/tiles-browser.mjs", "tests/death-browser.mjs", "tests/enter-browser.mjs", "tests/inside-browser.mjs", "tests/eras-browser.mjs", "tests/art-browser.mjs"];
 const bfull = plan("pr", { chain: bchain, durations: fake(Object.fromEntries(bchain.map((s) => [s, 400])), 100), changed: ["src/lib/art.ts"] });
 check("pr: a mapped browser suite is placed ahead of the smoke ones, and unmapped browser suites are not run", bfull.picked.indexOf("tests/art-browser.mjs") >= 0 && bfull.picked.indexOf("tests/art-browser.mjs") < bfull.picked.indexOf("tests/chrome.mjs") && !bfull.picked.includes("tests/eras-browser.mjs") && bfull.notSelected.includes("tests/eras-browser.mjs"), JSON.stringify(bfull.picked));
