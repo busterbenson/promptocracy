@@ -1,0 +1,169 @@
+// CI time tiers (Buster, 2026-12-01, HARD RULE): a push to a PR may take 10 minutes, a merge to main 15, the daily full run 75.
+// "Too slow" is a placement decision, not a bug to fix on the PR: this script computes, from each suite's MEASURED duration
+// (scripts/ci-durations.json), which suites a tier runs and how they split across machines, and demotes (drops from the tier, so the
+// daily run still covers it) whatever does not fit. Nothing here is hand-picked per run; the only hand-kept data are the priority
+// order and the path -> browser-suite map below.
+//   node scripts/ci-tiers.mjs <pr|main|daily> [--changed-from <git ref> | --changed a,b,c] [--json]
+import { readFileSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+
+export const ROOT = new URL("..", import.meta.url).pathname;
+
+// budgetS = the tier's wall limit minus a margin (pr 10 -> 9 min, main 15 -> 14, daily 75 -> 70); shards = machines; timeoutMin = the
+// workflow job's `timeout-minutes` (tests/ci-tiers.mjs reads the workflows and fails if they drift from this table).
+export const TIERS = {
+  pr: { budgetS: 9 * 60, shards: 6, timeoutMin: 10 },
+  main: { budgetS: 14 * 60, shards: 8, timeoutMin: 15 },
+  daily: { budgetS: 70 * 60, shards: 4, timeoutMin: 75 },
+};
+// A shard stops starting suites this long before the tier's budget: the job's clock starts before the first step (container pull), and the
+// kill, the result upload and the job teardown come after the deadline. budgetS already sits a minute under the workflow timeout.
+export const DEADLINE_MARGIN_S = 60;
+export const DEFAULT_SUITE_S = 60; // a suite nobody has measured yet
+export const DEFAULT_SETUP_S = 120; // checkout + npm ci + container pull, before the first suite
+const MIN_SUITE_S = 1;
+
+// Highest priority first. CORE always runs first on every tier: the engine, the server's rule claims, the draft/rule checks and the end-to-end
+// game. REST is the other non-browser suites, most to least valuable. BROWSER is ordered by how much of the product a suite covers.
+export const CORE = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/ci-tiers.mjs",
+  "tests/capabilities.mjs", "tests/rule-check.mjs", "tests/draft-check.mjs", "tests/draft-shape.mjs", "tests/draft-turn.mjs", "tests/rule-numbers.mjs",
+  "tests/rule-numbers-worker.mjs", "tests/gremlin-rules.mjs", "tests/local-d1.mjs", "tests/e2e.mjs", "tests/board.mjs"];
+export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/death.mjs", "tests/move.mjs", "tests/structures.mjs", "tests/tiles.mjs", "tests/departures.mjs",
+  "tests/start.mjs", "tests/proposals.mjs", "tests/proposals-per-day.mjs", "tests/votes.mjs", "tests/moderator.mjs", "tests/builder.mjs", "tests/carry.mjs",
+  "tests/actions.mjs", "tests/chat.mjs", "tests/gremlin.mjs", "tests/gremlin-general.mjs", "tests/threads.mjs", "tests/entries.mjs", "tests/open-work.mjs",
+  "tests/workshop.mjs", "tests/ticket-hold.mjs", "tests/notes.mjs", "tests/post-note.mjs", "tests/yours.mjs", "tests/history.mjs", "tests/eras.mjs",
+  "tests/catalog.mjs", "tests/item-grants.mjs", "tests/give-item.mjs", "tests/creature-items.mjs", "tests/structure-remove.mjs", "tests/heal-today-under.mjs",
+  "tests/inside.mjs", "tests/art.mjs", "tests/art-cuts.mjs", "tests/art-addr.mjs", "tests/cutout.mjs", "tests/rule-history.mjs", "tests/keep-newest.mjs", "tests/art-sweep.mjs",
+  "tests/chat-bar.mjs", "moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs",
+  "tests/workshop-migration.mjs", "tests/eras-migration.mjs", "tests/actions-migration.mjs", "tests/notes-migration.mjs", "tests/one-gremlin-migration.mjs",
+  "tests/uses-migration.mjs", "tests/quality/harness.test.mjs"];
+export const BROWSER = ["tests/chrome.mjs", "tests/chat-browser.mjs", "tests/structures-browser.mjs", "tests/tiles-browser.mjs", "tests/death-browser.mjs",
+  "tests/enter-browser.mjs", "tests/inside-browser.mjs", "tests/eras-browser.mjs", "tests/workshop-browser.mjs", "tests/propose-bar-browser.mjs",
+  "tests/creature-card-browser.mjs", "tests/notes-browser.mjs", "tests/yours-browser.mjs", "tests/history-browser.mjs", "tests/lockin-browser.mjs",
+  "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/creature-items-browser.mjs",
+  "tests/ticket-hold-browser.mjs", "tests/notifications-browser.mjs", "tests/art-browser.mjs", "tests/cut-views-browser.mjs", "tests/stale-tab.mjs"];
+export const SMOKE_COUNT = 2; // the PR tier adds this many browser suites (the top of BROWSER) beyond the ones its changed files map to
+export const isBrowser = (s) => BROWSER.includes(s) || /-browser\.mjs$/.test(s);
+
+// Changed path -> the browser suites to run on a PR that touches it. First regex of each row that matches adds its suites (rows add up).
+const B = (...n) => n.map((x) => `tests/${x}.mjs`);
+export const PATH_MAP = [
+  [/^public\/board\.html$/, B("chrome", "structures-browser", "tiles-browser", "enter-browser", "death-browser")],
+  [/^public\/js\/board\.js$/, B("chrome", "tiles-browser", "structures-browser", "death-browser", "creature-card-browser")],
+  [/^public\/js\/(chat|busy)\.js$/, B("chat-browser", "chat-scroll-browser", "threads-browser")],
+  [/^public\/js\/inside\.js$/, B("inside-browser", "enter-browser")],
+  [/^public\/js\/notes\.js$/, B("notes-browser")],
+  [/^public\/js\/history\.js$/, B("history-browser")],
+  [/^public\/js\/yours\.js$/, B("yours-browser")],
+  [/^public\/js\/workshop\.js$/, B("workshop-browser", "ticket-hold-browser")],
+  [/^public\/js\/(propose|ballot)\.js$/, B("propose-bar-browser", "lockin-browser")],
+  [/^public\/js\/(cutout|art-addr|floor-ellipse)\.js$/, B("art-browser", "cut-views-browser")],
+  [/^public\/js\/(people|pieces|pieces-data|cards)\.js$/, B("creature-card-browser", "give-item-browser", "creature-items-browser")],
+  [/^public\/js\/commission\.js$/, B("check-browser")],
+  [/^public\/js\/(rulebook|rulings)\.js$/, B("eras-browser", "history-browser", "rule-history-browser")],
+  [/rule-history|rules-history/, B("rule-history-browser")],
+  [/^public\/js\/landing\.js$/, B("chrome")],
+  [/^public\/[^/]+\.css$/, B("chrome", "tiles-browser")],
+  [/^src\/lib\/(art|cut)[^/]*$/, B("art-browser", "cut-views-browser")],
+  [/^src\/lib\/(chat|gremlin[^/]*|thread)\.(js|ts)$/, B("chat-browser", "threads-browser")],
+  [/^src\/lib\/(items|creature-items|pieces)\.(ts|json)$/, B("give-item-browser", "creature-items-browser")],
+  [/^src\/lib\/eras\.ts$/, B("eras-browser")],
+  [/^src\/lib\/notify\.ts$/, B("notifications-browser")],
+  [/^src\/lib\/(build|builds|board|board-rules|geometry)[^/]*$/, B("structures-browser", "tiles-browser", "chrome")],
+  [/^src\/engine\//, B("death-browser", "structures-browser", "tiles-browser")],
+  [/^src\/routes\//, B("chrome", "notifications-browser")],
+  [/^moderator\//, ["moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs"]],
+  [/^(tests\/lib\.mjs|package(-lock)?\.json)$/, B("chrome", "chat-browser", "structures-browser", "workshop-browser")],
+];
+
+export function readChain(root = ROOT) {
+  const pkg = JSON.parse(readFileSync(root + "package.json", "utf8"));
+  return pkg.scripts.test.split("&&").map((s) => s.trim()).filter(Boolean).map((c) => c.replace(/^node\s+/, ""));
+}
+export function readDurations(root = ROOT) {
+  const f = root + "scripts/ci-durations.json";
+  return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : { meta: {}, suites: {} };
+}
+
+// The suites a set of changed paths maps to: the PATH_MAP rows, a changed suite file itself, and the suites that drive a changed tests/browser-*.py.
+export function mapChanged(changed, suites, readText = (f) => { try { return readFileSync(ROOT + f, "utf8"); } catch { return ""; } }) {
+  const out = new Set();
+  for (const p of changed) {
+    for (const [re, list] of PATH_MAP) if (re.test(p)) for (const s of list) out.add(s);
+    if (suites.includes(p)) out.add(p);
+    const py = p.match(/^tests\/(browser-[^/]+\.py)$/);
+    if (py) for (const s of suites) if (readText(s).includes(py[1])) out.add(s);
+  }
+  return [...out].filter((s) => suites.includes(s));
+}
+
+// Longest first into the lightest shard (deterministic: ties keep input order). Returns the shard loads and contents.
+export function lpt(items, n, dur) {
+  const bins = Array.from({ length: n }, () => ({ load: 0, suites: [] }));
+  const sorted = items.map((s, i) => [s, i]).sort((a, b) => dur(b[0]) - dur(a[0]) || a[1] - b[1]).map((x) => x[0]);
+  for (const s of sorted) { const b = bins.reduce((m, x) => (x.load < m.load ? x : m), bins[0]); b.load += dur(s); b.suites.push(s); }
+  return bins;
+}
+
+// plan: pick the suites a tier runs, in priority order, keeping each one only if the whole set still packs under the tier's capacity.
+// Anything that does not fit is demoted (listed with its reason); it still runs in the daily tier. Never throws on "too slow".
+export function plan(tier, { chain = readChain(), durations = readDurations(), changed = [], readText } = {}) {
+  const T = TIERS[tier]; if (!T) throw new Error(`unknown tier ${tier}`);
+  const setupS = durations.meta?.setup_s ?? DEFAULT_SETUP_S;
+  const capacityS = T.budgetS - setupS;
+  const measured = durations.suites || {};
+  const warnings = [];
+  const dur = (s) => Math.max(MIN_SUITE_S, measured[s] ?? DEFAULT_SUITE_S);
+  const unmeasured = chain.filter((s) => measured[s] === undefined);
+  if (unmeasured.length) warnings.push(`${unmeasured.length} suite(s) have no measured duration (planned at ${DEFAULT_SUITE_S}s): ${unmeasured.slice(0, 5).join(", ")}${unmeasured.length > 5 ? ", ..." : ""}`);
+  const known = new Set([...CORE, ...REST, ...BROWSER]);
+  const unlisted = chain.filter((s) => !known.has(s));
+  if (unlisted.length) warnings.push(`not in the priority table (ordered last): ${unlisted.join(", ")}; add them to scripts/ci-tiers.mjs`);
+  const rank = (s) => { const i = [...CORE, ...REST, ...BROWSER].indexOf(s); return i < 0 ? 1e6 + chain.indexOf(s) : i; };
+  const inChain = (list) => list.filter((s) => chain.includes(s));
+  const core = inChain(CORE);
+  const nonBrowser = chain.filter((s) => !isBrowser(s)).sort((a, b) => rank(a) - rank(b));
+  const browsers = chain.filter(isBrowser).sort((a, b) => rank(a) - rank(b));
+  let order, notSelected = [];
+  if (tier === "pr") {
+    const mapped = mapChanged(changed, chain, readText).sort((a, b) => rank(a) - rank(b));
+    const smoke = inChain(BROWSER).filter((s) => !mapped.includes(s)).slice(0, SMOKE_COUNT);
+    order = [...new Set([...core, ...mapped, ...nonBrowser, ...smoke])];
+    notSelected = browsers.filter((s) => !order.includes(s));
+  } else order = [...new Set([...core, ...nonBrowser, ...browsers])];
+
+  const picked = []; const demoted = [];
+  for (const s of order) {
+    if (dur(s) > capacityS) { demoted.push({ suite: s, seconds: dur(s), reason: `${dur(s)}s alone is over the ${tier} capacity of ${capacityS}s` }); continue; }
+    const trial = lpt([...picked, s], T.shards, dur);
+    if (Math.max(...trial.map((b) => b.load)) > capacityS) { demoted.push({ suite: s, seconds: dur(s), reason: `does not fit in ${T.shards} shards of ${capacityS}s` }); continue; }
+    picked.push(s);
+  }
+  const bins = lpt(picked, T.shards, dur);
+  // Inside a shard, run in priority order, so a shard cut short by its deadline loses the lowest-priority suite first.
+  const shards = bins.map((b) => ({ load: Math.round(b.load), suites: b.suites.sort((a, c) => rank(a) - rank(c)) }));
+  const wallS = Math.round(setupS + Math.max(...shards.map((s) => s.load)));
+  if (demoted.length) warnings.push(`${tier} tier demoted ${demoted.length} suite(s) to the daily run: ${demoted.map((d) => `${d.suite} (${d.reason})`).join("; ")}`);
+  return { tier, budgetS: T.budgetS, setupS, capacityS, wallS, shards, picked, demoted, notSelected, warnings, durations: Object.fromEntries(picked.map((s) => [s, dur(s)])) };
+}
+
+// The paths a PR changes, or [] with a warning when git cannot say (no history in the checkout, no git): the plan then runs its
+// non-browser suites and the smoke browsers, which is a smaller PR run and never a red one.
+export function changedFiles(ref, root = ROOT) {
+  try { return execFileSync("git", ["diff", "--name-only", ref, "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).split("\n").filter(Boolean); }
+  catch (e) { console.log(`::warning::could not list the changed files against ${ref} (${String(e.stderr || e.message).trim().split("\n")[0]}); no browser suite is mapped, only the smoke ones run`); return []; }
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  const a = process.argv.slice(2); const tier = a[0];
+  const val = (f) => { const i = a.indexOf(f); return i >= 0 ? a[i + 1] : undefined; };
+  if (!TIERS[tier]) { console.error("usage: ci-tiers.mjs <pr|main|daily> [--changed-from <ref> | --changed a,b] [--json]"); process.exit(2); }
+  const changed = val("--changed") ? val("--changed").split(",") : val("--changed-from") ? changedFiles(val("--changed-from")) : [];
+  const p = plan(tier, { changed });
+  if (a.includes("--json")) console.log(JSON.stringify(p, null, 1));
+  else {
+    console.log(`${tier}: ${p.picked.length} suites, ${p.shards.length} shards, predicted wall ${(p.wallS / 60).toFixed(1)} min (setup ${p.setupS}s + slowest shard; limit ${TIERS[tier].timeoutMin} min, planned to ${(p.budgetS / 60)} min)`);
+    p.shards.forEach((s, i) => console.log(`  shard ${i}: ${s.load}s  ${s.suites.length} suites`));
+    for (const w of p.warnings) console.log(`WARNING ${w}`);
+  }
+}

@@ -1,0 +1,116 @@
+name: daily
+
+# The full suite, once a day (Buster, 2026-12-01: async tests may run up to 75 minutes). Runs only when main has changed since the last green daily
+# run. Red opens or updates ONE issue, "Daily full run red", naming the failing suites; the next green run closes it.
+# The tier plan (scripts/ci-tiers.mjs) packs every suite into 4 shards, planned to 70 minutes; a suite stopped at its deadline fails the run here.
+on:
+  schedule:
+    - cron: "0 13 * * *" # 05:00 PST (06:00 PDT), after the night
+  workflow_dispatch:
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow daily.yml --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [ "$last" = "$GITHUB_SHA" ]; then echo "main has not changed since the last green daily run ($last)"; echo "run=false" >> "$GITHUB_OUTPUT"; else echo "run=true" >> "$GITHUB_OUTPUT"; fi
+
+  test:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    container: mcr.microsoft.com/playwright/python:v1.58.0-noble
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3]
+    env:
+      PYTHON: python3
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Playwright for python3
+        # the image ships the browsers (PLAYWRIGHT_BROWSERS_PATH) but this python3 cannot import playwright; the pin matches the image tag
+        run: |
+          python3 -m pip install --quiet playwright==1.58.0 || python3 -m pip install --quiet --break-system-packages playwright==1.58.0
+          python3 -c "import playwright, sys; print('playwright importable from', sys.executable)"
+      - run: node scripts/ci-shard.mjs --tier daily --shard "${{ matrix.shard }}"
+        env:
+          CI_RESULT_FILE: ${{ runner.temp }}/ci-result-${{ matrix.shard }}.json
+          CHAT_FAIL_SHOTS: ${{ runner.temp }}/chat-fail
+      - name: Keep this shard's result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-result-daily-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ci-result-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the chat failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-fail-shots-daily-${{ matrix.shard }}
+          path: ${{ runner.temp }}/chat-fail
+          if-no-files-found: ignore
+          retention-days: 7
+
+  report:
+    needs: [gate, test]
+    if: always() && needs.gate.outputs.run != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ci-result-daily-*
+          path: ${{ runner.temp }}/results
+          merge-multiple: true
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          out=$(node scripts/ci-daily-report.mjs "${{ runner.temp }}/results" --run-url "$RUN_URL" --body "${{ runner.temp }}/body.md")
+          echo "$out"
+          red=$(echo "$out" | sed -n 's/^red=//p')
+          if [ "${{ needs.test.result }}" != success ]; then red=true; fi
+          title="Daily full run red"
+          num=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ "$red" = true ]; then
+            [ -f "${{ runner.temp }}/body.md" ] || echo "The daily full run is red: $RUN_URL" > "${{ runner.temp }}/body.md"
+            if [ -n "$num" ]; then gh issue edit "$num" --body-file "${{ runner.temp }}/body.md"; else gh issue create --title "$title" --body-file "${{ runner.temp }}/body.md"; fi
+            exit 1
+          elif [ -n "$num" ]; then
+            gh issue close "$num" --comment "Green again: $RUN_URL"
+          fi
