@@ -1,0 +1,109 @@
+// A drawing for a catalog entry that has none (rules 701.1, 701.6): the Worker's half. The pure parts (the entry's shape, the writer's question) are
+// src/lib/catalog-art.js; the route is POST /<slug>/api/moderator/catalog-art (src/routes/api-moderator.ts); the pass that calls it is
+// moderator/catalog-art.mjs. One entry a call, awaited (a drawing is 10-25 s, not a waitUntil: the caller needs the key). It reuses the ticket path's
+// own building blocks (makePicture, ensureCut, the check) and shares none of its tables: no ticket, so no art_refs or art_draws row; the picture is
+// stored saved (art/<hash>) because nothing is a draft here. One draw, one look: a drawing that fails its look is KEPT and reported (Buster, 2026-12-01),
+// never redrawn by itself; the operator's `force` is the only redo.
+import { artCostMicro, artKey, isNano, DRAWING_STALE_MS, REWRITE_MODEL, REWRITE_TIMEOUT_MS, plainReason, sha256Hex } from "./art.js";
+import { CHECK_FAILED, CUT_JUDGED, makePicture, modelOf, overBudget } from "./art";
+import { CUT_FAILED, ensureCut } from "./art-cuts";
+import { callModel, logCall } from "./agent";
+import { MADE_BY, WRITE_SCHEMA, WRITE_SYSTEM, fallbackPrompt, readEntry, readWritten, writeAsk } from "./catalog-art.js";
+import { clockNow, timeZoneOf } from "./day";
+import { Ctx, Env, json, nowIso, readJson } from "./util";
+
+type Entry = { id: string; name: string; kind: string; madeBy: string | null; attrs: any };
+
+/** The words that made an entry, from the site's own records: a proposal's title and words, a ticket's title and brief. "" when there are none. @rule 701.6 */
+async function sourceOf(env: Env, game: any, madeBy: string | null): Promise<string> {
+  const m = madeBy ? MADE_BY.exec(madeBy) : null;
+  if (!m) return "";
+  try {
+    const row: any = m[1] === "P"
+      ? await env.DB.prepare("SELECT title, words FROM proposals WHERE game_id = ? AND number = ?").bind(game.id, Number(m[2])).first()
+      : await env.DB.prepare("SELECT title, brief AS words FROM tickets WHERE game_id = ? AND number = ?").bind(game.id, Number(m[2])).first();
+    return [row?.title, row?.words].filter((x) => typeof x === "string" && x.trim()).join(". ");
+  } catch { return ""; }
+}
+
+/**
+ * The art prompt and the look line for an entry (one call to the cheapest model, logged as `art_prompt` and counted in the month's budget). A missing
+ * key, an error or an answer with no prompt falls back to the entry's own name, which the describer then expands as it does for every prompt: the
+ * entry is still drawn. ART_PROMPT_STUB (the tests only): "fail" makes the call fail; with the tests' image stand-in and no model stub the answer
+ * is made from the name, so a test can tell what was stored. Never throws. @rule 701.6
+ */
+export async function writeFor(env: Env, game: any, tz: string, e: Entry, source: string): Promise<{ prompt: string; look: string; written: boolean }> {
+  const fall = { prompt: fallbackPrompt(e.name), look: "", written: false };
+  if (env.ART_PROMPT_STUB === "fail") return fall;
+  if (env.ART_STUB && env.ART_CHECK_STUB !== "model") return { prompt: `${e.name}, a ${e.kind}`, look: `a ${e.name}`.slice(0, 100), written: true };
+  const t0 = Date.now();
+  let r;
+  try {
+    r = await callModel(env, { model: REWRITE_MODEL, maxTokens: 2000, effort: "low", timeoutMs: REWRITE_TIMEOUT_MS, schema: WRITE_SCHEMA, system: WRITE_SYSTEM, messages: [{ role: "user", content: writeAsk({ kind: e.kind, name: e.name, attrs: e.attrs, source }) }] });
+  } catch { r = null; }
+  if (!r || !r.ok) {
+    await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art_prompt", model: REWRITE_MODEL, outcome: "failed", ms: Date.now() - t0, reason: r && !r.ok ? r.reason : "error", usage: r && !r.ok ? r.usage : undefined });
+    return fall;
+  }
+  await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art_prompt", model: REWRITE_MODEL, outcome: "ok", ms: r.ms, usage: r.usage });
+  const w = readWritten(r.text);
+  return w ? { ...w, written: true } : fall;
+}
+
+/** The reply for a row: what the moderator writes into the entry, and what it reports. */
+const replyOf = (row: any, extra: any = {}) => ({
+  id: row.entry_id, key: row.hash, prompt: row.prompt ?? "", look: row.look ?? "",
+  // "passed" a clean look, "failed" a drawing kept with a failed look or cut, "unchecked" one that was not looked at
+  verdict: !row.reason ? "passed" : String(row.reason).startsWith("unchecked") ? "unchecked" : "failed",
+  reason: plainReason("done", row.reason), ...extra,
+});
+
+/**
+ * POST /<slug>/api/moderator/catalog-art {entry: {id, name, kind, madeBy, attrs}, force?}: draws one catalog entry that has no drawing. Answers
+ * {id, key, prompt, look, verdict, reason, existing}: `key` is the picture's hash (art/<key>), what the entry's `art.saved` names. An entry that is
+ * already drawn answers with its stored key and draws nothing (a second call costs nothing), unless `force`. 503 over the month's budget, 409 when a
+ * call for the entry is out, 502 when the image model drew nothing (the entry stays undrawn, the row says why). Bearer-token only. @rule 701.6
+ */
+export async function catalogArt(ctx: Ctx): Promise<Response> {
+  const { env } = ctx, game = ctx.data.game!;
+  const body = await readJson(ctx.request);
+  const read = readEntry(body?.entry);
+  if (read.error) return json({ error: read.error }, 400);
+  const e: Entry = read.entry, force = body?.force === true;
+  const nowMs = await clockNow(env), tz = timeZoneOf(game);
+  const have: any = await env.DB.prepare("SELECT * FROM catalog_art WHERE game_id = ? AND entry_id = ?").bind(game.id, e.id).first();
+  if (have && have.state === "done" && have.hash && !force && have.name === e.name && have.kind === e.kind && (await env.ART.head(artKey(have.hash)))) return json(replyOf(have, { existing: true }));
+  if (await overBudget(env, game, tz, nowMs)) return json({ error: "The game is over its month's model budget; nothing was drawn." }, 503);
+  // one call per entry at a time: a pending row younger than DRAWING_STALE_MS blocks (the upsert changes nothing); an older one is a call that died
+  const reserve: any = await env.DB.prepare(`INSERT INTO catalog_art (game_id, entry_id, name, kind, state, started_at) VALUES (?, ?, ?, ?, 'pending', ?)
+    ON CONFLICT (game_id, entry_id) DO UPDATE SET name = excluded.name, kind = excluded.kind, state = 'pending', prompt = NULL, look = NULL, hash = NULL, reason = NULL, model = NULL, started_at = excluded.started_at, ended_at = NULL
+    WHERE catalog_art.state != 'pending' OR catalog_art.started_at < ?`).bind(game.id, e.id, e.name, e.kind, nowIso(nowMs), nowIso(nowMs - DRAWING_STALE_MS)).run();
+  if (!((reserve as any)?.meta?.changes > 0)) return json({ error: `${e.id} is being drawn already.` }, 409);
+  const t0 = Date.now(), model = modelOf(env);
+  let drew = false;
+  const fail = async (reason: string, billed = false) => {
+    await env.DB.prepare("UPDATE catalog_art SET state = 'failed', reason = ?, ended_at = ? WHERE game_id = ? AND entry_id = ? AND state = 'pending'").bind(reason.slice(0, 120), nowIso(Date.now()), game.id, e.id).run().catch(() => {});
+    await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art", model, outcome: "failed", ms: Date.now() - t0, reason, ...(isNano(model) && (billed || drew) ? { cost_micro: artCostMicro(model) } : {}) });
+    return json({ error: plainReason("failed", reason) || "The image model drew nothing.", id: e.id }, 502);
+  };
+  try {
+    const w = await writeFor(env, game, tz, e, await sourceOf(env, game, e.madeBy));
+    const out = await makePicture(env, { game, tz, playerId: null, kind: e.kind, attrs: e.attrs, prompt: w.prompt });
+    drew = true;
+    const hash = await sha256Hex(out.made.bytes);
+    await env.ART.put(artKey(hash), out.made.bytes, { httpMetadata: { contentType: out.made.type } });
+    await env.DB.prepare("INSERT OR IGNORE INTO art_objects (hash, size_bytes, content_type, model, created_at) VALUES (?, ?, ?, ?, ?)").bind(hash, out.made.bytes.length, out.made.type, env.ART_STUB ? `stub:${env.ART_STUB}` : model, nowIso(Date.now())).run();
+    let note = out.verdict === "fail" ? `${CHECK_FAILED}${out.reason}` : out.verdict === "unchecked" ? `unchecked: ${out.reason}` : null;
+    await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art", model, outcome: "ok", ms: Date.now() - t0, cost_micro: artCostMicro(model), usage: (out.made as any).usage });
+    // the cut-out, as for any drawing: recorded, kept, never redrawn (a creature or a structure whose cut fails says so, as on a ticket)
+    const cut = await ensureCut(env, hash, e.kind);
+    if (out.looked && !note && CUT_FAILED.includes(cut.state) && CUT_JUDGED.includes(e.kind)) note = `${CHECK_FAILED}cut: ${cut.state}`;
+    await env.DB.prepare("UPDATE catalog_art SET state = 'done', prompt = ?, look = ?, hash = ?, reason = ?, model = ?, ended_at = ? WHERE game_id = ? AND entry_id = ?")
+      .bind(w.prompt, w.look, hash, note ? note.slice(0, 120) : null, env.ART_STUB ? `stub:${env.ART_STUB}` : model, nowIso(Date.now()), game.id, e.id).run();
+    const row: any = await env.DB.prepare("SELECT * FROM catalog_art WHERE game_id = ? AND entry_id = ?").bind(game.id, e.id).first();
+    return json(replyOf(row, { existing: false }));
+  } catch (err: any) {
+    console.error("art: a catalog drawing failed:", err?.message || "error");
+    return fail(drew ? "could not store it" : String(err?.message || "error"), err?.billed === true);
+  }
+}

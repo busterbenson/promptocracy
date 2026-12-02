@@ -52,12 +52,11 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 428: `stubPngWith`
 - line 448: `concat`
 
-## src/lib/art.ts (6)
+## src/lib/art.ts (5)
 
 - line 94: `queueNew`
 - line 121: `fail`
 - line 131: `make`
-- line 176: `redrawFailed`
 - line 203: `gateOf`
 - line 208: `kindOfEntry`
 

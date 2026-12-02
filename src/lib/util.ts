@@ -39,9 +39,10 @@ export type Env = {
   GEMINI_API_KEY?: string;
   GEMINI_BASE_URL?: string;
   ART_STUB?: string;
-  // The tests' stand-in for the vision check after a drawing (src/lib/art-check.ts): pass, fail, unchecked, once (fail, then pass), or model (the real call, to the stub API). Unset in production.
+  // The tests' stand-in for the vision check after a drawing (src/lib/art-check.ts): pass, fail, unchecked, or model (the real call, to the stub API). Unset in production.
   ART_CHECK_STUB?: string;
   ART_REWRITE_STUB?: string;   // the tests only: "fail" makes the redraw's rewrite fail
+  ART_PROMPT_STUB?: string;    // the tests only: "fail" makes the catalog-art prompt writer fail (the entry is drawn from its name)
 };
 // The part of an R2 bucket the art code uses.
 export type R2Like = {

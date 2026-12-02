@@ -287,6 +287,8 @@ that a move onto it would chart (rule 504.1) is already charted.
 
 **701.5** A creature or structure that is built is placed once, the night it is built, on a random unoccupied charted tile, like a creature that appears (602.3), unless a rule says where it goes or that it isn't placed. A structure needs every one of its tiles charted and unoccupied.
 
+**701.6** Every entry has a drawing. If an entry comes into the catalog without one, the moderator has one drawn for it, from its name, its kind, its size and the words that made it, and it is in the entry the night the entry is made. A drawing that fails its look is kept and reported, never drawn again by itself.
+
 ### 702 Kinds [m]
 **702.1** Every entry is one kind: an item (I), a creature (C), a tile (T), a structure (S), or a feature (F). A feature is part of the site, not the board.
 

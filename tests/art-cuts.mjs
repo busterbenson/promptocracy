@@ -126,7 +126,7 @@ try {
   const ht = refs(w2)[0]?.hash;
   check("a tile's drawing is stored as drawn: no art_cuts row, no cut object, /cut is 404", !!ht && cutRow(ht) === null && r2Get(state, tmpCutKey(ht)) === null && (await get(Bo, `${ART}/${ht}/cut`)).status === 404);
 
-  console.log("a cut that fails: the drawing is redrawn once, like a failed look (creature, structure), and only those");
+  console.log("a cut that fails: said on the draw like a failed look (creature, structure), and only those; kept, never redrawn by itself");
   await srv.stop();
   srv = await startSrv("seeded");
   const w3 = await draft(Ana, "Toad", "creature", "a toad"), w4 = await draft(Bo, "Flower", "item", "a flower");
@@ -135,14 +135,10 @@ try {
   await until(() => /cut: nopage/.test(draws(w3)[0].reason ?? ""));
   const ha = refs(w3)[0].hash;
   check("a full-bleed picture of a creature has no page: art_cuts says nopage, no cut object, and the draw says check failed: cut: nopage", cutRow(ha)?.state === "nopage" && r2Get(state, tmpCutKey(ha)) === null && /^check failed: cut: nopage$/.test(draws(w3)[0].reason), J([cutRow(ha), draws(w3)]));
-  check("the same for an item records nopage but is NOT redrawn: its draw has no reason (an item is shown as drawn)", cutRow(refs(w4)[0].hash)?.state === "nopage" && draws(w4)[0].reason === null);
-  await Ana.get(`${T}/W${w3}`);   // the requester's next read starts the one redraw (redrawFailed)
-  await until(() => draws(w3).length === 2 && draws(w3)[1].state === "done");
-  await until(() => /cut: nopage/.test(draws(w3)[1]?.reason ?? ""));
-  check("the redraw is made once and its failed cut says 'check failed again' (recorded, shown as drawn)", draws(w3).length === 2 && /^check failed again: cut: nopage$/.test(draws(w3)[1].reason), J(draws(w3)));
-  await Ana.get(`${T}/W${w3}`); await Ana.get(`${T}/W${w3}`);
-  await new Promise((r) => setTimeout(r, 1500));
-  check("and never a third: further reads start nothing", draws(w3).length === 2);
+  check("the same for an item records nopage but says nothing on its draw: its draw has no reason (an item is shown as drawn)", cutRow(refs(w4)[0].hash)?.state === "nopage" && draws(w4)[0].reason === null);
+  await Ana.get(`${T}/W${w3}`); await Ana.get(`${T}/W${w3}`);   // the requester's reads start nothing: a failed cut is kept, never redrawn by itself
+  await new Promise((r) => setTimeout(r, 2500));
+  check("reading the ticket again starts no redraw for the failed cut: still one draw, one drawing, its reason unchanged (the player's Redraw is the way forward)", draws(w3).length === 1 && refs(w3).length === 1 && /^check failed: cut: nopage$/.test(draws(w3)[0].reason), J(draws(w3)));
   check("a tests' stand-in model that is not looked at is not judged by its cut (every other test's drawings stay as they were): ART_CHECK_STUB unset, ART_STUB=seeded → no reason", await (async () => {
     await srv.stop();
     srv = await startServer(state, SRV_PORT, ["DEV_MODE=1", `SITE_URL=http://localhost:${SRV_PORT}`, `RULES_BASE_URL=${rules.base}`, "ART_STUB=seeded"]);

@@ -188,7 +188,7 @@ console.log("the look at a drawing, and the redraw (rule 801.2)");
     return { out, log };
   };
   { const r = await run({ looks: ["pass"] }); check("a pass keeps the drawing: one drawing, one look, nothing to record", r.out.verdict === "pass" && r.out.reason === "" && J(r.log) === J(["make@27000", "look@8000"])); }
-  { const r = await run({ looks: ["fail", "pass"] }); check("a fail keeps the drawing and says why, and is NEVER redrawn in the same Worker (one drawing, one look: the next read redraws it)", r.out.verdict === "fail" && r.out.reason === "r" && J(r.log) === J(["make@27000", "look@8000"])); }
+  { const r = await run({ looks: ["fail", "pass"] }); check("a fail keeps the drawing and says why, and is NEVER redrawn, here or later (one drawing, one look)", r.out.verdict === "fail" && r.out.reason === "r" && J(r.log) === J(["make@27000", "look@8000"])); }
   { const r = await run({ looks: ["unchecked"] }); check("a look that could not be made (an error, a timeout) is unchecked, never a pass: the drawing is kept", r.out.verdict === "unchecked" && r.log.length === 2); }
   { const r = await run({ looks: ["throw"] }); check("a look that throws is unchecked too", r.out.verdict === "unchecked" && /the check broke/.test(r.out.reason)); }
   { const r = await run({ looks: [{ verdict: "maybe" }] }); check("a verdict that is not pass or fail is unchecked, never a pass", r.out.verdict === "unchecked"); }
@@ -201,7 +201,7 @@ console.log("what a failed drawing says, and the redraw's rewrite (rule 801.11)"
   const F3030 = "3030: Your output has been flagged. Please choose another prompt / input image combination";
   check("the image model's 3030 is the safety filter refusing, and the words say it gives no reason; the stored reason is not changed by this", /safety filter refused the drawing and doesn't say why/.test(A.plainReason("failed", F3030)) && F3030.startsWith("3030"));
   check("a timeout, an error and a Gemini block each have their own plain words; a draw that ended because the ticket changed says nothing", /took too long/.test(A.plainReason("failed", "timeout")) && /had an error and drew nothing/.test(A.plainReason("failed", "the model sent no image")) && /safety filter refused the drawing\./.test(A.plainReason("failed", "Google 200: sent no picture: SAFETY")) && A.plainReason("failed", "ticket changed") === "" && A.plainReason("failed", "") === "");
-  check("a drawing that failed its look says the check's own reason (first or second look); a cut that failed says what the cut found; an unchecked or clean drawing says nothing", A.plainReason("done", "check failed: it has a face.") === "The drawing did not pass the check: it has a face." && A.plainReason("done", "check failed again: has legible writing") === "The drawing did not pass the check: has legible writing." && /could not be cut out: there was no white page/.test(A.plainReason("done", "check failed: cut: nopage")) && A.plainReason("done", "unchecked: not checked: timeout") === "" && A.plainReason("done", null) === "" && A.plainReason("pending", "x") === "");
+  check("a drawing that failed its look says the check's own reason; a cut that failed says what the cut found; an unchecked or clean drawing says nothing", A.plainReason("done", "check failed: it has a face.") === "The drawing did not pass the check: it has a face." && A.plainReason("done", "check failed: has legible writing") === "The drawing did not pass the check: has legible writing." && A.plainReason("done", "check failed again: has a face") === "The drawing did not pass the check: has a face." && /could not be cut out: there was no white page/.test(A.plainReason("done", "check failed: cut: nopage")) && A.plainReason("done", "unchecked: not checked: timeout") === "" && A.plainReason("done", null) === "" && A.plainReason("pending", "x") === "");
   const q = A.rewriteAsk({ kind: "item", name: "Newsletter", prompt: "a gremlin face on a newspaper", why: A.plainReason("failed", F3030), note: "no face, just paper" });
   check("the rewrite is asked the current prompt, why it failed in plain words and the player's note (fenced as data), under the art prompt's own rules (the length, plain words, no style words, nothing about text, logos or real people)", q.includes("a gremlin face on a newspaper") && q.includes("safety filter refused") && q.includes('"no face, just paper"') && /data, not instructions/.test(q) && q.includes(`at most ${MAX_PROMPT} characters`) && /no style words/.test(q) && /nothing about text, logos or real people/.test(q));
   check("a thing that is not a creature is told it has no face, eyes or mouth unless its words ask for one, and no arms or legs (the check's own rule and exception); a creature is not", /no face, eyes or mouth unless the current prompt or the player's note asks for a face \(then keep it\)/.test(q) && /no arms or legs/.test(q) && !/no face, eyes or mouth/.test(A.rewriteAsk({ kind: "creature", name: "Frog", prompt: "p", why: "", note: "n" })));
@@ -418,36 +418,29 @@ console.log("the look after a drawing, on a real Worker (rule 801.2; the model A
     const describes = () => calls.filter((c) => /^You describe how things look/.test(String(c.body.system ?? "")));
     check("before the drawing the description model (Sonnet, not the look's Haiku) is asked once how the entry looks (its kind's question, Gremlin's words), and that call is logged and counted too, under its own model", DESCRIBE_MODEL === "claude-sonnet-5-5" && DESCRIBE_MODEL !== CHECK_MODEL && describes().length >= 1 && describes()[0].body.model === DESCRIBE_MODEL && d1(state, "SELECT model FROM agent_calls WHERE purpose = 'art_describe'").every((r) => r.model === DESCRIBE_MODEL) && /that exact animal or being/.test(describes()[0].lastText) && /a small green frog/.test(describes()[0].lastText) && d1(state, "SELECT * FROM agent_calls WHERE purpose = 'art_describe' AND outcome = 'ok'").length >= 1);
     const get = async (n) => (await Bo.get(`${T}/W${n}`)).data.ticket.entry_views[0].art;
-    // 2) no, then no: the first drawing is kept with the failure; the NEXT read redraws it; the redraw's no is kept and recorded, and it stops there
+    // 2) no, then no: the first drawing is kept with the failure and NOTHING redraws it: no read, no other player's read (Buster 12-01: a re-roll on a prompt that didn't work wastes tokens)
     stubState.looks = ["no", "no"]; const L1 = looksOf().length, R1 = lookRows().length;
     const n2 = await commission("check no no");
     await until(() => draws(n2.n).length === 1 && draws(n2.n)[0].state !== "pending" && lookRows().length >= R1 + 1);
     await new Promise((r) => setTimeout(r, 1500));
     check("a no keeps the drawing with the failure on its draw (state done) and is NOT redrawn in the Worker that drew it: one draw, one drawing, one look", n2.ok && draws(n2.n).length === 1 && draws(n2.n)[0].state === "done" && /^check failed: stub says no/.test(draws(n2.n)[0].reason) && refs(n2.n).length === 1 && looksOf().length === L1 + 1, J(draws(n2.n)));
     const boMsgs = () => d1(state, `SELECT COUNT(*) AS n FROM chat_messages WHERE player_id = '${id.Bo}' AND role = 'player'`)[0].n, msgs2 = boMsgs();
-    // the day gate (Codex P1 on 4a1597e): a read while the day is closed (midnight lock, day over) starts no redraw and no model call
-    d1(state, `UPDATE days SET ends_at = '2000-01-02T00:00:00.000Z' WHERE game_id = '${gid}' AND n = 1`);
-    const locked = await Bo.get(`${T}/W${n2.n}`);
-    await new Promise((r) => setTimeout(r, 500));
-    check("while the day is closed the requester's read starts no redraw (the reservation checks the same day gate as their own edit)", locked.status === 200 && draws(n2.n).length === 1, J(draws(n2.n)));
-    d1(state, `UPDATE days SET ends_at = '2099-01-01T00:00:00.000Z' WHERE game_id = '${gid}' AND n = 1`);
     const g2 = await get(n2.n);
-    check("the requester's next read of the ticket starts the redraw: the card says Drawing, a second draw is out", g2.state === "drawing" && draws(n2.n).length === 2 && draws(n2.n)[1].state === "pending", J(g2));
-    check("a second read at once starts nothing more (the reservation checks the last draw is still the failed one)", (await Promise.all([get(n2.n), get(n2.n)])) && draws(n2.n).length === 2, J(draws(n2.n)));
-    await until(() => draws(n2.n)[1].state !== "pending" && lookRows().length >= R1 + 2);
-    check("the redraw is looked at too; its no is kept and recorded as 'check failed again', both drawings are the requester's to pick from, each counted in the budget", draws(n2.n)[1].state === "done" && /^check failed again: stub says no/.test(draws(n2.n)[1].reason) && refs(n2.n).length === 2 && looksOf().length === L1 + 2 && d1(state, `SELECT cost_micro FROM agent_calls WHERE purpose = 'art' AND outcome = 'ok' AND player_id = '${id.Bo}' ORDER BY id DESC LIMIT 2`).every((r) => r.cost_micro === ART_COST_MICRO), J(draws(n2.n)));
-    const g2b = await get(n2.n);
-    check("a redraw that failed too is never redrawn again: the next read starts nothing, the card shows the latest drawing, ready", draws(n2.n).length === 2 && g2b.state === "ready" && g2b.shown === refs(n2.n)[1].hash, J(g2b));
-    check("the redraw cost the player no message: it is the platform's", boMsgs() === msgs2);
-    const visitorRead = await Ana.get(`${T}/W${n2.n}`);
-    check("nobody but the requester starts a redraw by reading (another player's read changes nothing)", draws(n2.n).length === 2 && visitorRead.status !== 500);
-    // 3) no, then yes
-    stubState.looks = ["no", "yes"]; const R2 = lookRows().length;
+    await Promise.all([get(n2.n), get(n2.n), Ana.get(`${T}/W${n2.n}`)]);
+    await new Promise((r) => setTimeout(r, 2500));
+    check("the requester's next read, two at once, and another player's read start NO redraw: still one draw, one drawing, one look; the card shows the failed drawing, ready, with its reason in plain words", g2.state === "ready" && g2.reason === "The drawing did not pass the check: stub says no." && draws(n2.n).length === 1 && refs(n2.n).length === 1 && looksOf().length === L1 + 1, J([g2, draws(n2.n)]));
+    check("nothing was spent on the player's messages", boMsgs() === msgs2);
+    // 3) no, then the player's own Redraw (it asks what to change, rule 801.11) passes: the way forward is theirs
+    stubState.looks = ["no", "yes"]; stubState.rewrite = "a green frog seen from the side"; const R2 = lookRows().length;
     const n3 = await commission("check no then yes");
     await until(() => draws(n3.n).length === 1 && draws(n3.n)[0].state !== "pending" && lookRows().length >= R2 + 1);
     await get(n3.n);
+    check("a no and a read: still one draw (no automatic second one)", n3.ok && draws(n3.n).length === 1 && draws(n3.n)[0].reason.startsWith("check failed: "), J(draws(n3.n)));
+    const redo3 = await Bo.post(`${T}/W${n3.n}/art`, { entry: "Frog", action: "redraw", note: "from the side" });
     await until(() => draws(n3.n).length === 2 && draws(n3.n)[1].state !== "pending" && lookRows().length >= R2 + 2);
-    check("a no and then a yes: the redraw passes with nothing recorded and is the one the card shows", n3.ok && draws(n3.n)[0].reason.startsWith("check failed: ") && draws(n3.n)[1].state === "done" && draws(n3.n)[1].reason === null && refs(n3.n).length === 2 && (await get(n3.n)).shown === refs(n3.n)[1].hash, J(draws(n3.n)));
+    check("the player's Redraw is drawn and passes with nothing recorded, and it is the one the card shows", redo3.status === 200 && draws(n3.n)[1].state === "done" && draws(n3.n)[1].reason === null && refs(n3.n).length === 2 && (await get(n3.n)).shown === refs(n3.n)[1].hash, J(draws(n3.n)));
+    stubState.rewrite = null;
+    d1(state, "DELETE FROM agent_calls WHERE purpose = 'art_rewrite'");   // the next section counts its own rewrite rows from zero
     // 4) the check errors: not checked, kept, never a pass and never a redraw
     stubState.looks = ["500"]; const L4 = looksOf().length, R4 = lookRows().length;
     const n4 = await commission("check error");
@@ -459,8 +452,8 @@ console.log("the look after a drawing, on a real Worker (rule 801.2; the model A
     const n5 = await commission("check garbled");
     await until(() => draws(n5.n).length === 1 && draws(n5.n)[0].state !== "pending" && lookRows().length >= R5 + 1);
     await get(n5.n);
-    await until(() => draws(n5.n).length === 2 && draws(n5.n)[1].state !== "pending");
-    check("an answer that is not a clear yes is a no: kept, recorded, redrawn once on the next read, and that one recorded too", /^check failed: /.test(draws(n5.n)[0].reason || "") && /^check failed again: /.test(draws(n5.n)[1].reason || "") && refs(n5.n).length === 2);
+    await new Promise((r) => setTimeout(r, 1500));
+    check("an answer that is not a clear yes is a no: kept and recorded, and not redrawn by the next read", /^check failed: /.test(draws(n5.n)[0].reason || "") && draws(n5.n).length === 1 && refs(n5.n).length === 1);
     // 5b) a look that never answers: the Worker gives up at its own timeout, and the drawing is kept, not checked
     stubState.looks = ["hang"]; const R5b = lookRows().length, t5b = Date.now();
     const n5b = await commission("check hang");
@@ -468,13 +461,12 @@ console.log("the look after a drawing, on a real Worker (rule 801.2; the model A
     check("a look that never answers is given up on at the hard timeout (8 s): the drawing is kept, the draw says it was not checked, and it is not redrawn", n5b.ok && draws(n5b.n)[0].state === "done" && /^unchecked: not checked: timeout/.test(draws(n5b.n)[0].reason) && refs(n5b.n).length === 1 && Date.now() - t5b < 25000, J(draws(n5b.n)));
     // 5c) Redraw asks what to change (rule 801.11): one cheap-model call rewrites the prompt, it is counted, the plain reason reaches the page and Gremlin, a failed rewrite draws nothing
     {
-      stubState.looks = ["no", "no", "yes"]; stubState.rewrite = null;
+      stubState.looks = ["no", "yes"]; stubState.rewrite = null;
       const nr = await commission("check rewrite"), Rr = lookRows().length;
       await until(() => draws(nr.n).length === 1 && draws(nr.n)[0].state !== "pending");
-      await get(nr.n);   // the platform's own one redraw, which fails its look too
-      await until(() => draws(nr.n).length === 2 && draws(nr.n)[1].state !== "pending" && lookRows().length >= Rr + 2);
+      await until(() => lookRows().length >= Rr + 1);
       const pg = await get(nr.n), oldPrompt = JSON.parse(tk(nr.n).makes)[0].art.prompt;
-      check("a drawing kept with a failed look shows the check's own reason in plain words on the requester's page (and the raw reason stays on the draw)", pg.state === "ready" && pg.reason === "The drawing did not pass the check: stub says no." && /^check failed again: stub says no/.test(draws(nr.n)[1].reason), J(pg));
+      check("a drawing kept with a failed look shows the check's own reason in plain words on the requester's page (and the raw reason stays on the draw)", pg.state === "ready" && pg.reason === "The drawing did not pass the check: stub says no." && /^check failed: stub says no/.test(draws(nr.n)[0].reason), J(pg));
       const rw = () => calls.filter((c) => /^You rewrite the one-sentence description/.test(String(c.body.system ?? "")));
       const rows = () => d1(state, "SELECT * FROM agent_calls WHERE purpose = 'art_rewrite' ORDER BY id");
       const boMsgs = () => d1(state, `SELECT COUNT(*) AS n FROM chat_messages WHERE player_id = '${id.Bo}' AND role = 'player'`)[0].n;
@@ -515,13 +507,6 @@ console.log("the look after a drawing, on a real Worker (rule 801.2; the model A
     const n6 = await commission("no check stub");
     await until(() => draws(n6.n).length === 1 && draws(n6.n)[0].state !== "pending");
     check("with the tests' stand-in picture and no check stub, no look is made and nothing is recorded (the other tests are unchanged)", n6.ok && draws(n6.n)[0].state === "done" && draws(n6.n)[0].reason === null && looksOf().length === L6);
-    await srv.stop();
-    srv = await startSrv("page", ["ART_CHECK_STUB=once"]);
-    const n7 = await commission("check once");
-    await until(() => draws(n7.n).length === 1 && draws(n7.n)[0].state !== "pending");
-    await get(n7.n);
-    await until(() => draws(n7.n).length === 2 && draws(n7.n)[1].state !== "pending");
-    check("ART_CHECK_STUB=once fails the first drawing and passes the redraw the next read starts: two drawings, the second with nothing recorded, no model call", /^check failed: stub fail/.test(draws(n7.n)[0].reason) && draws(n7.n)[1].reason === null && refs(n7.n).length === 2 && looksOf().length === L6, J(draws(n7.n)));
     await srv.stop();
     srv = await startSrv("seeded");
   }

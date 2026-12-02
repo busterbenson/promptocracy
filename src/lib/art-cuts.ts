@@ -9,7 +9,7 @@ import { Env, nowIso } from "./util";
 
 /** The states that have a stored picture. */
 export const STORED = ["done", "edge"];
-/** The states a drawing fails its cut with: the drawing is redrawn once (art.ts), as for a failed look. `unsupported` (a format the cutter cannot
+/** The states a drawing fails its cut with: the draw says so (art.ts), as for a failed look; nothing redraws it by itself. `unsupported` (a format the cutter cannot
  * read, e.g. WebP) is not one: another draw in the same format could not do better, so it would only spend a second model call. */
 export const CUT_FAILED = ["nopage", "thin", "edge"];
 export type Cut = { state: string; stance?: any; cleared?: number; figure?: number };

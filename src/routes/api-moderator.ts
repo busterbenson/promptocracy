@@ -25,12 +25,14 @@
 //                                                deploying. seq is the order the moderator applied them in (1..n, each
 //                                                once); the enactment follows it (107.2). builds (a game whose rules have 803.2): one
 //                                                outcome per Building ticket, src/lib/builds.js readBuilds; none for a ticket that isn't.
+//   POST /<slug>/api/moderator/catalog-art  {entry: {id, name, kind, madeBy, attrs}, force?}: draws ONE catalog entry that has no drawing (rule 701.6), awaited; answers {id, key, prompt, look, verdict, reason, existing}
 //   GET  /<slug>/api/moderator/carry?numbers=20,27,28    what putting those not-applied proposals back to passed would do (each one's check, and a renumber of a new rule whose number is taken)
 //   POST /<slug>/api/moderator/carry   {numbers, apply?}  puts them back to passed so the next night applies them first, no new vote (src/lib/carry.js); dry run unless apply: true
 //   POST /<slug>/api/moderator/notice  {body}            one plain sentence in History from the moderator (an operator's rule commit, which no vote made)
 //   GET pending's job also lists `builds` there: every Building ticket in queue order (src/lib/builds.js pendingBuilds).
 import { KEEP_STATES, keepNewest, unkeptTickets } from "../lib/art";
 import { ensureCut, uncut } from "../lib/art-cuts";
+import { catalogArt } from "../lib/catalog-art";
 import { cutCandidates } from "../lib/cut-sweep";
 import { catalogFor } from "./api-catalog";
 import { publicEntriesFor } from "../lib/pending-entries";
@@ -407,6 +409,9 @@ export const keepDrawings = async (ctx: Ctx) => {
   for (const t of rows) for (const r of await keepNewest(ctx.env, game, t, nowMs)) results.push({ ticket: `W${t.number}`, ...r });
   return json({ kept: results });
 };
+
+/** Draws one catalog entry that has no drawing (the night's catalog-art pass, scripts/catalog-art.mjs): src/lib/catalog-art.ts. @rule 701.6 */
+export const catalogArtRoute = async (ctx: Ctx) => (await authorized(ctx)) ? catalogArt(ctx) : unauthorized();
 
 /** The most drawings one cut-drawings call cuts: a cut is about 0.3 s of CPU in a Worker, so a request stays far inside its limit. */
 const CUT_BATCH = 10;

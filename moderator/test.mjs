@@ -3,6 +3,7 @@
 // `claude -p` (moderator/fake-claude.mjs). Nothing here reaches GitHub, Cloudflare or a model.
 //   node moderator/test.mjs
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
@@ -10,6 +11,8 @@ import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
 import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
 import { checkRulebook, interpretedTags } from "../src/engine/rulesmd.js";
+import { catalogArtPass, entryToSend, lackingArt, reportOf } from "./catalog-art.mjs";
+import { run as backfill } from "../scripts/catalog-art.mjs";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${detail ? `\n     ${detail}` : ""}`); } };
@@ -138,6 +141,8 @@ async function fakeWorker(state) {
       job.status = "deploying"; job.commit_sha = b.sha;
       return send(200, { status: "deploying" });
     }
+    // the Worker's catalog-art route (rule 701.6): state.catalogArt(entry, nth) answers {status, body}; every request is kept in state.artCalls
+    if (req.method === "POST" && req.url === "/g/api/moderator/catalog-art") { const b = JSON.parse(body); (state.artCalls ??= []).push(b); const r = state.catalogArt?.(b.entry, state.artCalls.length) ?? { status: 404, body: {} }; return send(r.status, r.body); }
     send(404, {});
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -153,7 +158,7 @@ async function night({ scenario, state, opts = {} }) {
   const w = await fakeWorker(state);
   const deploys = [], cases = [], sleeps = [];
   const stateDir = opts.stateDir ?? join(repo.base, "state"), notifyDir = join(repo.base, "notify");
-  const run = () => runOnce({ slug: "g", libraryDir: opts.libraryDir ?? join(TMP, "no-library"), api: w.api, token: TOKEN, repoUrl: repo.bare, stateDir, notifyDir, claude: claude.cmd, deploy: async (d) => { if (opts.deployFails) throw new Error("the deploy trigger answered 503"); deploys.push(d); }, openAuditPr: async (c) => cases.push(c), audit: opts.audit ?? true, watch: opts.watch, sleep: async (ms) => { sleeps.push(ms); opts.tick?.(ms); }, now: opts.now });
+  const run = () => runOnce({ slug: "g", libraryDir: opts.libraryDir ?? join(TMP, "no-library"), api: w.api, token: TOKEN, repoUrl: repo.bare, stateDir, notifyDir, claude: claude.cmd, catalogArt: opts.catalogArt ?? false, catalogArtMax: opts.catalogArtMax, catalogArtMinLeftMs: opts.catalogArtMinLeftMs, deploy: async (d) => { if (opts.deployFails) throw new Error("the deploy trigger answered 503"); deploys.push(d); }, openAuditPr: async (c) => cases.push(c), audit: opts.audit ?? true, dryRun: opts.dryRun, watch: opts.watch, sleep: async (ms) => { sleeps.push(ms); opts.tick?.(ms); }, now: opts.now });
   const r = opts.twice ? await Promise.all([run(), run()]) : await run();
   await w.stop();
   const notes = existsSync(notifyDir) ? readdirSync(notifyDir) : [];
@@ -1382,6 +1387,118 @@ section("M2: every passed item lands (rule 107.10): the landing ladder, the last
   // the same finish with no tag is refused by the scope check (and never lands)
   const t4 = await night({ scenario: { build: { W2: { ...finishing, ops: [{ replace: ["RULES.md", "## 900. Actions", `### ${FR} Flowers [m]\n**${FR}.1** ${CUT} what its scent says.\n\n## 900. Actions`] }, ...finishing.ops.slice(1)] } } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: CUT }], { title: "Flower" })] }) } });
   check("M2 build: the same finish with no tag fails the scope check", t4.claims[0]?.builds?.[0]?.outcome === "failed" && /must end in \[interpreted: W2\]/.test(t4.claims[0].builds[0].reason ?? "") , J(t4.claims[0]?.builds));
+}
+});
+
+section("catalog art: every entry gets a drawing (rule 701.6)", async () => {
+// ---- catalog art (rule 701.6) -----------------------------------------------------------------------------------------
+// The night's pass asks the Worker (here a stand-in route: state.catalogArt) to draw each entry that came into catalog.json with no drawing, one at a
+// time, and commits the result on its own, after the proposal's commit (which stays an append). Nothing here reaches a model or the real Worker.
+console.log("catalog art");
+const KEY = (name) => createHash("sha256").update(name).digest("hex");
+const drawn = (verdict = "passed", reason = "") => (entry) => ({ status: 200, body: { id: entry.id, key: KEY(entry.name), prompt: `A drawing of ${entry.name}.`, look: `how ${entry.name} looks`, verdict, reason, existing: false } });
+const append = (entries) => [{ replace: ["RULES.md", "gets 10 points when it is applied", "gets 15 points when it is applied"] }, { replace: ["rules/401.ts", "proposal.player, 10,", "proposal.player, 15,"] }, { replace: ["rules/401.test.ts", "delta: 10,", "delta: 15,"] }, { write: ["catalog.json", `${J(entries, null, 2)}\n`] }];
+const CLOAK = { id: "I1", name: "Invisible cloak", kind: "item", attrs: {}, madeBy: "P4" };
+const CHEST = { id: "S1", name: "Treasure Chest", kind: "structure", attrs: { size: "1x1" }, madeBy: "P4" };
+const proposal = (extra = {}) => ({ scenario: { apply: { 4: { action: "ops", ops: append([CLOAK, CHEST]) } } }, state: { job: job([P(4, "401", { after_text: "A player whose proposal passes and is applied gets 15 points when it is applied (rule 107)." })]), ...extra }, opts: { audit: false } });
+const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
+
+// the pieces
+{
+  const cat = [{ id: "C1", name: "Blob", kind: "creature", attrs: {} }, { id: "T1", name: "Grass", kind: "tile", art: { saved: [{ key: KEY("g") }], default: KEY("g") }, madeBy: "W1" }, { ...CLOAK }, { id: "S2", name: "Wall", kind: "structure", art: { saved: [], default: null }, madeBy: "W3" }];
+  const { todo, skipped } = lackingArt(cat);
+  check("catalog art: the entries lacking a drawing are the ones a proposal or a ticket made (an empty saved list counts as none); the starter (no madeBy) is skipped, one with a drawing is left alone", J(todo.map((e) => e.id)) === J(["I1", "S2"]) && J(skipped.map((e) => e.id)) === J(["C1"]));
+  check("catalog art: only identity and attrs are sent for an entry, never its flavor, art or day", J(entryToSend({ ...CHEST, flavor: { look: "x" }, art: {}, day: 3 })) === J({ id: "S1", name: "Treasure Chest", kind: "structure", madeBy: "P4", attrs: { size: "1x1" } }));
+  check("catalog art: the report says what was kept with a failed look, what was not drawn and what waits; nothing to say is empty", reportOf({ drawn: [{ id: "I1", name: "Cloak", verdict: "failed", reason: "The drawing did not pass the check: has a face." }, { id: "I2", name: "Hat", verdict: "passed", reason: "" }], failed: [{ id: "S1", name: "Chest", error: "over budget" }], deferred: ["I9"] }) === "I1 Cloak: drawn, kept, but it failed its look (The drawing did not pass the check: has a face).\nS1 Chest: not drawn (over budget); the next night asks again.\nWaiting for the next night: I9." && reportOf({ drawn: [{ id: "I2", name: "Hat", verdict: "passed", reason: "" }], failed: [], deferred: [] }) === "");
+}
+{
+  // the pass on a repo of its own: the checks refuse the result, so catalog.json is put back and nothing is committed
+  const repo = gameRepo(), dir = join(repo.base, "work");
+  g(["clone", "-q", repo.bare, dir], repo.base);
+  writeFileSync(join(dir, "catalog.json"), `${J([CLOAK], null, 2)}\n`); g(["add", "-A"], dir); g(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "P4: a cloak"], dir);
+  const gg = (args, cwd) => g(args, cwd);
+  const refused = await catalogArtPass({ dir, call: async (e) => drawn()(e), git: (a, cwd) => gg(["-c", "user.name=t", "-c", "user.email=t@t", ...a], cwd), check: () => ({ ok: false, out: "the catalog failed a check" }) });
+  check("catalog art: when the checks refuse the catalog with its drawing, catalog.json is put back as it was, nothing is committed, and every entry is reported as failed", !refused.commit && /refused/.test(refused.error) && refused.failed.length === 1 && !/"art"/.test(readFileSync(join(dir, "catalog.json"), "utf8")) && g(["log", "--format=%s", "-1"], dir).trim() === "P4: a cloak", J(refused));
+  const dry = await catalogArtPass({ dir, call: async () => { throw new Error("must not be called"); }, git: gg, check: () => ({ ok: true }), dryRun: true });
+  check("catalog art: a dry run asks nothing and writes nothing, and lists what it would draw", J(dry.would) === J([{ id: "I1", name: "Invisible cloak", kind: "item", madeBy: "P4" }]) && !/"art"/.test(readFileSync(join(dir, "catalog.json"), "utf8")));
+}
+
+// the night
+{
+  const t = await night({ ...proposal({ catalogArt: drawn() }), opts: { audit: false, catalogArt: true } });
+  const top = log(t.repo.bare), cat = mainCatalog(t), before = mainCatalog(t, "main~1");
+  check("catalog art: a proposal that adds an item and a structure lands in two commits: its own (an append, no art) and then 'Catalog art: I1, S1'", t.r.status === "claimed" && /^Catalog art: I1, S1$/.test(top[0]) && /^P4: /.test(top[1]) && before.length === 2 && before.every((e) => !e.art) && catalogAppendProblems([], before, "P4").length === 0, J([top.slice(0, 3), t.r]));
+  check("catalog art: each entry then has its drawing (key, prompt, default) and its look line; name, kind, attrs, madeBy and the night's day are untouched", J(cat.map((e) => [e.id, e.name, e.kind, e.madeBy, e.day, e.attrs, e.art, e.flavor])) === J([CLOAK, CHEST].map((e, i) => [e.id, e.name, e.kind, e.madeBy, 1, e.attrs, { saved: [{ key: KEY(e.name), prompt: `A drawing of ${e.name}.` }], default: KEY(e.name) }, { look: `how ${e.name} looks` }])), J(cat));
+  check("catalog art: the Worker was asked once per entry, one at a time, in catalog order, with the entry's identity and attrs (the size as the proposal wrote it) and nothing else", J(t.state.artCalls) === J([CLOAK, CHEST].map((e) => ({ entry: { id: e.id, name: e.name, kind: e.kind, madeBy: "P4", attrs: e.attrs } }))), J(t.state.artCalls));
+  const trailer = g(["log", "-1", "--format=%B", "main"], t.repo.bare);
+  check("catalog art: the commit carries the Catalog-Art trailer; the claim is for the head (the art commit), the day tag is there too, and the deploy is for it", /^Catalog-Art: I1,S1$/m.test(trailer) && t.claims[0]?.sha === g(["rev-parse", "main"], t.repo.bare).trim() && g(["rev-parse", "day-1^{commit}"], t.repo.bare).trim() === t.claims[0].sha && t.deploys[0]?.sha === t.claims[0].sha, J([t.claims[0], t.deploys]));
+  check("catalog art: nothing to report (both passed): no notification; the night log has the pass", !t.notes.some((n) => /catalog-art/.test(n)) && J(nightLines(t, "catalog_art_pass")[0]?.drawn) === J(["I1", "S1"]), J(nightLines(t, "catalog_art_pass")));
+}
+{
+  // a draw that fails leaves its entry as it was, the other is drawn, the night is claimed, and the failure is told once
+  const t = await night({ ...proposal({ catalogArt: (e) => (e.id === "I1" ? { status: 502, body: { error: "The image model had an error and drew nothing." } } : drawn("failed", "The drawing did not pass the check: has a face.")(e)) }), opts: { audit: false, catalogArt: true } });
+  const cat = mainCatalog(t), note = t.notes.find((n) => /catalog-art/.test(n)), text = note ? readFileSync(join(t.notifyDir, note), "utf8") : "";
+  check("catalog art: an entry the Worker could not draw is left unedited and the other is drawn (a failed look is kept); the night is still claimed", t.r.status === "claimed" && !cat[0].art && cat[1].art?.default === KEY("Treasure Chest") && /^Catalog art: S1$/.test(log(t.repo.bare)[0]), J([t.r, cat]));
+  check("catalog art: the notification says which entry was not drawn and which was kept with a failed look, in plain words", /I1 Invisible cloak: not drawn \(The image model had an error/.test(text) && /S1 Treasure Chest: drawn, kept, but it failed its look \(The drawing did not pass the check: has a face\)/.test(text), text);
+}
+{
+  // a wrong token or an exhausted budget is the same for every entry: ask no more
+  const t = await night({ ...proposal({ catalogArt: () => ({ status: 503, body: { error: "The game is over its month's model budget; nothing was drawn." } }) }), opts: { audit: false, catalogArt: true } });
+  check("catalog art: over budget (503) on the first entry stops the pass: one request, nothing drawn, both entries wait, the night is claimed with no art commit", t.state.artCalls.length === 1 && t.r.status === "claimed" && !/^Catalog art/.test(log(t.repo.bare)[0]) && mainCatalog(t).every((e) => !e.art) && J(nightLines(t, "catalog_art_pass")[0]?.deferred) === J(["S1"]), J(nightLines(t, "catalog_art_pass")));
+}
+{
+  // the draw cap and the time left
+  const t = await night({ ...proposal({ catalogArt: drawn() }), opts: { audit: false, catalogArt: true, catalogArtMax: 1 } });
+  check("catalog art: at most the cap's worth of drawings a night; the rest wait (and are named in the log)", t.state.artCalls.length === 1 && mainCatalog(t)[0].art && !mainCatalog(t)[1].art && J(nightLines(t, "catalog_art_pass")[0]?.deferred) === J(["S1"]));
+  const t2 = await night({ ...proposal({ catalogArt: drawn() }), opts: { audit: false, catalogArt: true, catalogArtMinLeftMs: 99 * 3600_000 } });
+  check("catalog art: with less time left than a draw needs before the claim, nothing is asked", (t2.state.artCalls ?? []).length === 0 && t2.r.status === "claimed" && mainCatalog(t2).every((e) => !e.art));
+  const t3 = await night({ ...proposal({ catalogArt: drawn() }), opts: { audit: false, catalogArt: true, dryRun: true } });
+  check("catalog art: a dry run of the night asks the Worker nothing and writes no art", (t3.state.artCalls ?? []).length === 0 && t3.r.status === "dry-run");
+  const t4 = await night({ ...proposal({ catalogArt: drawn() }) });
+  check("catalog art: off in the harness by default (the other sections' catalogs are not touched by it); the entries stay as the proposal wrote them", (t4.state.artCalls ?? []).length === 0 && mainCatalog(t4).every((e) => !e.art));
+}
+{
+  // earlier entries: one already drawn is not asked for again, and the starter is never drawn
+  const repo = gameRepo(), seed = join(repo.base, "seed2");
+  g(["clone", "-q", repo.bare, seed], repo.base);
+  writeFileSync(join(seed, "catalog.json"), `${J([{ id: "C1", name: "Blob", kind: "creature", attrs: {} }, { id: "I1", name: "Flower", kind: "item", attrs: {}, art: { saved: [{ key: KEY("f") }], default: KEY("f") }, madeBy: "W4", day: 1 }], null, 2)}\n`);
+  g(["add", "-A"], seed); g(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "earlier"], seed); g(["push", "-q", "origin", "main"], seed);
+  const t = await night({ scenario: { apply: { 4: { action: "ops", ops: append([{ id: "C1", name: "Blob", kind: "creature", attrs: {} }, { id: "I1", name: "Flower", kind: "item", attrs: {}, art: { saved: [{ key: KEY("f") }], default: KEY("f") }, madeBy: "W4", day: 1 }, { id: "I2", name: "Umbrella", kind: "item", attrs: {}, madeBy: "P4" }]) } } }, state: { job: job([P(4, "401", { after_text: "A player whose proposal passes and is applied gets 15 points when it is applied (rule 107)." })]), catalogArt: drawn() }, opts: { audit: false, repo, catalogArt: true } });
+  check("catalog art: only the new entry is asked for: the starter creature (no madeBy) and the entry that already has its drawing are left alone", t.state.artCalls?.length === 1 && t.state.artCalls[0].entry.id === "I2" && mainCatalog(t).find((e) => e.id === "C1").art === undefined && mainCatalog(t).find((e) => e.id === "I1").art.saved[0].key === KEY("f"), J(t.state.artCalls));
+}
+{
+  // the operator's backfill (scripts/catalog-art.mjs): the same pass, by hand, on the game's repo
+  const seedRepo = (entries) => {
+    const repo = gameRepo(), seed = join(repo.base, "seed3");
+    g(["clone", "-q", repo.bare, seed], repo.base);
+    writeFileSync(join(seed, "catalog.json"), `${J(entries, null, 2)}\n`);
+    g(["add", "-A"], seed); g(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "earlier nights"], seed); g(["push", "-q", "origin", "main"], seed);
+    g(["tag", "day-1"], seed); g(["push", "-q", "origin", "day-1"], seed);
+    return repo;
+  };
+  const BLOB = { id: "C1", name: "Blob", kind: "creature", attrs: {} };
+  const old = [BLOB, { ...CLOAK, madeBy: "P2", day: 1 }, { ...CHEST, madeBy: "P3", day: 1 }];
+  const repo = seedRepo(old), state = { job: null, catalogArt: drawn() }, w = await fakeWorker(state), stateDir = join(repo.base, "state"), deploys = [];
+  const go = (o = {}) => backfill({ slug: "g", api: w.api, token: TOKEN, repoUrl: repo.bare, stateDir, deploy: async (d) => { if (o.deployFails) throw new Error("the deploy trigger answered 503"); deploys.push(d); }, ...o });
+  const head0 = g(["rev-parse", "main"], repo.bare).trim();
+  const dry = await go();
+  check("catalog art script: the dry run lists the entries without a drawing and the starter it leaves alone, asks the Worker nothing and changes nothing on main", J(dry.would.map((e) => e.id)) === J(["I1", "S1"]) && J(dry.skipped) === J(["C1"]) && (state.artCalls ?? []).length === 0 && g(["rev-parse", "main"], repo.bare).trim() === head0);
+  state.job = { day: 2, status: "processing" };
+  const busy = await go({ apply: true }).catch((e) => e);
+  check("catalog art script: --apply refuses while a night is in progress, asking nothing", busy instanceof Error && /night is in progress/.test(busy.message) && (state.artCalls ?? []).length === 0);
+  state.job = null;
+  const one = await go({ apply: true, only: ["S1"] });
+  check("catalog art script: --only draws just those entries (one request), commits them, pushes main, tags the revision day-1.1 at that commit and triggers its deploy", J(state.artCalls.map((c) => c.entry.id)) === J(["S1"]) && J(one.drawn.map((d) => d.id)) === J(["S1"]) && /^Catalog art: S1$/.test(log(repo.bare)[0]) && one.tag === "day-1.1" && g(["rev-parse", "day-1.1^{commit}"], repo.bare).trim() === g(["rev-parse", "main"], repo.bare).trim() && J(deploys) === J([{ slug: "g", day: 1, sha: one.sha }]) && one.deployed === true, J([one, deploys]));
+  const st = JSON.parse(readFileSync(join(stateDir, "g.state.json"), "utf8"));
+  check("catalog art script: the deploy is written down before it is asked for and cleared once it was: state has deployed = the commit and no pendingDeploy", st.deployed === one.sha && !st.pendingDeploy, J(st));
+  const rest = await go({ apply: true });
+  check("catalog art script: a second --apply draws what is left (I1 only: S1 has its drawing now), as day-1.2", J(rest.drawn.map((d) => d.id)) === J(["I1"]) && rest.tag === "day-1.2" && (await go()).would.length === 0);
+  const repo2 = seedRepo(old);
+  const w2 = await fakeWorker({ job: null, catalogArt: drawn() });
+  const failed = await backfill({ slug: "g", api: w2.api, token: TOKEN, repoUrl: repo2.bare, apply: true, stateDir: join(repo2.base, "state"), deploy: async () => { throw new Error("the deploy trigger answered 503"); } });
+  const st2 = JSON.parse(readFileSync(join(repo2.base, "state", "g.state.json"), "utf8"));
+  check("catalog art script: a deploy that cannot be triggered stays pending for the moderator's next run (written in its state), the commit and the tag are pushed anyway, and it says so", failed.deployed === false && /503/.test(failed.deployError) && st2.pendingDeploy?.tag === "day-1.1" && g(["rev-parse", "day-1.1^{commit}"], repo2.bare).trim() === failed.sha, J([failed, st2]));
+  await w.stop(); await w2.stop();
 }
 });
 
