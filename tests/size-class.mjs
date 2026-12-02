@@ -57,6 +57,7 @@ console.log("creatures: the class sets the height, in a player's piece's heights
   check("its z sits at its figure's top right, so it follows the class too", z.y > creatureZ({ art: A, scale: "large", cut: { art: `${A}/cut`, stance: CAT } }).y, J(z));
   const tops = SIZE_CLASSES.map((c) => creatureArtTop({ art: A, scale: c, cut: { art: `${A}/cut`, stance: DOG } }));
   check("the fitted view can take in a creature's picture: its top is above its tile's centre, higher for a bigger class, and none before it is cut", tops.every((v, i) => v < 0 && (i === 0 || v < tops[i - 1])) && creatureArtTop({ art: A }) === null && creatureArtTop(null) === null, J(tops));
+  check("a cut creature with no class has the top it always had (the old scale): its picture's top is cy times the floor-ellipse scale above its tile's centre", Math.abs(creatureArtTop({ art: A, cut: { art: `${A}/cut`, stance: DOG } }) + DOG.cy * Math.min(14 / DOG.rx, HEIGHT * 1.2 / (DOG.front - DOG.top))) < 1e-9);
   const none = creatureScale({}, DOG);
   check("a creature with no class (the Blob, every creature drawn before) is sized as it always was: floor ellipse 14 wide at most, no taller than 1.2 pieces", Math.abs(none - Math.min(14 / DOG.rx, HEIGHT * 1.2 / (DOG.front - DOG.top))) < 1e-12 && creatureScale({ scale: "big" }, DOG) === none);
 }
