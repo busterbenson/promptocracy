@@ -4,9 +4,8 @@
 // own building blocks (makePicture, ensureCut, the check) and shares none of its tables: no ticket, so no art_refs or art_draws row; the picture is
 // stored saved (art/<hash>) because nothing is a draft here. One draw, one look: a drawing that fails its look is KEPT and reported (Buster, 2026-12-01),
 // never redrawn by itself; the operator's `force` is the only redo.
-import { artCostMicro, artKey, isNano, DRAWING_STALE_MS, REWRITE_MODEL, REWRITE_TIMEOUT_MS, plainReason, sha256Hex } from "./art.js";
+import { artCostMicro, artKey, isNano, DRAWING_STALE_MS, MAX_PROMPT, REWRITE_MODEL, REWRITE_TIMEOUT_MS, plainReason, sha256Hex } from "./art.js";
 import { CHECK_FAILED, CUT_JUDGED, makePicture, modelOf, overBudget } from "./art";
-import { MAX_PROMPT } from "./art.js";
 import { rewriteFor } from "./art-check";
 import { CUT_FAILED, ensureCut } from "./art-cuts";
 import { callModel, logCall } from "./agent";
@@ -69,7 +68,7 @@ const replyOf = (row: any, extra: any = {}) => ({
  * A forced redraw may carry `note` (the operator's words on what to change, at most MAX_OPERATOR_NOTE characters; `prompt` is the entry's current art prompt, which the
  * moderator reads from the catalog): the entry's new art prompt is then the player's Redraw rewrite (`rewriteFor`, rule 801.11) of that prompt (else the row's last one,
  * else the writer's) with the note, drawn instead of the writer's. The note goes to the rewrite's question and nowhere else: it is not stored, not logged and not echoed;
- * a rewrite that fails draws nothing (502). @rule 701.6, 801.11
+ * a rewrite that fails draws nothing (502). Notes do not stack: each starts from the prompt SENT (the committed drawing's), so two notes to combine go in one. @rule 701.6, 801.11
  */
 export async function catalogArt(ctx: Ctx): Promise<Response> {
   const { env } = ctx, game = ctx.data.game!;
