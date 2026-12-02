@@ -9,6 +9,9 @@
 //   node scripts/catalog-art.mjs <slug> --apply               draws them (one request each, about 30 s), commits "Catalog art: ..." to the game repo's
 //                                                            main, tags the revision day-N.K and triggers the deploy: THE LIVE GAME'S BUNDLE CHANGES.
 //   node scripts/catalog-art.mjs <slug> --apply --only I2,S3  only those entries
+//   node scripts/catalog-art.mjs <slug> --apply --stage DIR   draws them and saves each picture to DIR/<id>.png to LOOK AT, then stops: nothing is committed,
+//                                                            tagged or deployed. The Worker remembers each drawing, so the plain --apply that follows
+//                                                            commits exactly those pictures (it asks again, and an entry already drawn costs nothing).
 //
 // Run it by hand, once, after the pictures have been looked at (they are in the bucket the moment they are drawn, but nobody sees one until the deploy
 // names it: the art route serves a hash only when a bundled catalog.json does). It refuses to --apply while a night is in progress. A draw that failed
@@ -30,7 +33,7 @@ const envKey = (base, slug) => `${base}_${slug.toUpperCase().replace(/-/g, "_")}
  * The pass on a fresh clone of the game's main. Returns {would, skipped} for a dry run; for --apply {drawn, failed, deferred, skipped, commit, tag, deployed}.
  * `deploy` and `fetchFn` are the test's. Nothing is pushed unless something was drawn and committed. @rule 701.6
  */
-export async function run({ slug, api, token, repoUrl, apply = false, only = null, stateDir, deploy = triggerDeploy, fetchFn = fetch }) {
+export async function run({ slug, api, token, repoUrl, apply = false, only = null, stage = null, stateDir, deploy = triggerDeploy, fetchFn = fetch }) {
   const base = `${api.replace(/\/+$/, "")}/${slug}/api/moderator`;
   const call = async (path, method, body, ms = 20_000) => {
     const r = await fetchFn(`${base}/${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(ms) });
@@ -45,7 +48,18 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
   try {
     const dir = join(work, "game");
     git(["clone", "-q", "--branch", "main", "--", repoUrl, dir], work);
-    const r = await catalogArtPass({ dir, call: (entry) => call("catalog-art", "POST", { entry }, CALL_TIMEOUT_MS), git, check: (d) => checkGame(d, "catalog art"), dryRun: !apply, max: 50, minLeftMs: 0, only });
+    const r = await catalogArtPass({ dir, call: (entry) => call("catalog-art", "POST", { entry }, CALL_TIMEOUT_MS), git, check: (d) => checkGame(d, "catalog art"), dryRun: !apply, max: 50, minLeftMs: 0, only, stage: !!stage });
+    if (apply && stage) {
+      // the pictures, to look at: the Worker serves each stored one to the bearer token only
+      mkdirSync(stage, { recursive: true });
+      for (const d of r.drawn) {
+        const pic = await fetchFn(`${base}/catalog-art/${d.id}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30_000) });
+        if (!pic.ok) throw new Error(`the picture of ${d.id} answered ${pic.status}`);
+        d.file = join(stage, `${d.id}.png`);
+        writeFileSync(d.file, Buffer.from(await pic.arrayBuffer()));
+      }
+      return { ...r, staged: true, tag: null, deployed: false };
+    }
     if (!apply) return r;
     if (!r.commit) return { ...r, tag: null, deployed: false };
     // main, then the revision tag, then the deploy: the same order the moderator's reconcile uses (written down BEFORE the tag is pushed, so a failed trigger is retried by its next run)
@@ -72,27 +86,29 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2), slug = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--only");
+  const args = process.argv.slice(2), slug = args.find((a) => !a.startsWith("--") && !["--only", "--stage"].includes(args[args.indexOf(a) - 1]));
   if (!slug) { console.error("usage: catalog-art.mjs <slug> [--apply] [--only I2,S3]"); process.exit(2); }
   const token = process.env[envKey("PROMPTOCRACY_MODERATOR_TOKEN", slug)];
   if (!token) { console.error(`no ${envKey("PROMPTOCRACY_MODERATOR_TOKEN", slug)} in the environment`); process.exit(2); }
   const repo = JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games?.[slug]?.repo;
   const repoUrl = process.env[envKey("PROMPTOCRACY_GAME_REPO", slug)] || (repo && `https://github.com/${repo}.git`);
   if (!repoUrl) { console.error(`${slug} is not in games.manifest.json`); process.exit(2); }
-  const apply = args.includes("--apply"), oi = args.indexOf("--only"), only = oi >= 0 ? String(args[oi + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null;
+  const apply = args.includes("--apply"), si = args.indexOf("--stage"), stage = si >= 0 ? resolve(String(args[si + 1] ?? "")) : null, oi = args.indexOf("--only"), only = oi >= 0 ? String(args[oi + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null;
+  if (si >= 0 && (!apply || !args[si + 1] || args[si + 1].startsWith("--"))) { console.error("--stage needs --apply and a folder, like --apply --stage ./pictures"); process.exit(2); }
   if (oi >= 0 && !only?.length) { console.error("--only needs entry ids, like I2,S3"); process.exit(2); }
   const stateDir = process.env.MODERATOR_STATE_DIR || join(homedir(), "chalantbot", "logs", "promptocracy-moderator");
   try {
-    const r = await run({ slug, api: process.env.PROMPTOCRACY_API || "https://promptocracy.us", token, repoUrl, apply, only, stateDir });
+    const r = await run({ slug, api: process.env.PROMPTOCRACY_API || "https://promptocracy.us", token, repoUrl, apply, only, stage, stateDir });
     if (!apply) {
       const lines = r.would.map((e) => `would draw ${e.id} ${e.name} (${e.kind}, made by ${e.madeBy})`);
       console.log(lines.length ? lines.join("\n") : "nothing to draw: every entry has a drawing");
       if (r.skipped.length) console.log(`\nleft alone (no madeBy: the starter's own look on the board): ${r.skipped.join(", ")}`);
       if (lines.length) console.log("\ndry run: nothing was asked and nothing written. Run again with --apply to draw them, commit, tag and deploy.");
     } else {
-      for (const d of r.drawn) console.log(`drawn ${d.id} ${d.name}: ${d.key.slice(0, 12)} ${d.verdict}${d.reason ? ` (${d.reason})` : ""}`);
+      for (const d of r.drawn) console.log(`drawn ${d.id} ${d.name}: ${d.key.slice(0, 12)} ${d.verdict}${d.reason ? ` (${d.reason})` : ""}${d.file ? `\n  picture: ${d.file}` : ""}`);
       const said = reportOf(r); if (said) console.log(`\n${said}`);
-      console.log(r.commit ? `\ncommitted ${r.commit.slice(0, 8)} to main; revision ${r.tag}; ${r.deployed ? "deploy triggered" : `deploy NOT triggered (${r.deployError ?? "no commit"}): the moderator's next run will trigger it`}` : "\nnothing was committed");
+      if (r.staged) console.log("\nstaged: nothing was committed, tagged or deployed. Look at the pictures, then run --apply again (without --stage) to commit and deploy these same drawings.");
+      else console.log(r.commit ? `\ncommitted ${r.commit.slice(0, 8)} to main; revision ${r.tag}; ${r.deployed ? "deploy triggered" : `deploy NOT triggered (${r.deployError ?? "no commit"}): the moderator's next run will trigger it`}` : "\nnothing was committed");
     }
   } catch (e) { console.error(`catalog-art: ${e.message}`); process.exit(1); }
 }

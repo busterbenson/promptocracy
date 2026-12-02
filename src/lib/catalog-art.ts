@@ -107,3 +107,15 @@ export async function catalogArt(ctx: Ctx): Promise<Response> {
     return fail(drew ? "could not store it" : String(err?.message || "error"), err?.billed === true);
   }
 }
+
+/**
+ * GET /<slug>/api/moderator/catalog-art/<id>: the stored picture of a drawn entry (bearer token), so the operator can look at it BEFORE the entry's
+ * art is committed (nothing public serves it until a bundled catalog.json names it). 404 when the entry has no drawing. @rule 701.6
+ */
+export async function catalogArtPicture(ctx: Ctx, id: string): Promise<Response> {
+  const row: any = await ctx.env.DB.prepare("SELECT hash FROM catalog_art WHERE game_id = ? AND entry_id = ? AND state = 'done'").bind(ctx.data.game!.id, id).first();
+  const o = row?.hash ? await ctx.env.ART.get(artKey(row.hash)) : null;
+  const type = o?.httpMetadata?.contentType;
+  if (!o || !type) return json({ error: "No drawing for that entry." }, 404);
+  return new Response(o.body, { headers: { "content-type": type, "cache-control": "private, no-store", "content-security-policy": "default-src 'none'; sandbox" } });
+}

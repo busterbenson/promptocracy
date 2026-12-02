@@ -92,6 +92,10 @@ try {
   check("force redraws a drawn entry (the operator's redo): a different picture, the row follows it", forced.status === 200 && forced.data.existing === false && forced.data.key !== renamed.data.key && rowOf("S3").hash === forced.data.key && calls("art").length === 3);
   d1(state, "INSERT INTO dev_controls (key, value) VALUES ('clock', '2026-11-10T19:00:00.000Z') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
 
+  const pic = (id, token = TOKEN) => fetch(`${srv.base}/kn/api/moderator/catalog-art/${id}`, { headers: token ? { authorization: `Bearer ${token}` } : {}, signal: AbortSignal.timeout(30000) });
+  const got = await pic("S3"), bytes = Buffer.from(await got.arrayBuffer());
+  check("the stored picture of a drawn entry is served to the moderator's token (to look at before it is committed), as the bytes the key names; no token is 401, an entry with no drawing is 404, an id that is not an entry id is not a route", got.status === 200 && got.headers.get("content-type") === "image/png" && sha(bytes) === forced.data.key && (await pic("S3", null)).status === 401 && (await pic("I9")).status === 404 && (await pic("x")).status === 404);
+
   console.log("a ticketless drawing is safe from the daily sweep");
   const cron = await fetch(`${srv.base}/__scheduled?cron=15+3+*+*+*`, { signal: AbortSignal.timeout(30000) }); await cron.text();
   check("the sweep cron runs and leaves the entry's picture, its cut and its objects row (it only ever looks at the hashes of tickets it sweeps)", cron.status === 200 && !!r2Get(state, artKey(forced.data.key)) && d1(state, `SELECT COUNT(*) AS n FROM art_objects WHERE hash = '${forced.data.key}'`)[0].n === 1);

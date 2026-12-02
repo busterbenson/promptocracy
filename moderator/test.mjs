@@ -143,6 +143,8 @@ async function fakeWorker(state) {
     }
     // the Worker's catalog-art route (rule 701.6): state.catalogArt(entry, nth) answers {status, body}; every request is kept in state.artCalls
     if (req.method === "POST" && req.url === "/g/api/moderator/catalog-art") { const b = JSON.parse(body); (state.artCalls ??= []).push(b); const r = state.catalogArt?.(b.entry, state.artCalls.length) ?? { status: 404, body: {} }; return send(r.status, r.body); }
+    const pic = /^\/g\/api\/moderator\/catalog-art\/([ICTSF]\d+)$/.exec(req.url);
+    if (req.method === "GET" && pic) { state.pictureGets = [...(state.pictureGets ?? []), pic[1]]; res.setHeader("content-type", "image/png"); return res.end(Buffer.from(`PNG:${pic[1]}`)); }
     send(404, {});
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -1487,6 +1489,10 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
   const busy = await go({ apply: true }).catch((e) => e);
   check("catalog art script: --apply refuses while a night is in progress, asking nothing", busy instanceof Error && /night is in progress/.test(busy.message) && (state.artCalls ?? []).length === 0);
   state.job = null;
+  const stageDir = join(repo.base, "pictures");
+  const staged = await go({ apply: true, stage: stageDir });
+  check("catalog art script: --apply --stage draws every entry and saves each picture to the folder to look at, then stops: nothing committed, no tag, no deploy, no state written", staged.staged === true && J(staged.drawn.map((d) => d.id)) === J(["I1", "S1"]) && readFileSync(join(stageDir, "I1.png"), "utf8") === "PNG:I1" && readFileSync(join(stageDir, "S1.png"), "utf8") === "PNG:S1" && !staged.commit && deploys.length === 0 && g(["rev-parse", "main"], repo.bare).trim() === head0 && !existsSync(join(stateDir, "g.state.json")), J(staged));
+  state.artCalls = [];
   const one = await go({ apply: true, only: ["S1"] });
   check("catalog art script: --only draws just those entries (one request), commits them, pushes main, tags the revision day-1.1 at that commit and triggers its deploy", J(state.artCalls.map((c) => c.entry.id)) === J(["S1"]) && J(one.drawn.map((d) => d.id)) === J(["S1"]) && /^Catalog art: S1$/.test(log(repo.bare)[0]) && one.tag === "day-1.1" && g(["rev-parse", "day-1.1^{commit}"], repo.bare).trim() === g(["rev-parse", "main"], repo.bare).trim() && J(deploys) === J([{ slug: "g", day: 1, sha: one.sha }]) && one.deployed === true, J([one, deploys]));
   const st = JSON.parse(readFileSync(join(stateDir, "g.state.json"), "utf8"));

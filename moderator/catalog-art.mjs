@@ -38,9 +38,9 @@ export const entryToSend = (e) => ({ id: e.id, name: e.name, kind: e.kind, madeB
  * The pass. `call(entry)` asks the Worker and returns {status, body}; `left()` is the time left before the night's claim (ms); `git(args, dir)` and
  * `check(dir)` are process-day's (check returns {ok, out}). Returns {drawn: [{id, name, key, verdict, reason}], failed: [{id, name, error}],
  * deferred: [id], skipped: [id], commit: sha | null, error?: text} (error: the checks refused the result; catalog.json was put back).
- * `only` (a list of ids) limits it to those entries. With dryRun it asks nothing and writes nothing: {would: [{id, name, kind, madeBy}], skipped}. @rule 701.6
+ * `only` (a list of ids) limits it to those entries. `stage` draws (the Worker stores each picture and remembers it, so asking again later is free) but writes and commits nothing: the operator looks first. With dryRun it asks nothing and writes nothing: {would: [{id, name, kind, madeBy}], skipped}. @rule 701.6
  */
-export async function catalogArtPass({ dir, call, left = () => Infinity, git, check, log = () => {}, dryRun = false, max = MAX_DRAWS, minLeftMs = MIN_LEFT_MS, only = null }) {
+export async function catalogArtPass({ dir, call, left = () => Infinity, git, check, log = () => {}, dryRun = false, max = MAX_DRAWS, minLeftMs = MIN_LEFT_MS, only = null, stage = false }) {
   const path = join(dir, "catalog.json");
   let catalog;
   try { catalog = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : []; } catch { return { drawn: [], failed: [], deferred: [], skipped: [], commit: null, error: "catalog.json could not be read" }; }
@@ -66,7 +66,7 @@ export async function catalogArtPass({ dir, call, left = () => Infinity, git, ch
       if ([401, 503].includes(r.status)) stop = true;   // a wrong token or an exhausted budget is the same for every entry: ask no more tonight
     }
   }
-  if (!drawn.length) return { drawn, failed, deferred, skipped: skipped.map((e) => e.id), commit: null };
+  if (!drawn.length || stage) return { drawn, failed, deferred, skipped: skipped.map((e) => e.id), commit: null };
   writeFileSync(path, `${JSON.stringify(catalog, null, 2)}\n`);
   const chk = check(dir);
   if (!chk.ok) {
