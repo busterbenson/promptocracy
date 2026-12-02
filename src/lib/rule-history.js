@@ -21,7 +21,7 @@
 export const HISTORY_VERSION = 1;
 export const CLIP = 600;
 
-const clip = (t, n = CLIP) => { const s = String(t ?? ""); return s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : s; };
+const clip = (t, n = CLIP) => { const s = String(t ?? ""); if (s.length <= n) return s; const cut = s.slice(0, n - 1); return (/\s/.test(s[n - 1]) ? cut.trimEnd() : cut.replace(/\s+\S*$/, "")) + "…"; };
 const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const MARK = /\s*\[(unanimous|majority|u|m)\]\s*$/;
 const TOMB = /\[(Repealed|Moved to (\d{3}))\]/;
@@ -196,7 +196,9 @@ export function sourceOf(c) {
  * @rule 107.8
  */
 export function dayOf(c, ancestorDay) {
-  const s = DAY_IN_SUBJECT.exec(String(c.subject ?? ""));
+  // "(day N" in a subject is the night's own (a proposal's, a ticket's, a revert's); an operator's prose that happens to say "(day 3)" is not a date
+  const item = !c.first && sourceOf(c).source !== "operator";
+  const s = item ? DAY_IN_SUBJECT.exec(String(c.subject ?? "")) : null;
   if (s) return Number(s[1]);
   if (c.first || !ancestorDay) return 0;
   return ancestorDay + 1;
@@ -218,8 +220,11 @@ export function buildHistory(commits, { rulesSha } = {}) {
     // a rule that moved takes its history with it: the number it moves into starts from the history of the one it left
     const events = diffBooks(book, next).sort((x, y) => (x.moved_from ? 1 : 0) - (y.moved_from ? 1 : 0) || num(x.num, y.num));
     for (const ev of events) {
-      const carried = ev.moved_from ? (before.get(ev.moved_from) ?? []).map((e) => ({ ...e, was: e.was ?? ev.moved_from })) : null;
-      const list = carried ?? per.get(ev.num) ?? [];
+      // A number that already has a history (a different rule held it, and left or was repealed in this commit) keeps it: the moved rule's entries follow, renumbered
+      // so the revs of the number run 1..n.
+      const own = per.get(ev.num) ?? [];
+      const carried = ev.moved_from ? (before.get(ev.moved_from) ?? []).map((e, i) => ({ ...e, rev: own.length + i + 1, was: e.was ?? ev.moved_from })) : null;
+      const list = carried ? [...own, ...carried] : own;
       list.push({
         rev: list.length + 1, kind: ev.moved_from ? "moved" : ev.kind, what: ev.what, source: src.source, n: src.n, reason: src.reason, day: c.day, sha: c.sha.slice(0, 7), date: c.date,
         ...(src.votes ? { votes: src.votes } : {}), ...(ev.moved_from ? { moved_from: ev.moved_from } : {}), ...(ev.moved_to ? { moved_to: ev.moved_to } : {}),

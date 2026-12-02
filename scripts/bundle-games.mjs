@@ -35,6 +35,7 @@
 //   GAMES_GIT_BASE=url    where repos live (default https://github.com); tests point it at a local folder of bare repos
 //   GAMES_MANIFEST=file   the manifest (default games.manifest.json)
 //   BUNDLE_OUT=dir        where to write (default src/generated)
+//   RULE_HISTORY_CHECK=warn   a stale rules-history.json is logged and the history the git log gives is bundled instead of failing the build (an emergency valve)
 //   BUNDLE_SKIP_TESTS=1   skip running the tests (the wrangler dev of the test suite; the tests run them once, directly)
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -260,13 +261,15 @@ export function checkTree(dirIn, label, { starter = false, skipTests = false, st
 // The game's rule history for the bundle. `generated` is what RULES.md's git log gives ({doc}; null for a fixture that has no git). A committed
 // rules-history.json must equal it; with none committed the generated one is bundled unless `required`.
 const NO_HISTORY = { version: 1, rules_sha: null, commits: 0, rules: {} };
-export function settleRuleHistory({ label, dir, generated, required = false }) {
+export function settleRuleHistory({ label, dir, generated, required = false, warn = false, log = () => {} }) {
   const p = join(dir, HISTORY_FILE);
   const text = existsSync(p) ? readFileSync(p, "utf8") : null;
   const file = text === null ? null : readHistory(text);
   if (text !== null && !file) fail(`${label}: ${HISTORY_FILE} is not a version-1 rule history. It is generated: run \`node scripts/rule-history.mjs <game folder> --write\` and commit it.`);
   if (generated) {
     const problem = currencyProblem(generated.doc, text, { required });
+    // RULE_HISTORY_CHECK=warn: the emergency valve for a build blocked by a stale file (a hand-made tag): bundle the history the log gives, which is always right, and say so.
+    if (problem && warn) { log(`WARNING ${label}: ${problem} Bundling the history RULES.md's git log gives instead (RULE_HISTORY_CHECK=warn).`); return generated.doc; }
     if (problem) fail(`${label}: ${problem}`);
     return file ?? generated.doc;
   }
@@ -359,7 +362,8 @@ export function bundleGames(env = process.env) {
         if (!REPO.test(g?.repo ?? "") || g.repo.includes("..")) fail(`manifest repo for ${slug} must look like owner/name`);
         const f = fetchGame(slug, g.repo, base, work);
         const c = checkTree(f.dir, `${slug} (${g.repo} ${f.tag})`, { skipTests, started: f.day >= 1 });
-        const ruleHistory = settleRuleHistory({ label: `${slug} (${g.repo} ${f.tag})`, dir: f.dir, generated: f.history, required: g.ruleHistory === "required" });
+        if (g.ruleHistory !== undefined && g.ruleHistory !== "required") fail(`manifest ${slug}: ruleHistory may only be "required", not ${JSON.stringify(g.ruleHistory)}`);
+        const ruleHistory = settleRuleHistory({ label: `${slug} (${g.repo} ${f.tag})`, dir: f.dir, generated: f.history, required: g.ruleHistory === "required", warn: env.RULE_HISTORY_CHECK === "warn", log });
         if (!existsSync(join(f.dir, HISTORY_FILE))) log(`${slug}: no ${HISTORY_FILE} committed at ${f.tag}; bundling the history RULES.md's git log gives (${Object.keys(ruleHistory.rules).length} rules)`);
         entries.push({ slug, repo: g.repo, tag: f.tag, day: f.day, sha: f.sha, dir: f.dir, ...c, ruleHistory });
         log(`${slug}: ${g.repo} ${f.tag} @ ${f.sha.slice(0, 7)}, rules ${c.files.join(" ")} (${c.tests}; effects: ${c.effects.calls} hook calls checked, ${c.effects.skipped.length} skipped)`);

@@ -18,7 +18,7 @@ import { buildHistory, currencyProblem, dayOf, readHistory, serializeHistory } f
 export const HISTORY_FILE = "rules-history.json";
 
 const git = (dir, args, opts = {}) => {
-  try { return execFileSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }); }
+  try { return execFileSync("git", args, { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20, timeout: 120_000, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }); }
   catch (e) { if (opts.allowFail) return null; throw new Error(`git ${args.join(" ")} failed: ${String(e.stderr || e.message).trim().split("\n").pop()}`); }
 };
 
@@ -40,7 +40,7 @@ export function readRulesCommits(dir) {
   const revs = git(dir, ["rev-list", "--first-parent", "--reverse", "HEAD"]).split("\n").filter(Boolean);
   if (!revs.length) return [];
   // RULES.md's blob at each commit, in one call; a commit changes it when its blob differs from its parent's on the first-parent line.
-  const lines = execFileSync("git", ["cat-file", "--batch-check"], { cwd: dir, input: revs.map((r) => `${r}:RULES.md`).join("\n") + "\n", encoding: "utf8", maxBuffer: 64 << 20 }).split("\n");
+  const lines = execFileSync("git", ["cat-file", "--batch-check"], { cwd: dir, timeout: 120_000, input: revs.map((r) => `${r}:RULES.md`).join("\n") + "\n", encoding: "utf8", maxBuffer: 64 << 20 }).split("\n");
   const out = [];
   let prev = null;
   revs.forEach((sha, i) => {

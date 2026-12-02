@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { ROOT } from "./lib.mjs";
-import { buildHistory, currencyProblem, parseBook, readHistory, serializeHistory, similarity, sourceOf } from "../src/lib/rule-history.js";
+import { buildHistory, currencyProblem, dayOf, parseBook, readHistory, serializeHistory, similarity, sourceOf } from "../src/lib/rule-history.js";
 import { checkRuleHistory, generateRuleHistory, summarizeHistory } from "../scripts/rule-history.mjs";
 import { BundleError, bundleGames } from "../scripts/bundle-games.mjs";
 import { commitRuleHistory } from "../moderator/process-day.mjs";
@@ -91,6 +91,28 @@ console.log("reading the book and the commit");
   check("sourceOf: starter, proposal, ticket, revert, operator; a subject alone is enough when the trailer is missing; a merge takes its pull request's title", e("x", "", true).source === "starter" && e("P7: Add rule (day 3, 2-0)").n === "P7" && e("W2: Pancake (day 4, commission)").n === "W2" && e("Revert W2: not built (day 4)", "Reverts-Ticket: W2").source === "revert" && e("Fix 107.1").source === "operator" && e("Merge pull request #28 from a/b", "Say it once").reason === "Say it once");
 }
 
+console.log("a number that already has a history");
+{
+  // 301 "Old" is changed, then 302 "New" moves into 301 while the old 301 goes: the number keeps the old rule's story, the repeal, and then the moved rule's, revs 1..n in a row
+  const book = (rules) => `# Rules\n\n## 300. Block\n\n${rules.join("\n\n")}\n`;
+  const old1 = "### 301 Old [m]\n**301.1** The old rule first clause says one thing about the island.\n\n**301.2** The old rule second clause says another thing about boats.";
+  const old2 = old1.replace("one thing", "a different thing");
+  const nw = (n) => `### ${n} New [m]\n**${n}.1** The new rule carries entirely different words about gardens and flowers.\n\n**${n}.2** Its second clause speaks of wells, buckets and long ropes.`;
+  const C = (i, text, subject = `op ${i}`) => ({ sha: String(i).repeat(40), subject, body: "", date: "2026-11-2" + i, first: i === 1, day: 0, text });
+  const hh = buildHistory([C(1, book([old1, nw(302)])), C(2, book([old2, nw(302)])), C(3, book([nw(301)]))]).rules;
+  const seq = hh["301"].map((e) => `${e.rev}:${e.kind}${e.was ? ":was " + e.was : ""}`).reverse();
+  check("a rule that moves into a number the old rule left keeps that number's whole story (added, changed, repealed) and then carries the moved rule's: revs run 1..n, the carried ones say `was`", J(seq) === J(["1:added", "2:changed", "3:repealed", "4:added:was 302", "5:moved"]) && hh["302"].at(0).kind === "moved" && hh["302"].at(0).moved_to === "301", J(seq));
+  check("the carried entries keep their own text (rule 302's first clause is still there, as a rev of 301)", hh["301"].some((e) => e.was === "302" && e.changes.some((c) => /gardens/.test(c.after ?? ""))), J(hh["301"].map((e) => e.what)));
+}
+console.log("days, subjects and cuts");
+{
+  check("dayOf: an operator's prose that says \"(day 3)\" is not a date (the game was in day 6 after day-5), a night's subject is its own day", dayOf({ subject: "fix the thing (day 3) again", body: "" }, 5) === 6 && dayOf({ subject: "P4: Add rule (day 3, 2-0)", body: "Proposal: P4" }, 5) === 3 && dayOf({ subject: "x", body: "" }, 0) === 0 && dayOf({ subject: "x", body: "" }, null) === 0);
+  const long = "ab ".repeat(300).trim();   // index 599 is a space: the cut lands exactly on a word's end
+  const mk = (t) => parseBook(`### 101 R [u]\n**101.1** ${t}\n`);
+  const hx = buildHistory([{ sha: "a".repeat(40), subject: "Starter", body: "", date: "2026-11-18", first: true, day: 0, text: `### 101 R [u]\n**101.1** short\n` }, { sha: "b".repeat(40), subject: "edit", body: "", date: "2026-11-19", first: false, day: 0, text: `### 101 R [u]\n**101.1** ${long}\n` }]).rules["101"][0].changes[0].after;
+  check("a long clause is cut at 600 characters with an ellipsis, and a cut that lands exactly on a word's end keeps that word", hx.length === 600 && hx.endsWith("ab…") && mk("x").size === 1, `${hx.length} ${hx.slice(-8)}`);
+}
+
 // ---- the check: no change to the rules can skip the file ----------------------------------------------------------------
 console.log("the currency check");
 {
@@ -156,6 +178,12 @@ console.log("the bundler");
   r = run();
   check("RULES.md changed and the file did not: the build FAILS, naming the rule and the fix (the moderator's night regenerates it before the tag; an operator must too)", r.err instanceof BundleError && /rules-history\.json is out of date/.test(r.err.message) && /201/.test(r.err.message) && /rule-history\.mjs/.test(r.err.message), String(r.err?.message ?? "no error").slice(0, 300));
   check("and a failed build writes no half bundle", !existsSync(join(r.out, "games.ts")));
+  r = run({ RULE_HISTORY_CHECK: "warn" });
+  check("RULE_HISTORY_CHECK=warn (the emergency valve for a build blocked by a stale file) bundles the history the log gives, which has P2, instead of failing", r.err === null && /"n":"P2"/.test(bundled(r)), String(r.err?.message ?? ""));
+  setManifest({ ruleHistory: "require" });
+  r = run();
+  check("a misspelled manifest value (ruleHistory: \"require\") fails the build rather than silently not requiring it", r.err instanceof BundleError && /ruleHistory may only be "required"/.test(r.err.message), String(r.err?.message ?? "no error").slice(0, 200));
+  setManifest();
 
   execFileSync(process.execPath, [join(ROOT, "scripts/rule-history.mjs"), dir, "--write"], { stdio: "ignore" }); commit("Rule history"); git(dir, "tag", "day-2.1");
   r = run();
