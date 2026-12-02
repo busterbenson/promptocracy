@@ -7,16 +7,16 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-225 of 738 functions outside `src/engine/` are unclaimed.
+237 of 762 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
-- line 70: `secure`
-- line 81: `stamp`
-- line 92: `notFound`
-- line 98: `run`
-- line 103: `route`
-- line 247: `fetch`
+- line 71: `secure`
+- line 82: `stamp`
+- line 93: `notFound`
+- line 99: `run`
+- line 104: `route`
+- line 248: `fetch`
 
 ## src/lib/art-check.ts (1)
 
@@ -228,6 +228,21 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 191: `clip`
 - line 194: `listed`
 
+## src/lib/rule-history.js (12)
+
+- line 24: `clip`
+- line 25: `squash`
+- line 28: `num`
+- line 71: `norm`
+- line 72: `words`
+- line 91: `sameRule`
+- line 93: `clauseWord`
+- line 94: `clauseSort`
+- line 116: `summarize`
+- line 117: `by`
+- line 169: `cut`
+- line 183: `tidy`
+
 ## src/lib/settings.js (12)
 
 - line 59: `validTimeZone`
@@ -344,7 +359,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-notifications-read.ts (1)
 
-- line 5: `post`
+- line 6: `post`
 
 ## src/routes/api-notifications.ts (1)
 

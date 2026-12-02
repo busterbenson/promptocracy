@@ -21,6 +21,10 @@
 //     it returns goes through the engine's validateEffect (src/engine/effects-check.js), so a malformed effect fails the build, not the night (rule 107.4). A hook that
 //     throws on a fixture is skipped, not failed
 //   * the game's own tests (node --test rules/*.test.ts) pass against THIS engine
+//   * rules-history.json (each rule's changes, GENERATED from RULES.md's git log by scripts/rule-history.mjs) is current: the build reads the
+//     game's full history, regenerates the file and fails when the committed one differs (a change to the rules that skipped it). A game with
+//     no file yet is bundled with the history the log gives, unless its manifest entry says "ruleHistory": "required". The history is
+//     written into the bundle and served at /<slug>/api/rule-history
 // Game code is only ever run in child processes with a scrubbed environment (no deploy token in reach), under Node's
 // permission model (read its own folder and the engine source; no writes, no processes, no workers).
 // A game's top level may hold only the files in TOP_LEVEL (above all no node_modules and no symlinks).
@@ -31,6 +35,7 @@
 //   GAMES_GIT_BASE=url    where repos live (default https://github.com); tests point it at a local folder of bare repos
 //   GAMES_MANIFEST=file   the manifest (default games.manifest.json)
 //   BUNDLE_OUT=dir        where to write (default src/generated)
+//   RULE_HISTORY_CHECK=warn   a stale rules-history.json is logged and the history the git log gives is bundled instead of failing the build (an emergency valve)
 //   BUNDLE_SKIP_TESTS=1   skip running the tests (the wrangler dev of the test suite; the tests run them once, directly)
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -44,9 +49,11 @@ import { buildRegistry, readCatalog } from "../src/lib/catalog.js";
 import { lintModule } from "../src/engine/lint.js";
 import { checkRulebook } from "../src/engine/rulesmd.js";
 import { validateSettings } from "../src/lib/settings.js";
+import { currencyProblem, readHistory } from "../src/lib/rule-history.js";
+import { HISTORY_FILE, generateRuleHistory } from "./rule-history.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const TOP_LEVEL = new Set(["RULES.md", "game.json", "settings.json", "catalog.json", "package.json", "package-lock.json", "README.md", "AGENTS.md", "CLAUDE.md", "LICENSE", "LICENSE.md", ".gitignore", "rules", "rulings", "docs", ".github"]);
+const TOP_LEVEL = new Set(["RULES.md", "game.json", "settings.json", "catalog.json", "package.json", "package-lock.json", "README.md", "AGENTS.md", "CLAUDE.md", "LICENSE", "LICENSE.md", ".gitignore", "rules", "rulings", "docs", ".github", HISTORY_FILE]);
 const MAX_RULES_BYTES = 200_000;
 const MAX_FILES = 1000, MAX_BYTES = 10_000_000;
 const SLUG = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
@@ -148,11 +155,14 @@ function fetchGame(slug, repo, base, into) {
   const url = `${base.replace(/\/+$/, "")}/${repo}${/^https?:/.test(base) ? ".git" : ""}`;
   const { tag, day } = latestDayTag(url);
   const dir = join(into, slug);
-  try { git(["clone", "--quiet", "--depth", "1", "--branch", tag, "--", url, dir]); }
+  // The whole history (not --depth 1): the rule history is read from RULES.md's git log.
+  try { git(["clone", "--quiet", "--branch", tag, "--", url, dir]); }
   catch (e) { fail(`could not fetch ${repo} at ${tag}: ${String(e.stderr || e.message).trim().split("\n").pop()}`); }
   const sha = git(["rev-parse", "HEAD"], dir).trim();
+  let history;
+  try { history = generateRuleHistory(dir); } catch (e) { fail(`could not read the rule history of ${repo} at ${tag}: ${String(e.message || e).slice(0, 300)}`); }
   rmSync(join(dir, ".git"), { recursive: true, force: true });
-  return { dir, tag, day, sha };
+  return { dir, tag, day, sha, history };
 }
 
 // A fetched game must be plain files and folders: a symlink could point the build at a file outside the game
@@ -248,6 +258,25 @@ export function checkTree(dirIn, label, { starter = false, skipTests = false, st
   return { rulesMd, settings, files, tests: testSummary, effects: verdict.effects ?? { calls: 0, skipped: [] }, claims, worksWith: worksWith(verdict.hooks ?? {}), registry: built.registry, required: built.required, catalog: read.entries };
 }
 
+// The game's rule history for the bundle. `generated` is what RULES.md's git log gives ({doc}; null for a fixture that has no git). A committed
+// rules-history.json must equal it; with none committed the generated one is bundled unless `required`.
+const NO_HISTORY = { version: 1, rules_sha: null, commits: 0, rules: {} };
+export function settleRuleHistory({ label, dir, generated, required = false, warn = false, log = () => {} }) {
+  const p = join(dir, HISTORY_FILE);
+  const text = existsSync(p) ? readFileSync(p, "utf8") : null;
+  const file = text === null ? null : readHistory(text);
+  if (text !== null && !file) fail(`${label}: ${HISTORY_FILE} is not a version-1 rule history. It is generated: run \`node scripts/rule-history.mjs <game folder> --write\` and commit it.`);
+  if (generated) {
+    const problem = currencyProblem(generated.doc, text, { required });
+    // RULE_HISTORY_CHECK=warn: the emergency valve for a build blocked by a stale file (a hand-made tag): bundle the history the log gives, which is always right, and say so.
+    // a stale file only: a game whose manifest REQUIRES the file and has none still fails (the valve does not relax that), and so does a file that is not a rule history
+    if (problem && warn && text !== null) { log(`WARNING ${label}: ${problem} Bundling the history RULES.md's git log gives instead (RULE_HISTORY_CHECK=warn).`); return generated.doc; }
+    if (problem) fail(`${label}: ${problem}`);
+    return file ?? generated.doc;
+  }
+  return file ?? NO_HISTORY;
+}
+
 // ---- writing the bundle ------------------------------------------------------------------------------
 const imp = (n) => `m${n}`;
 /** Bring `out` to exactly `files` (rel path -> Buffer), touching only what differs. A running `wrangler dev` watches
@@ -289,7 +318,7 @@ export function writeBundle(out, entries, starter) {
   const engineSources = Object.fromEntries(readdirSync(eng).filter((f) => /\.(js|ts)$/.test(f) && !/\.d\.ts$/.test(f)).sort().map((f) => [`src/engine/${f}`, readFileSync(join(eng, f), "utf8")]));
   lines.push("", `// Rule number -> the functions that carry it out ("the code that does this"), for rule cards.`, `export const ENGINE_CLAIMS: Record<string, string[]> = ${JSON.stringify(claimMap(engineSources))};`);
   lines.push("", "export const GAMES: Record<string, any> = {");
-  for (const g of games) lines.push(`  ${JSON.stringify(g.e.slug)}: ${obj({ names: g.names, slug: g.e.slug, repo: g.e.repo, tag: g.e.tag, day: g.e.day, sha: g.e.sha, rulesMd: g.e.rulesMd, settings: g.e.settings, claims: g.e.claims, worksWith: g.e.worksWith, registry: g.e.registry, required: g.e.required, catalog: g.e.catalog })},`);
+  for (const g of games) lines.push(`  ${JSON.stringify(g.e.slug)}: ${obj({ names: g.names, slug: g.e.slug, repo: g.e.repo, tag: g.e.tag, day: g.e.day, sha: g.e.sha, rulesMd: g.e.rulesMd, settings: g.e.settings, claims: g.e.claims, worksWith: g.e.worksWith, registry: g.e.registry, required: g.e.required, catalog: g.e.catalog, ruleHistory: g.e.ruleHistory })},`);
   lines.push("};", "", `export const STARTER: any = ${obj({ names: st.names, rulesMd: st.rulesMd, settings: st.settings, claims: st.claims, worksWith: st.worksWith, registry: st.registry, required: st.required, catalog: st.catalog })};`, "");
   files.set("games.ts", Buffer.from(lines.join("\n")));
   syncTree(out, files);
@@ -321,7 +350,8 @@ export function bundleGames(env = process.env) {
         const copy = join(work, slug);
         cpSync(join(src, slug), copy, { recursive: true });
         const c = checkTree(copy, slug, { skipTests });
-        entries.push({ slug, repo: `fixture/${slug}`, tag: "fixture", day: 0, sha: "fixture", dir: copy, ...c });
+        const ruleHistory = settleRuleHistory({ label: slug, dir: copy, generated: null });
+        entries.push({ slug, repo: `fixture/${slug}`, tag: "fixture", day: 0, sha: "fixture", dir: copy, ...c, ruleHistory });
         log(`${slug}: from ${env.GAMES_SOURCE} (${c.tests})`);
       }
     } else {
@@ -331,9 +361,12 @@ export function bundleGames(env = process.env) {
       for (const [slug, g] of Object.entries(manifest.games ?? {})) {
         if (!SLUG.test(slug)) fail(`manifest slug ${JSON.stringify(slug)} is not valid`);
         if (!REPO.test(g?.repo ?? "") || g.repo.includes("..")) fail(`manifest repo for ${slug} must look like owner/name`);
+        if (g.ruleHistory !== undefined && g.ruleHistory !== "required") fail(`manifest ${slug}: ruleHistory may only be "required", not ${JSON.stringify(g.ruleHistory)}`);
         const f = fetchGame(slug, g.repo, base, work);
         const c = checkTree(f.dir, `${slug} (${g.repo} ${f.tag})`, { skipTests, started: f.day >= 1 });
-        entries.push({ slug, repo: g.repo, tag: f.tag, day: f.day, sha: f.sha, dir: f.dir, ...c });
+        const ruleHistory = settleRuleHistory({ label: `${slug} (${g.repo} ${f.tag})`, dir: f.dir, generated: f.history, required: g.ruleHistory === "required", warn: env.RULE_HISTORY_CHECK === "warn", log });
+        if (!existsSync(join(f.dir, HISTORY_FILE))) log(`${slug}: no ${HISTORY_FILE} committed at ${f.tag}; bundling the history RULES.md's git log gives (${Object.keys(ruleHistory.rules).length} rules)`);
+        entries.push({ slug, repo: g.repo, tag: f.tag, day: f.day, sha: f.sha, dir: f.dir, ...c, ruleHistory });
         log(`${slug}: ${g.repo} ${f.tag} @ ${f.sha.slice(0, 7)}, rules ${c.files.join(" ")} (${c.tests}; effects: ${c.effects.calls} hook calls checked, ${c.effects.skipped.length} skipped)`);
       }
     }

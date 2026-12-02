@@ -261,6 +261,16 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 .hist>li:first-child{border-top:0}
 .hist .hh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .hist .m{font-family:var(--font-mono);font-size:.62rem;color:var(--ink-muted)}
+.hist>li.he{display:flex;flex-direction:column;gap:4px}
+.hist .hwho{font-family:var(--font-mono);font-size:.66rem;font-weight:700}
+.hist .hwhy,.hist .hwhat{font-size:.84rem;line-height:1.4;overflow-wrap:anywhere}
+.hist .hwhy{color:var(--ink-muted)}
+.hist .hchg summary{cursor:pointer;min-height:28px;display:flex;align-items:center;font-size:.84rem;line-height:1.4}
+.hist .hc{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:8px;margin-top:6px}
+.hist .hc .m{padding-top:3px}
+.hist .hc p{margin:0 0 4px;grid-column:2;font-size:.84rem;line-height:1.4;overflow-wrap:anywhere}
+.hist .hb{color:var(--ink-muted);text-decoration:line-through;text-decoration-thickness:1px}
+.hist .ha{color:var(--ink)}
 .mnav{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px}
 .mnav button{min-height:44px;padding:0 12px;border:0;background:transparent;font-family:var(--font-mono);font-size:.76rem;font-weight:600;color:var(--ink);cursor:pointer}
 .mnav span{font-family:var(--font-mono);font-size:.62rem;color:var(--ink-muted)}

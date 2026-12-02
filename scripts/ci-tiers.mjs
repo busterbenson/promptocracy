@@ -33,14 +33,14 @@ export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/death.m
   "tests/actions.mjs", "tests/chat.mjs", "tests/gremlin.mjs", "tests/gremlin-general.mjs", "tests/threads.mjs", "tests/entries.mjs", "tests/open-work.mjs",
   "tests/workshop.mjs", "tests/ticket-hold.mjs", "tests/notes.mjs", "tests/post-note.mjs", "tests/yours.mjs", "tests/history.mjs", "tests/eras.mjs",
   "tests/catalog.mjs", "tests/item-grants.mjs", "tests/give-item.mjs", "tests/creature-items.mjs", "tests/structure-remove.mjs", "tests/heal-today-under.mjs",
-  "tests/inside.mjs", "tests/art.mjs", "tests/art-cuts.mjs", "tests/art-addr.mjs", "tests/cutout.mjs", "tests/keep-newest.mjs", "tests/art-sweep.mjs",
+  "tests/inside.mjs", "tests/art.mjs", "tests/art-cuts.mjs", "tests/art-addr.mjs", "tests/cutout.mjs", "tests/rule-history.mjs", "tests/keep-newest.mjs", "tests/art-sweep.mjs",
   "tests/chat-bar.mjs", "moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs",
   "tests/workshop-migration.mjs", "tests/eras-migration.mjs", "tests/actions-migration.mjs", "tests/notes-migration.mjs", "tests/one-gremlin-migration.mjs",
   "tests/uses-migration.mjs", "tests/quality/harness.test.mjs"];
 export const BROWSER = ["tests/chrome.mjs", "tests/chat-browser.mjs", "tests/structures-browser.mjs", "tests/tiles-browser.mjs", "tests/death-browser.mjs",
   "tests/enter-browser.mjs", "tests/inside-browser.mjs", "tests/eras-browser.mjs", "tests/workshop-browser.mjs", "tests/propose-bar-browser.mjs",
   "tests/creature-card-browser.mjs", "tests/notes-browser.mjs", "tests/yours-browser.mjs", "tests/history-browser.mjs", "tests/lockin-browser.mjs",
-  "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/give-item-browser.mjs", "tests/creature-items-browser.mjs",
+  "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/creature-items-browser.mjs",
   "tests/ticket-hold-browser.mjs", "tests/notifications-browser.mjs", "tests/art-browser.mjs", "tests/cut-views-browser.mjs", "tests/stale-tab.mjs"];
 export const SMOKE_COUNT = 2; // the PR tier adds this many browser suites (the top of BROWSER) beyond the ones its changed files map to
 export const isBrowser = (s) => BROWSER.includes(s) || /-browser\.mjs$/.test(s);
@@ -60,7 +60,8 @@ export const PATH_MAP = [
   [/^public\/js\/(cutout|art-addr|floor-ellipse)\.js$/, B("art-browser", "cut-views-browser")],
   [/^public\/js\/(people|pieces|pieces-data|cards)\.js$/, B("creature-card-browser", "give-item-browser", "creature-items-browser")],
   [/^public\/js\/commission\.js$/, B("check-browser")],
-  [/^public\/js\/(rulebook|rulings)\.js$/, B("eras-browser", "history-browser")],
+  [/^public\/js\/(rulebook|rulings)\.js$/, B("eras-browser", "history-browser", "rule-history-browser")],
+  [/rule-history|rules-history/, B("rule-history-browser")],
   [/^public\/js\/landing\.js$/, B("chrome")],
   [/^public\/[^/]+\.css$/, B("chrome", "tiles-browser")],
   [/^src\/lib\/(art|cut)[^/]*$/, B("art-browser", "cut-views-browser")],
