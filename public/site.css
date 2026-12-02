@@ -275,6 +275,17 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 .mnav button{min-height:44px;padding:0 12px;border:0;background:transparent;font-family:var(--font-mono);font-size:.76rem;font-weight:600;color:var(--ink);cursor:pointer}
 .mnav span{font-family:var(--font-mono);font-size:.62rem;color:var(--ink-muted)}
 .cart{display:grid;place-items:center}
+/* the card of a square: the tile and what stands on it drawn together, then a tab for each, then that thing's own card (its picture is the header's) */
+.sqart{display:block;width:100%;height:170px;margin:0 auto}
+.sqart .hover,.sqart .selected,.sqart .reach{display:none}
+.sqtabs{display:flex;gap:20px;border-bottom:1.5px solid var(--line);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;margin:-4px 0 -6px}
+.sqtabs::-webkit-scrollbar{display:none}
+.sqtab{flex:none;min-height:44px;padding:0 0 8px;border:0;border-bottom:3px solid transparent;margin-bottom:-1.5px;background:transparent;font-family:var(--font-display);font-weight:var(--display-weight);font-size:1.15rem;line-height:1;color:var(--ink-muted);cursor:pointer;white-space:nowrap}
+.sqtab:first-child{margin-left:auto}.sqtab:last-child{margin-right:auto}
+.sqtab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--ink)}
+.sqpanel{display:flex;flex-direction:column;gap:18px}
+.sqpanel .mtop .cart{display:none}
+@media (max-width:480px){.sqart{height:150px}.sqtabs{gap:16px}}
 .cartico{width:56px;height:64px;display:block}
 .cstats{margin:0;display:flex;flex-direction:column;border-top:1px solid var(--line)}
 .cstats .cs{display:grid;grid-template-columns:110px auto minmax(0,1fr);grid-template-areas:"k v r" "t t t";gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--line)}

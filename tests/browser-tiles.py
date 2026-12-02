@@ -79,9 +79,9 @@ with sync_playwright() as p:
         page.evaluate("document.querySelector('#tile-list button[data-x=\"-2\"][data-y=\"-1\"]').click()"); page.wait_for_selector(".mcard")
         check(f"{tag}: the Bog tile opens the card of T2 Bog", text(page, ".mcard h2") == "Bog" and page.get_attribute(".mcard", "aria-label").startswith("T2"))
         page.keyboard.press("Escape"); page.wait_for_selector(".mcard", state="detached")
-        # a tile with a piece on it still opens the player, even though it is Grass
+        # a tile with a piece on it opens ONE card for the square: Ana's player card first, and the Grass entry a tab away (tests/square-card-browser.mjs has the rest)
         x, y = centre(page, top(0, 0)); page.mouse.click(x, y); page.wait_for_selector(".mcard")
-        check(f"{tag}: Ana's tile (Grass) opens Ana's player card, not the entry", "player" in text(page, ".mcard .mmeta") and text(page, ".mcard h2").startswith("Ana"), text(page, ".mcard .mtop"))
+        check(f"{tag}: Ana's tile (Grass) opens Ana's player card first, with a Grass tab beside it", "player" in text(page, ".mcard .mmeta") and text(page, ".mcard h2").startswith("Ana") and [t.strip() for t in page.locator(".mcard .sqtab").all_inner_texts()] == ["Ana", "Grass"], text(page, ".mcard .mtop"))
         page.keyboard.press("Escape"); page.wait_for_selector(".mcard", state="detached")
         # a Grass tile Ana may move to is picked as a move, as before: no card
         page.evaluate("document.querySelector('#tile-list button[data-x=\"1\"][data-y=\"0\"]').click()")

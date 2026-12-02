@@ -97,7 +97,7 @@ with sync_playwright() as p:
     shot(page, "flower-card-step")
     step.click()
     page.wait_for_function("document.querySelector('#movebar') && document.querySelector('#movebar').innerText.indexOf('Moved to') >= 0")
-    check(f"{tag}: Bo's piece landed on the Flower's tile and the card stays (the move went through the move route)", page.locator("g.piece[data-piece='cobalt']").count() == 1 and page.get_attribute(".mcard", "aria-label") == "Flower", str(page.get_attribute(".mcard", "aria-label")))
+    check(f"{tag}: Bo's piece landed on the Flower's tile and the card stays (the move went through the move route)", page.locator("#board-wrap g.piece[data-piece='cobalt']").count() == 1 and page.get_attribute(".mcard", "aria-label") == "Flower", str(page.get_attribute(".mcard", "aria-label")))
     check(f"{tag}: after moving, Step onto the Flower is disabled: Already moved", page.locator(STEP).is_disabled() and "Already moved" in text(page, ".mcard .cs:has(dt:text-is('Move'))"))
     shut(page)
     check(f"{tag}: no sideways scroll ({W})", page.evaluate("document.documentElement.scrollWidth") <= W)

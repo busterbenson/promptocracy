@@ -3,6 +3,7 @@
 //   const cards = createCards({ root, describe })
 //     root                the fixed container (#mroot), empty and hidden until a card opens
 //     onClose()           called when the card is closed (the X, the backdrop, Esc, or the page closing it)
+//     afterDraw(root)     called after every draw, with the card's new markup in place (a picture that needs measuring or cutting)
 //     describe(spec)      -> { cls, label, html, backLabel } for a spec (null closes: the thing it showed is gone)
 //   cards.open(spec, { push })   show a card. push: true (a pill inside a card) pushes the card on screen onto the back stack;
 //                                false (anything outside) clears the stack. The opener gets focus back when the card closes.
@@ -10,7 +11,7 @@
 //   cards.preview(anchor, html) / cards.hidePreview()    the pill preview; Esc or a click outside closes only it
 // Closing: the X, a click on the backdrop, Esc. Focus moves to the close button on open and stays inside the card (Tab wraps).
 
-export function createCards({ root, describe, onClose }) {
+export function createCards({ root, describe, onClose, afterDraw }) {
   const S = { cur: null, stack: [], opener: null, key: null, pushed: false, ignorePop: false, gen: 0, stopReturn: null };
   const X = '<button type="button" class="mx" data-mclose aria-label="Close"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>';
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -43,6 +44,7 @@ export function createCards({ root, describe, onClose }) {
       const e = refind(keep) || c; e.focus({ preventScroll: true });
       if (keep.sel && e.setSelectionRange) { try { e.setSelectionRange(keep.sel[0], keep.sel[1]); } catch { /* not a text field any more */ } }
     }
+    if (afterDraw) afterDraw(root);
   }
   // The phone's back gesture closes the card (Buster, 2026-11-26): an open card holds ONE history entry (the URL does not change), however many cards are
   // stacked in it. Closing any other way gives the entry back, so the stack stays balanced and the page is never left by accident.

@@ -45,7 +45,7 @@ const artList = (tiles) => [...new Set(tiles.map((t) => t.art).filter((a) => typ
 const artPatterns = (arts, id) => arts.map((a, i) => `<pattern id="${id}-a${i}" width="1" height="1" viewBox="0 0 1 1" preserveAspectRatio="xMidYMid slice"><image href="${esc(a)}" width="1" height="1" preserveAspectRatio="xMidYMid slice"/></pattern>`).join("");
 
 // The whole scene as markup. `sel` is the selected tile; `me` the color key of the viewer. Used by the board and the landing page.
-export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = true, reach = [] } = {}) {
+export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = true, reach = [], grid = true } = {}) {
   const tiles = board.tiles.filter((t) => t.z === 0), structures = (board.structures || []).filter((o) => o.at.z === 0), arts = artList(tiles);
   const charted = new Set(tiles.map((t) => K(t.x, t.y)));
   const fog = showFog ? ring(charted, 2) : new Set(), fog1 = showFog ? ring(charted, 1) : new Set();
@@ -58,7 +58,7 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
     const a = dn(P(k, -R), DEPTH), b = dn(P(k, R), DEPTH), c = dn(P(-R, k), DEPTH), e = dn(P(R, k), DEPTH);
     g += `M${f1(a[0])} ${f1(a[1])}L${f1(b[0])} ${f1(b[1])}M${f1(c[0])} ${f1(c[1])}L${f1(e[0])} ${f1(e[1])}`;
   }
-  s += `<path class="sea-grid" d="${g}" mask="url(#${id}-m)"/>`;
+  if (grid) s += `<path class="sea-grid" d="${g}" mask="url(#${id}-m)"/>`;   // the endless sea's faint grid (not in a card's picture of one square)
   for (const k of fog) {
     const [x, y] = k.split(",").map(Number);
     s += `<polygon class="fog" points="${pts(top(x, y).map((p) => dn(p, DEPTH)))}" style="fill:url(#${id}-h);opacity:${fog1.has(k) ? 1 : .45}"/>`;

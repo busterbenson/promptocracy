@@ -77,7 +77,7 @@
   // Slots other work fills carry data-slot="...": moon, recap, rule-action, recent-days, history-days, catalog-entries (inside the Workshop tab),
   // player-today, bar-action. They are empty containers here; the CSS hides them while empty. ballot-count and ballot-vote
   // are filled by ballot.js (the Yes / No boxes, drawn in each ballot row and in a rule's card).
-  import { ensureDefs } from "/js/pieces.js";
+  import { ensureDefs, cutBoardArt } from "/js/pieces.js";
   import { artSrc, isCut, ART_ADDR } from "/js/art-addr.js";
   import { mountRulebook } from "/js/rulebook.js";
   import { createProposer, diffOf } from "/js/propose.js";
@@ -282,7 +282,7 @@ import { createNotes } from "/js/notes.js";
   // ---- loading ----------------------------------------------------------------------------------------------------
   async function load() {
     showNotice();
-    CARDS = createCards({ root: $("mroot"), describe, onClose: () => { if (VIEW && VIEW.selectStructure && !SEL) VIEW.selectStructure(null); } });   // closing a card keeps what you were writing: it is there when the card opens again
+    CARDS = createCards({ root: $("mroot"), describe, afterDraw: fitSquareArt, onClose: () => { if (VIEW && VIEW.selectStructure && !SEL) VIEW.selectStructure(null); } });   // closing a card keeps what you were writing: it is there when the card opens again
     BAL = createBallot({ api, pill: by => pill(by, false), refreshed: refresh, player: () => !!(ME && ME.player) });
     WS = createWorkshop({ api, me: () => ME, pill, rpill: n => PROP.rpill(n), when: whenText, canCommission: () => PROP.canCommission(), refresh: async () => { await refresh(); loadNotes(); }, cards: CARDS, chat: () => CHAT });
     CHAT = createChat({ api, root: $("bwrap"), me: () => ME, started: () => gameStarted(), slug: SLUG, rpill: n => PROP.rpill(n), wpill: wPill,
@@ -638,11 +638,63 @@ import { createNotes } from "/js/notes.js";
     return { cls: "crit", label: c.name, backLabel: c.name,
       html: `<div class="mtop"><div class="cart">${art}</div><h2>${esc(c.name)}</h2><span class="mmeta">${esc(c.kind || spec.kind)}${c.temper ? " · " + esc(c.temper) : ""}</span>${c.resting ? '<span class="mpill">Resting</span>' : ""}</div><dl class="cstats">${T.rows(c, chip, row).join("")}${link}</dl>` };
   }
-  function describe(spec) { return spec.kind === "player" ? playerCard(spec) : THINGS[spec.kind] ? thingCard(spec) : spec.kind === "ticket" || spec.kind === "entry" ? WS.card(spec) : BOOK ? BOOK.describe(spec) : null; }
+  function describe(spec) { return spec.kind === "square" ? squareCard(spec) : spec.kind === "player" ? playerCard(spec) : THINGS[spec.kind] ? thingCard(spec) : spec.kind === "ticket" || spec.kind === "entry" ? WS.card(spec) : BOOK ? BOOK.describe(spec) : null; }
   const viewer = () => ({ me: myKey() });   // who is looking, for what a building shows of its inside
   // Select a building on the board (its footprint outlined, the view on it) and open its card.
   function showBuilding(o, center = true) { SEL = null; if (VIEW) { VIEW.select(null, null); VIEW.selectStructure(o.id, center); } drawMoveBar(); CARDS.open({ kind: "structure", key: o.id }); }
   const openPlayer = (key, push) => CARDS.open({ kind: "player", key }, { push: !!push });
+
+  // ---- the card of a square: everything on it, in one card ---------------------------------------------------------------
+  // A tap on a square opens ONE card for the tile (its catalog entry) and whatever stands on it: a player's piece, a creature, a structure. The header
+  // draws them together as the board does (sceneSVG, the same drawing standing on its tile) and each thing is a tab holding the card it has on its own,
+  // built by the same renderer (playerCard, thingCard, the Workshop's entry card), so its rows and actions are exactly those. Front to back, as the eye
+  // reads the board: pieces, creatures, the structure, the tile last. A square with one thing is that thing's card, with no header and no tabs.
+  // The tab is kept on the spec, so a redraw (a refresh, a give) and Back from a pill inside the card return to the tab you were on.
+  let SCENE = null;   // sceneSVG from /js/board.js, set when the board loads
+  const squareKey = t => `${t.x},${t.y},${t.z}`;
+  /** What is on a square, front to back: [{ kind, key }], each the spec of the card it has on its own. A piece inside a building is not on the board (it is in the building's card). */
+  function squareMembers(t) {
+    if (!t || !BOARD) return [];
+    const m = [...piecesAt(t).filter(p => !insideOf(p, BOARD.structures)).map(p => ({ kind: "player", key: p.color.key })), ...thingsAt(t).map(h => ({ kind: h.kind, key: h.key }))];
+    if (t.entry) m.push({ kind: "entry", key: t.entry });
+    return m;
+  }
+  /** The square drawn as on the board: its tile with the pieces and creatures that stand on it, and a structure covering it (its whole footprint, so it stands on its land). */
+  function squareArt(t, label) {
+    if (!SCENE || !BOARD) return "";
+    const strs = thingsAt(t).filter(h => h.kind === "structure").map(h => h.thing);
+    const foot = at => strs.some(o => at.z === o.at.z && at.x >= o.at.x && at.x < o.at.x + o.w && at.y >= o.at.y && at.y < o.at.y + o.h);
+    const here = at => at.x === t.x && at.y === t.y && at.z === t.z;
+    const sub = { tiles: BOARD.tiles.filter(q => q.z === t.z && (q === t || (q.x === t.x && q.y === t.y) || foot(q))), structures: strs,
+      pieces: BOARD.pieces.filter(p => here(p.at) || (foot(p.at) && insideOf(p, strs))), creatures: (BOARD.creatures || []).filter(c => here(c.at) || (foot(c.at) && insideOf(c, strs))) };
+    const r = SCENE(sub, { id: "sq", me: myKey(), showFog: false, grid: false }), b = r.box;
+    return `<svg class="sqart" role="img" aria-label="${esc(label)}" focusable="false" viewBox="${b.x - 16} ${b.y - 96} ${b.w + 32} ${b.h + 112}"><g class="sqscene">${r.markup}</g></svg>`;
+  }
+  /** After every draw of a card: the picture of a square is cropped to what is drawn in it (a tall figure or a house rises above its land), and a creature's drawing is cut like on the board. */
+  function fitSquareArt(root) {
+    const svg = root.querySelector("svg.sqart"), g = svg && svg.querySelector("g.sqscene");
+    if (!g) return;
+    try { const b = g.getBBox(), pad = 8; if (b.width > 0 && b.height > 0) svg.setAttribute("viewBox", `${(b.x - pad).toFixed(1)} ${(b.y - pad).toFixed(1)} ${(b.width + pad * 2).toFixed(1)} ${(b.height + pad * 2).toFixed(1)}`); } catch { /* not measurable: the wide first guess stays */ }
+    cutBoardArt(svg, () => CARDS.redraw());
+  }
+  function squareCard(spec) {
+    const t = BOARD && BOARD.tiles.find(q => squareKey(q) === spec.key);
+    const on = squareMembers(t).map(m => ({ ...m, id: m.kind + ":" + m.key, d: describe(m) })).filter(m => m.d);
+    if (!on.length) return null;
+    const act = on.find(m => m.id === spec.tab) || on[0];
+    spec.tab = act.id;   // the thing on screen stays on screen when another arrives on the square (a piece steps onto the Flower you are looking at): it becomes a tab, the card does not jump
+    if (on.length === 1) return act.d;
+    const tabs = on.map(m => `<button type="button" class="sqtab" role="tab" id="sqt-${on.indexOf(m)}" data-sqtab="${esc(m.id)}" aria-selected="${m === act}" aria-controls="sqpanel" tabindex="${m === act ? 0 : -1}">${esc(m.kind === "entry" ? t.name || m.d.label : m.d.label)}</button>`).join("");
+    return { cls: `${act.d.cls || ""} sq`, label: act.d.label, backLabel: act.d.backLabel,
+      html: `${squareArt(t, on.map(m => m.d.label).join(", "))}<div class="sqtabs" role="tablist" aria-label="On this square">${tabs}</div><div class="sqpanel" id="sqpanel" role="tabpanel" aria-labelledby="sqt-${on.indexOf(act)}">${act.d.html}</div>` };
+  }
+  /** A tab of the square card was chosen: the card stays open and shows that thing's card. */
+  function pickSquareTab(btn) {
+    const cur = CARDS.current();
+    if (!cur || cur.kind !== "square" || cur.tab === btn.dataset.sqtab) return;
+    cur.tab = btn.dataset.sqtab; CARDS.redraw();
+    const nb = $("mroot").querySelector(`[data-sqtab="${CSS.escape(btn.dataset.sqtab)}"]`); if (nb) nb.focus({ preventScroll: true });
+  }
 
   // 504's card carries its own action: move your piece (it takes you to the board).
   function ruleAction(r) {
@@ -735,14 +787,17 @@ import { createNotes } from "/js/notes.js";
     if (card) card.insertAdjacentElement("afterend", p); else $("movebar").prepend(p);
   });
   function select(q, r) {
-    // a piece's tile opens that player's card (S1-PLY-03); a tile you may move to is picked (a pending move); any other tile is not
-    const t = q == null ? null : tileAt(q, r), here = t ? piecesAt(t).filter(p => !insideOf(p, BOARD.structures)) : [];   // a piece inside a building is not on the board: its tile opens the building
-    if (here.length) { SEL = null; if (VIEW) VIEW.select(null, null); drawMoveBar(); openPlayer(here[0].color.key); return; }
-    const things = t ? thingsAt(t) : [];   // no piece here: a creature (or any other thing) on the tile opens its card
-    if (things.length) { SEL = null; if (VIEW) VIEW.select(null, null); drawMoveBar(); if (things[0].kind === "structure") showBuilding(things[0].thing, false); else CARDS.open({ kind: things[0].kind, key: things[0].key }); return; }
-    // (the tile of a building opens its card above, which lists who is inside)
+    // what stands on a tile (a piece, a creature, a structure) and the tile's own catalog entry open ONE card for the square, a tab for each (the square card above);
+    // a tile you may move to with nothing on it is picked (a pending move); any other tile is not
+    const t = q == null ? null : tileAt(q, r), on = squareMembers(t), standing = on.filter(m => m.kind !== "entry");   // a piece inside a building is not on the board: its tile opens the building
+    if (standing.length) {
+      SEL = null; if (VIEW) VIEW.select(null, null);
+      const o = standing.find(m => m.kind === "structure");   // a structure on the square is outlined on the board while its card is up
+      if (VIEW && o && VIEW.selectStructure) VIEW.selectStructure(o.key, false);
+      drawMoveBar(); CARDS.open({ kind: "square", key: squareKey(t) }); return;
+    }
     const mv = t && t.entry ? myMove() : null;
-    if (t && t.entry && !(mv.ok && canMoveTo(t))) { SEL = null; if (VIEW) VIEW.select(null, null); drawMoveBar(); CARDS.open({ kind: "entry", key: t.entry }); return; }   // nothing stands here and you can't move there: a tile that is a catalog entry opens its card (701.1); a tile you may move to is still picked as a move
+    if (t && t.entry && !(mv.ok && canMoveTo(t))) { SEL = null; if (VIEW) VIEW.select(null, null); drawMoveBar(); CARDS.open({ kind: "square", key: squareKey(t) }); return; }   // nothing stands here and you can't move there: a tile that is a catalog entry opens its card (701.1); a tile you may move to is still picked as a move
     SEL = q == null ? null : { x: q, y: r };
     if (VIEW) VIEW.select(q, r);
     drawMoveBar();
@@ -756,6 +811,8 @@ import { createNotes } from "/js/notes.js";
     if (TAB === "summary") drawBook();
   }
   document.addEventListener("click", async e => {
+    const sq = e.target.closest("[data-sqtab]");
+    if (sq) { pickSquareTab(sq); return; }
     const st = e.target.closest("[data-stepto]");
     if (st && !st.disabled) {   // the card's "Enter the House" / "Step onto the Flower": the nearest tile of it you can reach, through the move bar's own move
       const o = BOARD && BOARD.structures.find(q => String(q.id) === st.dataset.stepto), tg = o && stepTarget(o);
@@ -788,6 +845,14 @@ import { createNotes } from "/js/notes.js";
       if (!r.ok) { const c = $("mroot").querySelector(".mcard dl"); if (c) c.insertAdjacentHTML("beforeend", `<p class="notice err" role="alert">${esc((r.data && r.data.error) || "Something went wrong.")}</p>`); }
     });
   });
+  // Arrow keys, Home and End move between the square card's tabs (the tab row of the book does the same)
+  document.addEventListener("keydown", e => {
+    const cur = e.target.closest && e.target.closest("[data-sqtab]");
+    if (!cur || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const all = [...$("mroot").querySelectorAll("[data-sqtab]")], i = all.indexOf(cur);
+    const to = all[e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length];
+    e.preventDefault(); pickSquareTab(to);
+  });
   $("tile-list").addEventListener("click", e => {
     const b = e.target.closest("button[data-x]");
     if (b) select(Number(b.dataset.x), Number(b.dataset.y));
@@ -809,7 +874,8 @@ import { createNotes } from "/js/notes.js";
   async function initBoard() {
     const wrap = $("board-wrap");
     try {
-      const { createBoard } = await import("/js/board.js");
+      const { createBoard, sceneSVG } = await import("/js/board.js");
+      SCENE = sceneSVG;
       VIEW = await createBoard(wrap, { onSelect: select, onInside: showBuilding });
       window.__board = VIEW;   // handle for the browser tests
       if (BOARD) VIEW.setData(BOARD, myKey());
