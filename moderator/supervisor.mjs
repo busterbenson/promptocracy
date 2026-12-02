@@ -102,7 +102,12 @@ export function simGuard(before, after, problem) {
   const cleanBefore = new Set(before.clean ?? []);
   for (const [n, a] of Object.entries(after.rules)) {
     const b = before.rules?.[n], mine = problem.kind === "night_rule" && Number(n) === problem.rule;
-    if (a.failSeeds.length && (mine || !b?.failSeeds.length)) out.push(`rule ${n} ${mine ? "still fails" : "fails now and did not before"} in ${a.failSeeds.length} of ${after.seeds} seeds: ${a.fails[0]?.error ?? ""}`);
+    if (a.failSeeds.length && mine) out.push(`rule ${n} still fails in ${a.failSeeds.length} of ${after.seeds} seeds: ${a.fails[0]?.error ?? ""}`);
+    else if (!mine) {
+      // Per rule, seed by seed: the seeds a rule fails on after the fix must be a subset of those it failed on before, also for a rule that already failed on some.
+      const was = new Set(b?.failSeeds ?? []), fresh = a.failSeeds.filter((x) => !was.has(x));
+      if (fresh.length) out.push(`rule ${n} fails now on ${fresh.length} seeds where it did not before (e.g. seed ${fresh[0]}, of ${after.seeds}): ${a.fails[0]?.error ?? ""}`);
+    }
     if (!b || before.fatal || (problem.kind === "night_rule" && !mine)) continue;   // a fixed rule may draw the dice differently, which moves the later rules' draws: only it is compared
     // The fixed rule is compared on EVERY seed where it worked before, also the nights another rule failed on (that rule is taken out of both runs alike): with only the
     // wholly clean nights, a second rule that fails on every seed would switch the comparison off. A problem that is not a night rule compares every rule on the clean nights.
@@ -400,6 +405,13 @@ export function nightItems(nightLog, sinceIso) {
   let lines = [];
   try { lines = readFileSync(nightLog, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((e) => e && e.at >= sinceIso); } catch { /* no log */ }
   for (const e of lines) {
+    // The moderator rolled back what it had logged as applied (a proposal the Worker lists as not applied, a ticket whose night never went live): it did not take effect.
+    // Only an item this window logged: a rollback of an earlier night's is that night's.
+    if (e.event === "reconciled") {
+      const k = e.number !== undefined ? `P${e.number}` : e.ticket;
+      if (k && items.has(k)) items.set(k, { id: k, applied: false, reason: "applied, then rolled back: its night's changes did not go live (the moderator reverted it)" });
+      continue;
+    }
     if (e.event === "applied") items.set(`P${e.number}`, { id: `P${e.number}`, applied: true, commit: e.commit });
     else if (e.event === "not_applied") items.set(`P${e.number}`, { id: `P${e.number}`, applied: false, reason: e.reason });
     else if (e.event === "built") items.set(e.ticket, { id: e.ticket, applied: true, commit: e.commit, rules: (e.made ?? []).filter((x) => /^\d{3}$/.test(x)).map(Number) });
@@ -408,6 +420,21 @@ export function nightItems(nightLog, sinceIso) {
   return { items: [...items.values()], errors: lines.filter((e) => e.event === "model_error" || e.event === "failed" || e.event === "pre_claim_error").map((e) => ({ at: e.at, event: e.event, what: clip(e.detail ?? e.error, 200), number: e.number ?? e.ticket })),
     // what the check before the claim found and fixed (preClaimWith logs into the moderator's own night log)
     pre_claim: { found: lines.filter((e) => e.event === "problem").map((e) => ({ kind: e.kind, rule: e.rule, error: clip(e.error, 300), seeds: e.seeds })), fixes: lines.filter((e) => e.event === "fixed").map((e) => ({ kind: e.kind, rule: e.rule, what: e.what, commit: e.commit })) } };
+}
+
+/**
+ * The log says what the moderator did as it went; the Worker has the last word. A proposal the site now lists as not applied (it was committed, but the claim or the deploy
+ * missed the deadline) did not take effect, and nor did a ticket built on a night that timed out. `notApplied` is GET pending's list; `dayStatus` the night's own status.
+ */
+export function settleItems(items, notApplied, dayStatus) {
+  const listed = new Map((notApplied ?? []).map((q) => [`P${q.number}`, q]));
+  for (const it of items) {
+    if (!it.applied) continue;
+    const q = listed.get(it.id);
+    if (q) { it.applied = false; it.reason = q.reason ?? "the site lists it as not applied"; delete it.rules; }
+    else if (!/^P\d+$/.test(it.id) && dayStatus === "timed_out") { it.applied = false; it.reason = "built, but the night timed out and its changes never went live"; delete it.rules; }
+  }
+  return items;
 }
 
 /** The rules a commit touched in the game's repo (rules/<n>.ts, or "### n" headings of RULES.md it changed). @rule 107.8 */
@@ -558,7 +585,7 @@ export async function tick(optsIn) {
           const nl = nightItems(join(opts.stateDir, `${opts.slug}.night.jsonl`), since);
           night.moderator_errors = nl.errors; night.pre_claim = nl.pre_claim;
           const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
-          try { const dir = cloneGame(opts, work); for (const it of nl.items) if (it.applied && it.commit && !it.rules) it.rules = rulesOfCommit(dir, it.commit); }
+          try { const dir = cloneGame(opts, work); settleItems(nl.items, pend.body.not_applied, processed.find((d) => d.n === last)?.status); for (const it of nl.items) if (it.applied && it.commit && !it.rules) it.rules = rulesOfCommit(dir, it.commit); }
           finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
           night.verify = await verify(opts, last, nl.items, log);
           did.push(`verified night ${last}`); save();

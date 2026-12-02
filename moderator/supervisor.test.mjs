@@ -411,6 +411,36 @@ await run("Codex round 3: the Worker's own deadline reason is carried, a rule is
   check("verify: what the moderator did before the supervisor's first tick of the night is in the verification", v4?.items.map((i) => i.id).sort().join() === "P51,P52" && readState(o4).nights[3].moderator_errors.length === 1, JSON.stringify({ items: v4?.items.map((i) => i.id), errs: readState(o4).nights[3].moderator_errors }));
 });
 
+await run("Codex round 4: no new failing seed in any rule, and the night's log is reconciled with its final outcomes", async () => {
+  // 1. Repairing rule 5 while rule 6 already fails on seed 1: a fix that makes 6 fail on seed 2 as well is refused; the same failures, or fewer, are not.
+  const mk = (r5, r6, r6err = "y") => ({ seeds: 3, clean: [], empty: "e", rules: { 5: { failSeeds: r5, fails: r5.length ? [{ error: "x" }] : [], sig: Object.fromEntries([0, 1, 2].filter((x) => !r5.includes(x)).map((x) => [x, "a"])), effects: {} },
+    6: { failSeeds: r6, fails: r6.length ? [{ error: r6err }] : [], sig: Object.fromEntries([0, 1, 2].filter((x) => !r6.includes(x)).map((x) => [x, "b"])), effects: {} } } });
+  const prob = { kind: "night_rule", rule: 5 };
+  const worse = simGuard(mk([0], [1]), mk([], [1, 2]), prob), same = simGuard(mk([0], [1]), mk([], [1]), prob), fewer = simGuard(mk([0], [1]), mk([], []), prob);
+  check("simGuard: a fix that makes another rule, which already failed on some seeds, fail on more seeds is refused", worse.length === 1 && /rule 6/.test(worse[0]) && /seed/.test(worse[0]), JSON.stringify(worse));
+  check("simGuard: the same failing seeds, or fewer, in another rule are not a new failure", same.length === 0 && fewer.length === 0, JSON.stringify({ same, fewer }));
+  check("simGuard: a fix that moves another rule's failure to a different seed is refused too", simGuard(mk([0], [1]), mk([], [2]), prob).length === 1);
+
+  // 2. A proposal logged "applied" that the night then rolled back (the moderator's "reconciled" event) or that the Worker lists as not applied is NOT applied in the
+  //    verification and the report, and is carried when the carry rules say so.
+  const g = scratch("p4-reconcile");
+  const head = git(["rev-parse", "HEAD"], g.dir).trim();
+  const L = (t, e) => JSON.stringify({ at: new Date(at(t)).toISOString(), slug: SLUG, ...e }) + "\n";
+  const pend = { game: { day: 4 }, job: null, processed: [{ n: 3, status: "done" }], not_applied: [{ number: 52, day: 3, reason: DEADLINE_REASON }] };
+  const s = site(() => pend, { rules: readFileSync(join(g.dir, "RULES.md"), "utf8") });
+  const o = base(g, { fetchImpl: s.fetchImpl, carry: true, now: () => at("03:10") });
+  mkdirSync(o.stateDir, { recursive: true });
+  writeFileSync(join(o.stateDir, `${SLUG}.supervisor.json`), JSON.stringify({ nights: { 3: { started: new Date(at("00:00")).toISOString(), locked_at: new Date(at("00:00")).toISOString() } } }));
+  writeFileSync(join(o.stateDir, `${SLUG}.night.jsonl`), L("00:10", { event: "applied", number: 51, commit: head }) + L("00:11", { event: "applied", number: 52, commit: head }) + L("00:12", { event: "applied", number: 53, commit: head }) + L("02:40", { event: "reconciled", number: 51, reverted: head }) + L("02:41", { event: "reconciled", number: 40, reverted: head }));
+  await tick(o);
+  const st = readState(o), by = Object.fromEntries((st.nights[3].verify?.items ?? []).map((i) => [i.id, i]));
+  const rep = reportText(SLUG, 3, st.nights[3]);
+  check("verify: a proposal the moderator rolled back (a reconciled event) is not applied", by.P51?.applied === false, JSON.stringify(by.P51));
+  check("verify: a proposal the Worker lists as not applied after the moderator logged it applied is not applied; one nobody rolled back still is applied", by.P52?.applied === false && by.P53?.applied === true, JSON.stringify([by.P52, by.P53]));
+  check("verify: a rollback of an item from another night does not make a new item", !by.P40, JSON.stringify(Object.keys(by)));
+  check("report: the rolled-back ones read NOT applied, and the carried one says so", /P51: NOT applied/.test(rep) && /P52: NOT applied[^\n]*Carried to tonight/.test(rep) && /P53: applied/.test(rep) && s.posts.length === 1 && String(s.posts[0].body.numbers) === "52", rep + JSON.stringify(s.posts));
+});
+
 await run("units", async () => {
   check("localTime: the game's clock", localTime(at("21:00", "2026-12-02"), "America/Los_Angeles") === "21:00" && localTime(at("21:00", "2026-12-02"), "America/New_York") === "00:00");
   const d = mkdtempSync(join(TMP, "gaps-")); const o = { stateDir: d, slug: "g" };
