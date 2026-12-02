@@ -3,7 +3,7 @@
 // pack's own tests, and scripts/bundle-games.mjs (fixtures, a local git remote with day-N tags, failure cases,
 // and that game code runs with a scrubbed environment).
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT } from "./lib.mjs";
@@ -585,6 +585,7 @@ console.log("fetching a game: the latest day-N tag of a git remote");
   const g = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...a], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   g("init", "-q", "-b", "main");
   cpSync(FIX, repo, { recursive: true });
+  unlinkSync(pjoin(repo, "rules-history.json"));   // the fixture's own file (for the browser test) would be stale in this repo's log; a game with no file is bundled with the history its log gives
   const sha = {};
   const commit = (msg) => { g("add", "-A"); g("commit", "-q", "-m", msg); return g("rev-parse", "HEAD").trim(); };
   sha.d0 = commit("day 0"); g("tag", "day-0");
