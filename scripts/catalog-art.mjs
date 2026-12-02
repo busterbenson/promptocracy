@@ -13,7 +13,7 @@
 //                                                            tagged or deployed. The Worker remembers each drawing, so the plain --apply that follows
 //                                                            commits exactly those pictures (it asks again, and an entry already drawn costs nothing).
 //                                                            Beside each picture it writes DIR/previews/<id>-<390|1280>-<light|dark>.png: that drawing placed the way the
-//                                                            board will place it (the real sizing code, the board's cut) next to a player's piece and the game's House,
+//                                                            board will place it (the real sizing code, the stored cut the board is sent) next to a player's piece and the game's House,
 //                                                            and at the catalog card's sizes (scripts/art-preview.mjs). LOOK AT THESE before the plain --apply.
 //
 // Run it by hand, once, after the pictures have been looked at (they are in the bucket the moment they are drawn, but nobody sees one until the deploy

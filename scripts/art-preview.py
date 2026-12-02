@@ -17,6 +17,7 @@ pictures = {}
 def addr_of(m): return f"/{manifest.get('slug', 'game')}/art/{m['hash']}"
 for m in manifest["items"] + ([manifest["house"]] if manifest.get("house") else []):
     pictures[addr_of(m)] = open(m["file"], "rb").read()
+    if m.get("cutFile"): pictures[addr_of(m) + "/cut"] = open(m["cutFile"], "rb").read()   # the stored cut, served where /api/board says it is
 
 def serve(route):
     path = route.request.url[len(ORIGIN):].split("?")[0]
@@ -35,12 +36,13 @@ with sync_playwright() as p:
     b = launch(p)
     for m in manifest["items"]:
         files, lines = [], []
-        entry = {k: m.get(k) for k in ("id", "name", "kind", "scale", "size", "verdict", "reason")}
+        entry = {k: m.get(k) for k in ("id", "name", "kind", "scale", "size", "verdict", "reason", "cutState")}
+        entry["cut"] = {"art": addr_of(m) + "/cut", "stance": m["stance"]} if m.get("stance") else None
         entry["size"] = m.get("size") or {"w": 1, "h": 1}
         entry["art"] = addr_of(m); entry["addr"] = addr_of(m)
         house = None
         if manifest.get("house"):
-            h = manifest["house"]; house = {"id": h["id"], "name": h["name"], "kind": "structure", "size": h["size"], "scale": h.get("scale"), "art": addr_of(h)}
+            h = manifest["house"]; house = {"id": h["id"], "name": h["name"], "kind": "structure", "size": h["size"], "scale": h.get("scale"), "art": addr_of(h), "cut": {"art": addr_of(h) + "/cut", "stance": h["stance"]} if h.get("stance") else None}
         for w, hgt in ((390, 700), (1280, 760)):
             for scheme in ("light", "dark"):
                 ctx = b.new_context(viewport={"width": w, "height": hgt}, device_scale_factor=1, color_scheme=scheme)

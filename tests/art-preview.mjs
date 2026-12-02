@@ -7,6 +7,9 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync, crc32 } from "node:zlib";
 import { renderPreviews, sizeOf } from "../scripts/art-preview.mjs";
+import { cutBytes } from "../src/lib/art-cut.js";
+import { STRUCTURE_CLASS_TALL } from "../public/js/size-class.js";
+import { HW } from "../public/js/pieces.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
@@ -25,6 +28,7 @@ const FLOWER = png(S, (x, y) => (Math.abs(x - 80) < 4 && y > 40 && y < 150 ? [40
 const CHEST = png(S, (x, y) => (x > 20 && x < 140 && y > 70 && y < 150 ? [150, 100, 40] : null));
 const HOUSE = png(S, (x, y) => (x > 30 && x < 130 && y > 60 && y < 150 ? [200, 190, 170] : y < 62 && y > 20 && Math.abs(x - 80) < (y - 20) * 1.2 ? [160, 60, 50] : null));
 const CAT = png(S, (x, y) => ((x - 80) ** 2 / 3600 + (y - 110) ** 2 / 1200 < 1 ? [90, 90, 100] : null));
+const MOTE = png(S, (x, y) => (x > 67 && x < 93 && y > 50 && y < 110 ? [30, 60, 160] : null));   // a small figure (26 x 60) on a 160 px page
 const dir = mkdtempSync(join(tmpdir(), "art-preview-test-"));
 const LIVE = realpathSync(homedir()) + "/chalantbot";
 check("guard: the test's folder is not under ~/chalantbot", !realpathSync(dir).startsWith(LIVE), dir);
@@ -35,6 +39,7 @@ const items = [
   { id: "S4", name: "Chest", kind: "structure", scale: "small", size: sizeOf({ size: { w: 1, h: 1 } }), file: put("S4.png", CHEST), verdict: "failed", reason: "The drawing did not pass the check: placement: it stands on a tile" },
   { id: "S5", name: "Gate", kind: "structure", scale: null, size: sizeOf({ size: "2x1" }), file: put("S5.png", CHEST) },
   { id: "C2", name: "Cat", kind: "creature", scale: "small", size: { w: 1, h: 1 }, file: put("C2.png", CAT) },
+  { id: "S6", name: "Mote", kind: "structure", scale: "tiny", size: { w: 1, h: 1 }, file: put("S6.png", MOTE) },
   { id: "I2", name: "Cloak", kind: "item", scale: "small", size: { w: 1, h: 1 }, file: put("I2.png", CHEST) },
 ];
 const res = renderPreviews({ items, house: { id: "S1", name: "House", kind: "structure", size: { w: 2, h: 2 }, scale: null, file: put("house.png", HOUSE) }, out, slug: "game" });
@@ -42,10 +47,16 @@ const wide = (f) => readFileSync(f).readUInt32BE(16);
 check("a size is read from text ('2x1'), from {w, h}, and is 1x1 when there is none or it is not one", J(sizeOf({ size: "2x1" })) === J({ w: 2, h: 1 }) && J(sizeOf({ size: { w: 3, h: 2 } })) === J({ w: 3, h: 2 }) && J(sizeOf({})) === J({ w: 1, h: 1 }) && J(sizeOf({ size: "big" })) === J({ w: 1, h: 1 }));
 check("each entry gets four PNGs: 390 and 1280 wide, light and dark", items.every((m) => J(res[m.id].files.map((f) => f.split("/").pop())) === J(["390", "1280"].flatMap((w) => ["light", "dark"].map((t) => `${m.id}-${w}-${t}.png`)))) && items.every((m) => res[m.id].files.every((f) => readFileSync(f).slice(1, 4).toString() === "PNG")), J(res));
 check("the pictures are as wide as their viewport (390 / 1280 css px at scale 1), and light and dark differ", items.every((m) => res[m.id].files.every((f, i) => wide(f) === (i < 2 ? 390 : 1280))) && !readFileSync(res.S3.files[0]).equals(readFileSync(res.S3.files[1])));
-check("it writes only into its folder (the staged pictures and the folder 'out' are all there is)", J(readdirSync(dir).sort()) === J(["C2.png", "I2.png", "S3.png", "S4.png", "S5.png", "house.png", "out"]) && readdirSync(out).length === 20, J(readdirSync(dir)));
+check("it writes only into its folder (the staged pictures and the folder 'out' are all there is)", J(readdirSync(dir).sort()) === J(["C2.png", "I2.png", "S3.png", "S4.png", "S5.png", "S6.png", "house.png", "out"]) && readdirSync(out).length === 24, J(readdirSync(dir)));
 const h = (id, label) => { const l = res[id].lines.find((x) => x.startsWith(label + ":")); const m = l && /picture ([\d.]+) x ([\d.]+) units/.exec(l); return m ? Number(m[2]) : null; };
 const flower = h("S3", "Flower"), chest = h("S4", "Chest"), houseOnFlower = h("S3", "House"), houseOnChest = h("S4", "House");
 check("the House is drawn the same next to every drawing (it is the reference), and a tiny flower is drawn smaller than a small chest, which is smaller than the House", houseOnFlower !== null && houseOnFlower === houseOnChest && flower !== null && chest !== null && flower < chest && chest < houseOnFlower, J({ flower, chest, houseOnFlower, houseOnChest }));
+{
+  // Codex, words/promptocracy#206: the board is given each drawing's STORED cut (the Worker's cutter trims the figure and measures it), so a preview that cut the whole
+  // page in the browser measured a different width and showed a size the live board would not draw. 26 x 60 figure on a 160 px page, class tiny.
+  const r = cutBytes(MOTE, "structure"), st = r.stance, expect = st.h * (2 * HW * STRUCTURE_CLASS_TALL.tiny) / (st.front - st.top), got = h("S6", "Mote");
+  check("a drawing with a stored cut is previewed through THAT cut and stance (the same cutter, the same {cut, stance} the board is sent): the tiny Mote's picture is as tall as structureArt makes it from the stored stance", ["done", "edge"].includes(r.state) && got !== null && Math.abs(got - expect) < 0.15, J({ got, expect, state: r.state, st }));
+}
 check("the page numbers a player's piece beside it (the reference for a creature)", res.C2.lines.some((l) => /a player's piece is 37 units tall/.test(l)) && h("C2", "Cat") !== null, J(res.C2.lines));
 check("an item is shown at the catalog card's sizes only (it is not placed on the board), so it has no picture line but still gets its four files", res.I2.lines.every((l) => !/^Cloak:/.test(l)) && res.I2.files.length === 4);
 check("a drawing with no size class is still previewed (sized as the board sizes it today)", h("S5", "Gate") !== null);

@@ -28,7 +28,7 @@
 import { HW, HH, DEPTH, ensureDefs, pieceSVG, creatureArtSVG, structureArtSVG, structureArt, structureMarkerSVG, cutBoardArt } from "/js/pieces.js";
 import { HEIGHT } from "/js/pieces-data.js";
 
-// One drawing as the board will place it: the REAL sizing code (public/js/pieces.js), the real in-browser cut (cutBoardArt), the site's own stylesheet and theme.
+// One drawing as the board will place it: the REAL sizing code (public/js/pieces.js), the drawing's stored cut and stance as /api/board sends them (scripts/art-preview.mjs cuts it with the Worker's own cutter; where none is stored the page cuts it, cutBoardArt, as the board does), the site's own stylesheet and theme.
 // The scene: a player's piece, the drawing on its footprint (a structure) or on a tile (a creature), and, if the game has one, its House, on a patch of land, then the
 // drawing at the catalog card's two sizes. scripts/art-preview.py fills window.__PREVIEW and takes the picture.
 const C = window.__PREVIEW, f1 = (n) => n.toFixed(1);
@@ -42,7 +42,7 @@ ensureDefs();
 
 const e = C.entry, isStructure = e.kind === "structure", isCreature = e.kind === "creature";
 document.getElementById("h").textContent = `${e.id} ${e.name}`;
-document.getElementById("sub").textContent = `${e.kind}${e.scale ? `, size class ${e.scale}` : ", no size class (sized as before)"}${isStructure ? `, ${e.size.w}x${e.size.h} tiles` : ""}${e.verdict ? `; look: ${e.verdict}${e.reason ? " (" + e.reason + ")" : ""}` : ""}`;
+document.getElementById("sub").textContent = `${e.kind}${e.cutState && e.cutState !== "uncut" ? `, cut: ${e.cutState}${e.cut ? " (stored cut, as the board gets it)" : " (none stored: the page cuts it)"}` : ""}${e.scale ? `, size class ${e.scale}` : ", no size class (sized as before)"}${isStructure ? `, ${e.size.w}x${e.size.h} tiles` : ""}${e.verdict ? `; look: ${e.verdict}${e.reason ? " (" + e.reason + ")" : ""}` : ""}`;
 
 // things in a row along the screen's horizontal; each on whole tiles
 const things = [{ type: "piece", w: 1, h: 1, label: "player" }];
@@ -108,6 +108,8 @@ const finish = () => { numbers(svg = document.getElementById("scene")); document
 cutBoardArt(document.getElementById("board"), () => { svg = render(); cutBoardArt(document.getElementById("board"), null); setTimeout(finish, 150); });
 // no page to take off (a full-bleed picture, or nothing cut): the board draws it as served; do not wait for a redraw that never comes
 setTimeout(() => { if (!document.body.dataset.ready) finish(); }, 2500);
+// a stored cut is drawn as it is (no page to take off, so nothing redraws): done once it has loaded
+if (!document.querySelector("image[data-art]") || [...document.querySelectorAll("image[data-art]")].every((i) => i.getAttribute("href") !== i.getAttribute("data-art"))) setTimeout(() => { if (!document.body.dataset.ready) finish(); }, 400);
 </script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // In-context previews of staged catalog drawings (art gates, Buster 2026-12-02): before a drawing goes live, see it placed the way the board will place it.
 // `renderPreviews` writes, per drawn entry, <id>-<390|1280>-<light|dark>.png: the drawing on a patch of land next to a player's piece and the game's House
-// (the real sizing code of public/js/pieces.js, the board's own in-browser cut, the site's stylesheet), plus the catalog card's thumbnail sizes. The
+// (the real sizing code of public/js/pieces.js, the drawing's stored cut and stance from the Worker's own cutter, the site's stylesheet), plus the catalog card's thumbnail sizes. The
 // browser work is scripts/art-preview.py (Playwright; nothing is served on a port and nothing leaves the machine). scripts/catalog-art.mjs --stage calls it.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cutBytes } from "../src/lib/art-cut.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The Python that has Playwright: ART_PREVIEW_PYTHON, else PYTHON (CI sets it, tests/lib.mjs), else the framework Python the browser tests use on the Mac mini, else python3. */
@@ -31,7 +32,15 @@ export function renderPreviews({ items, house = null, out, slug = "game", python
   mkdirSync(out, { recursive: true });
   const work = mkdtempSync(join(tmpdir(), "art-preview-"));
   try {
-    const withHash = (m) => ({ ...m, hash: sha(readFileSync(m.file)) });
+    // The board is given each drawing's STORED cut and its floor ellipse by /api/board (the Worker's cutter, public/js/cutout.js cutDrawing, which trims the figure and
+    // measures it); sizing uses that stance, which is not the one the browser would measure on the whole picture. So the preview cuts the picture here with the same
+    // cutter and hands the page the same {cut, stance}. A state that stores nothing (nopage, thin, unsupported) has none, as on the board: the page cuts it itself.
+    const withHash = (m) => {
+      const bytes = readFileSync(m.file), r = ["structure", "creature"].includes(m.kind) ? cutBytes(bytes, m.kind) : { state: "uncut" };
+      let cutFile = null;
+      if (r.png && r.stance) { cutFile = join(work, `${m.id}.cut.png`); writeFileSync(cutFile, Buffer.from(r.png)); }
+      return { ...m, hash: sha(bytes), cutFile, stance: cutFile ? r.stance : null, cutState: r.state };
+    };
     const manifest = { out: resolve(out), slug, items: items.map(withHash), house: house ? withHash(house) : null };
     const mf = join(work, "manifest.json");
     writeFileSync(mf, JSON.stringify(manifest));
