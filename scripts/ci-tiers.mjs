@@ -42,9 +42,8 @@ export const BROWSER = ["tests/chrome.mjs", "tests/chat-browser.mjs", "tests/str
   "tests/creature-card-browser.mjs", "tests/notes-browser.mjs", "tests/yours-browser.mjs", "tests/history-browser.mjs", "tests/lockin-browser.mjs",
   "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/creature-items-browser.mjs",
   "tests/ticket-hold-browser.mjs", "tests/notifications-browser.mjs", "tests/art-browser.mjs", "tests/cut-views-browser.mjs", "tests/stale-tab.mjs"];
-// The PR tier runs every suite that fits its budget (Buster, 2026-12-02: the PR run should hold the crucial tests; a browser break found only on main
-// has already deployed, since merging deploys). Order decides what goes first if the suites outgrow the budget: core, the browser suites the changed
-// files map to, the other non-browser suites, SMOKE_COUNT smoke browser suites (the top of BROWSER), then the remaining browser suites.
+// The PR tier is a critical SUBSET, kept small on purpose (Buster, 2026-12-02: "the key is speed of iteration, not running as many tests as we
+// can"): CORE, the suites the changed files map to, and SMOKE_COUNT smoke browser suites (the top of BROWSER). Everything else runs on main and daily.
 export const SMOKE_COUNT = 2;
 export const isBrowser = (s) => BROWSER.includes(s) || /-browser\.mjs$/.test(s);
 
@@ -88,12 +87,15 @@ export function readDurations(root = ROOT) {
   return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : { meta: {}, suites: {} };
 }
 
-// The suites a set of changed paths maps to: the PATH_MAP rows, a changed suite file itself, and the suites that drive a changed tests/browser-*.py.
+// The suites a set of changed paths maps to: the PATH_MAP rows, a changed suite file itself, the suites that drive a changed tests/browser-*.py, and
+// by name, src/lib/<name>.* or src/routes/api-<name>.ts -> tests/<name>.mjs and tests/<name>-browser.mjs when those suites exist.
 export function mapChanged(changed, suites, readText = (f) => { try { return readFileSync(ROOT + f, "utf8"); } catch { return ""; } }) {
   const out = new Set();
   for (const p of changed) {
     for (const [re, list] of PATH_MAP) if (re.test(p)) for (const s of list) out.add(s);
     if (suites.includes(p)) out.add(p);
+    const named = p.match(/^src\/lib\/([^/]+?)\.(?:js|ts|json)$/) || p.match(/^src\/routes\/api-([^/]+?)\.ts$/);
+    if (named) for (const s of [`tests/${named[1]}.mjs`, `tests/${named[1]}-browser.mjs`]) out.add(s);
     const py = p.match(/^tests\/(browser-[^/]+\.py)$/);
     if (py) for (const s of suites) if (readText(s).includes(py[1])) out.add(s);
   }
@@ -131,7 +133,8 @@ export function plan(tier, { chain = readChain(), durations = readDurations(), c
   if (tier === "pr") {
     const mapped = mapChanged(changed, chain, readText).sort((a, b) => rank(a) - rank(b));
     const smoke = inChain(BROWSER).filter((s) => !mapped.includes(s)).slice(0, SMOKE_COUNT);
-    order = [...new Set([...core, ...mapped, ...nonBrowser, ...smoke, ...browsers])];
+    order = [...new Set([...core, ...mapped, ...smoke])];
+    notSelected = [...nonBrowser, ...browsers].filter((s) => !order.includes(s));
   } else order = [...new Set([...core, ...nonBrowser, ...browsers])];
 
   const picked = []; const demoted = [];
