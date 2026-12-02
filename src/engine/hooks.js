@@ -59,7 +59,7 @@ const CORE_HOOKS = {
   actionType: { mode: "sequence", wired: true },
   applyAction: { mode: "sequence", wired: true },
   // The night's board (rules 602-603): called EVERY night, after the night's proposals and actions are applied, with `applied` = the P-numbers
-  // applied tonight (empty on a quiet night). Returns appear, step, move (a living player's piece), bite, rest and rise effects, applied in order (src/engine/host.ts).
+  // applied tonight (empty on a quiet night). Returns appear, step, move (a living player's or a Ghost's piece), bite, rest and rise effects, applied in order (src/engine/host.ts).
   // The rules run one at a time, lowest rule number first (rule 602.6), and each is given the ctx AFTER the rules before it: their steps, appearances (with their ids),
   // moves, bites, deaths and risings. A creature a rule rests tonight rests the next night (602.5), so it is not `resting` for the rule that follows.
   night: { mode: "sequence", wired: true },
@@ -209,7 +209,7 @@ export function makeContext(o) {
 //   points {type:"points", player, delta, reason}      (applied once points arrive)
 //   log    {type:"log", template, args}                (applied once the day log arrives)
 //   champion {type:"champion", player, reason}         (dayEnd only: this player wins the Era, rule 402)
-//   move   {type:"move", player, to, reason?}          (night only: a living player's piece goes to a charted tile nothing stands on; a move the board refuses is skipped and logged)
+//   move   {type:"move", player, to, reason?}          (night only: a living player's or a Ghost's piece goes to a charted tile nothing stands on; a move the board refuses is skipped and logged)
 /** @rule 101 */
 const isInt = (n) => Number.isSafeInteger(n);
 /** @rule 101 */
@@ -223,7 +223,7 @@ export const NIGHT_EFFECTS = Object.freeze(["points", "champion", "grant", "appe
 // What each night hook's enactment applies (src/engine/host.ts): points from onEnacted, the Era's winner from dayEnd. Any other
 // effect is refused, never dropped, so a rule can't pass its tests with an effect that would silently do nothing.
 export const NIGHT_HOOK_EFFECTS = Object.freeze({ onEnacted: Object.freeze(["points"]), dayEnd: Object.freeze(["champion"]), applyAction: Object.freeze(["points"]),
-  night: Object.freeze(["grant", "appear", "step", "move", "bite", "rest", "rise", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]), ending: Object.freeze(["game_over"]) });
+  night: Object.freeze(["points", "grant", "appear", "step", "move", "bite", "rest", "rise", ...Object.entries(capabilityEffects()).filter(([, e]) => e.night).map(([k]) => k)]), ending: Object.freeze(["game_over"]) });
 
 // ---- action types (rule 103.5) ----------------------------------------------------
 // What a module's actionType() answers: {type, name, touches: [rule numbers], params: [{key, label, kind: "player" | "int", ...}]}.

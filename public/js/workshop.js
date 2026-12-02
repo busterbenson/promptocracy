@@ -17,11 +17,13 @@ import { nightsOf, pointsOf, wPill } from "/js/commission.js";
 import { creatureThumb } from "/js/pieces.js";
 import { artSrc } from "/js/art-addr.js";
 import { hold } from "/js/busy.js";
+import { createItemPowers } from "/js/item-powers.js";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const lines = (s) => String(s || "").split("\n").map((x) => x.trim()).filter(Boolean);
 
 export function createWorkshop({ api, me, pill, rpill, when, canCommission, refresh, cards, chat }) {
+  const IP = createItemPowers({ api, redraw: () => { if (cards.isOpen && cards.isOpen()) cards.redraw(); }, refresh: () => refresh() });   // the name and spell controls of an item's card (rule 704.1)
   const S = { artErr: {}, rd: {}, cat: { kinds: [], required: {}, registry: {}, entries: [] }, flavorOpen: {}, list: [], total: 0, counts: {}, view: "main", all: { rows: [], next: null, state: "", err: "" }, detail: {}, form: null, touched: new Set(), busy: false, err: "", note: "", openErr: "", draftPost: {}, askCancel: "" };
 
   /** @rule 801.2 */
@@ -252,7 +254,7 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
     const made = v.madeBy || v.day !== null ? `<div class="tr"><dt>Made by</dt><dd>${v.madeBy ? madeByPill(v.madeBy) : ""}${v.day !== null ? ` Day ${esc(v.day)}` : ""}</dd></div>` : "";
     return { cls: "crit tk", label: `${v.id} ${v.name}`, backLabel: v.id,
       html: `<div class="mtop"><div class="cart">${artTile(v, true)}</div><span class="wpill big">${esc(v.id)}</span><h2>${esc(v.name)}</h2>${kindChip(v)}</div>
-${stripHTML(artOf(v), false, "", 1)}${attrsHTML(v)}${flavorHTML(v, open)}${more ? `<div class="row">${more}</div>` : ""}${made || from ? `<dl class="tdl">${made}${from}</dl>` : ""}` };
+${stripHTML(artOf(v), false, "", 1)}${attrsHTML(v)}${v.kind === "item" ? IP.html(id) : ""}${flavorHTML(v, open)}${more ? `<div class="row">${more}</div>` : ""}${made || from ? `<dl class="tdl">${made}${from}</dl>` : ""}` };
   }
   /** The art slot of a catalog entry for another card (a creature on the board), or null when the catalog has no such entry. @rule 701.1 */
   function entryArt(id) {
@@ -262,6 +264,7 @@ ${stripHTML(artOf(v), false, "", 1)}${attrsHTML(v)}${flavorHTML(v, open)}${more 
   /** @rule 701.1 */
   async function openEntry(id, push) {
     NAV++;
+    IP.reset(id);   // its name, first finder and what you may do with it are read fresh each time its card opens (rule 704.1)
     cards.open({ kind: "entry", key: id }, { push: !!push });
   }
 
@@ -487,11 +490,12 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
     await open(r.data.ticket, false);
   }
   // The buttons that send a request: one tap, one request (busy.js).
-  const SENDS = new Set(["open", "art", "save", "confirm", "discard", "unlock", "reopen", "hold", "resume", "cancel", "post"]);
+  const SENDS = new Set(["ip-name", "ip-spell", "open", "art", "save", "confirm", "discard", "unlock", "reopen", "hold", "resume", "cancel", "post"]);
   /** @rule 801.1, 801.2, 801.8, 804.1 */
   const click = (el) => (SENDS.has(el.dataset.w) ? hold(el, () => run(el)) : run(el));
   async function run(el) {
     const a = el.dataset.w;
+    if (a.startsWith("ip-")) { await IP.click(el); return; }
     const cur = cards.current();
     const n = cur && cur.kind === "ticket" ? cur.key : null;
     if (a === "open") { await commission(); return; }
@@ -581,6 +585,7 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
   const FIELD = { wfTitle: "title", wfBrief: "brief" };
   /** @rule 801.2, 804.1 */
   function input(el) {
+    if (el.dataset && el.dataset.ip) { IP.input(el); return; }
     const ef = el.dataset && el.dataset.ef;
     const entry = ef && S.form ? S.form.entries[Number(el.dataset.ei)] : null;
     if (entry) {

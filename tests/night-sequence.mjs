@@ -10,6 +10,8 @@ import { assembleRules, effects, makeContext, makeTiles } from "../src/engine/ho
 import { applyBoard, createBoard, runNight } from "../src/engine/board-night.js";
 import { DEFAULT_SETTINGS, getSettings, validateSettings } from "../src/lib/settings.js";
 import { islandCoords } from "../src/lib/geometry.js";
+import { makeCtx } from "../src/engine/testing.js";
+import { eraEndedOf } from "../src/engine/capabilities/era-ended.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
@@ -63,7 +65,7 @@ console.log("the engine: a later rule sees what the earlier ones did");
   rules.night(ctx0, { applied: [] });
   check("called with no callback, rule 611 sees the ctx the night started with, as before", seen.creatures.find((c) => c.id === 1).x === 0 && seen.nextCreatureId === 4 && seen.players.find((p) => p.ref === "b").hearts === 1);
   // each rule's effects are still validated on their own, naming the rule
-  let msg = ""; try { runNight(assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, a, { rule: 612, night: () => [effects.points("a", 1, "x")] }]), createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 4, ...init() }), { ctx: ctx0, base, info: { applied: [] } }); } catch (e) { msg = e.message; }
+  let msg = ""; try { runNight(assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, a, { rule: 612, night: () => [effects.champion("a", "x")] }]), createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 4, ...init() }), { ctx: ctx0, base, info: { applied: [] } }); } catch (e) { msg = e.message; }
   check("a rule's bad effect is refused naming that rule, not dropped", /rule 612 \(night\) failed.*can't be returned by night/.test(msg), msg);
   // an effect the board refuses still throws, so a night is never quietly half-applied
   let thrown = ""; try { runNight(assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, { rule: 613, night: () => [effects.step(99, t(1, 1))] }]), createBoard({ n: 4, tiles: grid, catalog: ctx0.catalog, nextId: 4, ...init() }), { ctx: ctx0, base, info: { applied: [] } }); } catch (e) { thrown = e.message; }
@@ -88,6 +90,34 @@ console.log("creature-items: a creature's holdings are in the ctx of every night
   runNight(rules, board, { ctx: ctx0, base, info: { applied: [] } });
   check("rule 611 sees creature 1 (stepped by rule 610) still holding its Flower: items.I1 === 1", seen.creatures.find((c) => c.id === 1).items.I1 === 1 && seen.creatures.find((c) => c.id === 1).x === 1, J(seen.creatures));
   check("the creature that appeared tonight holds nothing ({}), and the first ctx had the holding too", J(seen.creatures.find((c) => c.id === 2).items) === "{}" && ctx0.creatures[0].items.I1 === 1);
+}
+
+// ---- 1b. W14 (D1): the Era that ended tonight (capability era-ended, rule 402.3) -------------------------------------------------------
+console.log("ctx.eraEnded: the Era the night's count closed, read by night rules");
+{
+  const row = { n: 2, name: "The Dry Era", champion_id: "p7", ended_day: 4 };
+  const seen = [];
+  // 609 acts BEFORE 614 in rule order and records what it saw; 614 reads ctx.eraEnded and removes the structure; 615 runs after the board has changed and sees it too.
+  const early = { rule: 609, night: (ctx) => { seen.push(["609", ctx.eraEnded]); return []; } };
+  const closes = { rule: 614, night: (ctx) => { seen.push(["614", ctx.eraEnded]); return ctx.eraEnded ? ctx.structures.map((s) => effects.remove({ structure: s.id })) : []; } };
+  const late = { rule: 615, night: (ctx) => { seen.push(["615", ctx.eraEnded, ctx.structures.length]); return []; } };
+  const rules = assembleRules([{ rule: 107, applyOrder: (_c, p) => p }, { rule: 505, spawnTile: () => null }, early, closes, late]);
+  const catalog = [{ id: "S6", kind: "structure", name: "Mole Hole", attrs: { size: { w: 1, h: 1 } } }];
+  const run = (eraEnded) => {
+    seen.length = 0;
+    const base = { day: 4, now: "x", settings: getSettings({}), catalog, tiles: grid, rng: () => 0, eraEnded };
+    const init = { n: 4, players: [P("a", 0, 0)], creatures: [], catalog, tiles: grid, nextId: 1, structures: [{ id: 5, entry: "S6", x: 1, y: 1, z: 0, w: 1, h: 1 }, { id: 6, entry: "S6", x: 2, y: 2, z: 0, w: 1, h: 1 }] };
+    const board = createBoard(init);
+    runNight(rules, board, { ctx: makeContext({ ...base, ...board.snapshot() }), base, info: { applied: [] } });
+    return board.result();
+  };
+  const ended = run(eraEndedOf(row));
+  check("a night an Era ends in: every night rule sees it, {era, name, champion, day}", seen.length === 3 && seen.every(([, e]) => J(e) === J({ era: 2, name: "The Dry Era", champion: "p7", day: 4 })), J(seen));
+  check("a rule acting on it (614) removes both structures, and a rule after it sees the board they left and still sees the Era", ended.ops.filter((o) => o.op === "remove").length === 2 && seen[2][2] === 0 && seen[2][1]?.era === 2, J(ended.ops));
+  const normal = run(null);
+  check("a normal night gives null to every rule, and the acting rule does nothing", seen.length === 3 && seen.every(([, e]) => e === null) && normal.ops.filter((o) => o.op === "remove").length === 0, J(seen));
+  check("ctx.eraEnded is null when the host passes nothing (a turn guard's light context, a test ctx)", makeCtx().eraEnded === null && makeContext({ day: 1, now: "x", settings: getSettings({}), tiles: grid }).eraEnded === null);
+  check("eraEndedOf: no row is null; a row with no name or champion keeps them null", eraEndedOf(null) === null && J(eraEndedOf({ n: 1, ended_day: 3 })) === J({ era: 1, name: null, champion: null, day: 3 }));
 }
 
 // ---- 2. the fixture game housed -----------------------------------------------------------------------------------------------------

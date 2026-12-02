@@ -59,7 +59,8 @@ site="${SITE_URL:-http://localhost:8788}"
 # (|| true: head closing the pipe makes tr exit 141 under pipefail.)
 code="$(LC_ALL=C tr -dc 'A-HJKMNP-Z2-9' </dev/urandom | head -c 8 || true)"
 [ "${#code}" -eq 8 ] || die "could not generate a code"
-id="$(uuidgen | tr 'A-Z' 'a-z')"
+# (node, not uuidgen: the Playwright CI image has no uuidgen, and node is already required below)
+id="$(node -e 'console.log(crypto.randomUUID())')"
 sqlname="${name//\'/\'\'}"
 settings="$(node scripts/default-settings.mjs "$size" "$max")" || die "could not build the default settings"
 persist=()

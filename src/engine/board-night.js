@@ -9,12 +9,14 @@ import { attr } from "./api.js";
 import { makeContext } from "./hooks.js";
 import { placeOp, removeOp } from "./capabilities/structures.js";
 import { healGain } from "./capabilities/heal.js";
+import { passOp } from "./capabilities/item-pass.js";
+import { castOp } from "./capabilities/item-spells.js";
 
 /** @rule 602.2 */
 const here = (x, y, z) => (o) => o.x === x && o.y === y && o.z === z;
 
 /**
- * A rule moves a player's piece (not the player's own move). The guards of a player's own move (504.2): the tile is charted and nothing stands on it; the player is living.
+ * A rule moves a player's piece (not the player's own move). The guards of a player's own move (504.2): the tile is charted and nothing stands on it; the player is living or a Ghost (a dead player's piece lies where it fell, 603.1; W14, Buster 2026-12-02: a Ghost is a player and moves).
  * Unlike the other board effects, a refused move is skipped and logged, not thrown: the tile a random rule picked may have been taken earlier in the same night, and
  * that must not hold the whole night open. The skip is an op, so History records it and a rule's tests can see it. Does not chart (504.1 is "when you move").
  * @rule 504.2
@@ -22,7 +24,7 @@ const here = (x, y, z) => (o) => o.x === x && o.y === y && o.z === z;
 function moveOp(P, e, tiles, occupied) {
   const p = P.get(e.player);
   const { x, y, z } = e.to;
-  const why = !p ? `no player ${e.player}` : p.state !== "living" ? `${e.player} is not living` : !tiles.has(x, y, z) ? `${x},${y},${z} is not charted`
+  const why = !p ? `no player ${e.player}` : p.state !== "living" && p.state !== "ghost" ? `${e.player} is not living or a Ghost` : !tiles.has(x, y, z) ? `${x},${y},${z} is not charted`
     : occupied(x, y, z) ? `${x},${y},${z} is occupied` : null;
   if (why) return { op: "move_refused", player: e.player, x, y, z, why };
   const op = { op: "move", player: p.ref, from: { x: p.x, y: p.y, z: p.z }, x, y, z, reason: e.reason ?? null };
@@ -39,10 +41,11 @@ function moveOp(P, e, tiles, occupied) {
  * `structures`: the structures already on the board [{entry, x, y, z, w, h}] (optional), `granted`: the once-grants already given ["<once id>|<player ref>"] (optional), `maxHearts`: the most hearts a player can have, the game's hearts.start (optional, 3).
  * @rule 602.4, 603.1, 603.3
  */
-export function createBoard({ n, players, creatures, catalog, tiles, nextId, structures = [], granted = [], maxHearts = 3 }) {
+export function createBoard({ n, players, creatures, catalog, tiles, nextId, structures = [], granted = [], maxHearts = 3, spells = [] }) {
   const P = new Map(players.map((p) => [p.ref, { ...p, items: { ...(p.items ?? {}) } }]));
   const once = new Set(granted);   // "<once id>|<player ref>": the once-grants already given, in earlier nights and tonight (rule 704.1)
   const C = creatures.map((c) => ({ ...c }));
+  const SP = spells.map((x) => ({ ...x }));   // the spells written and not yet cast, and the ones cast last night: [{id, entry, caster, effect, target, castNight}]
   // Every structure has an id: a row's own, or a negative one while it has no row (placed tonight; the ones a test passes without an id), so a rule can name it (a remove effect).
   let tmpId = 0;
   const S = structures.map((x) => ({ ...x, id: x.id ?? --tmpId }));
@@ -88,6 +91,24 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           if (!p) throw new Error(`heal: no player ${e.player}`);
           const gain = healGain(p.hearts, e.hearts, maxHearts, p.state);
           if (gain > 0) { ops.push({ op: "heal", player: p.ref, hearts: gain, from: p.hearts, left: p.hearts + gain }); p.hearts += gain; }
+          break;
+        }
+        case "points": {
+          // A rule gives a player points at night (rule 401), never taking a score below 0: a change of 0 makes no op and no History line. The score changes on the in-memory player, so the NEXT night rule sees it.
+          const p = P.get(e.player);
+          if (!p) throw new Error(`points: no player ${e.player}`);
+          const before = p.score ?? 0, after = Math.max(0, before + e.delta);
+          if (after !== before) { ops.push({ op: "points", player: p.ref, delta: after - before, reason: e.reason, rule: e.rule ?? null }); p.score = after; }
+          break;
+        }
+        case "moveItem": {
+          // A rule passes an item from one player to another (rule 704.1): both are players of the game, the first holds it. The holdings change on the in-memory players, so the NEXT night rule sees them.
+          ops.push(passOp(e, P, catalog));
+          break;
+        }
+        case "castSpell": {
+          // A rule casts a written spell (rule 704.1): it lands on a player other than its writer, or on no one.
+          ops.push(castOp(e, SP, P, n));
           break;
         }
         case "place": {
@@ -178,6 +199,7 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
         creatures: C.filter((c) => !c.gone).map((c) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: !!c.resting, items: { ...(c.items ?? {}) } })),
         structures: S.map((o) => ({ ...o })),
         nextCreatureId: id,
+        spells: SP.map((x) => ({ ...x })),
       };
     },
   };

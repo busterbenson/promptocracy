@@ -106,11 +106,13 @@ with sync_playwright() as p:
         occ = page.evaluate("""import('/js/board.js').then(({ sceneSVG }) => {
           const art = '/housed/art/' + 'a'.repeat(64), col = { key: 'teal', main: '#22817E', shade: '#135553', tint: '#73A3A0', deep: '#0F3433', hex: '#22817E' };
           const tiles = []; for (let x = -1; x < 3; x++) for (let y = -1; y < 3; y++) tiles.push({ x, y, z: 0 });
-          const m = sceneSVG({ tiles, pieces: [{ name: 'P', color: col, shape: 'pawn', at: { x: 0, y: 0, z: 0 } }], creatures: [{ id: 9, name: 'C', art, at: { x: 1, y: 1, z: 0 } }],
-            structures: [{ id: 1, name: 'S', art, w: 2, h: 2, at: { x: 0, y: 0, z: 0 } }] }, { id: 'occ' }).markup;
-          return [m.indexOf('class="structure-art"'), m.indexOf('<g class="creature"'), m.indexOf('<g class="piece"')];
+          const at = { x: 0, y: 0, z: 0 }, one = { id: 1, name: 'S', art, w: 1, h: 1, at }, two = { ...one, w: 2, h: 2 };
+          const run = (st) => sceneSVG({ tiles, pieces: [{ name: 'P', color: col, shape: 'pawn', at }], creatures: [{ id: 9, name: 'C', art, at: { x: 0, y: 0, z: 0 } }], structures: [st] }, { id: 'occ' }).markup;
+          const m = run(one), n = run(two);
+          return [m.indexOf('class="structure-art"'), m.indexOf('<g class="creature"'), m.indexOf('<g class="piece"'), n.indexOf('<g class="creature"'), n.indexOf('<g class="piece"')];
         })""")
-        check(f"{tag}: two figures standing on one structure both draw in front of it, the nearer one last (structure {occ[0]}, creature behind {occ[1]}, player in front {occ[2]})", 0 <= occ[0] < occ[1] < occ[2], str(occ))
+        check(f"{tag}: two figures standing on a thing on the ground (a 1x1 structure) both draw in front of it (structure {occ[0]}, creature {occ[1]}, player {occ[2]})", 0 <= occ[0] < occ[1] and occ[0] < occ[2], str(occ))
+        check(f"{tag}: the same two figures on a 2x2 building are inside it and are not drawn ({occ[3]}, {occ[4]}; tests/inside-browser.mjs covers the card)", occ[3] == -1 and occ[4] == -1, str(occ))
         sw = page.evaluate("document.documentElement.scrollWidth")
         check(f"{tag}: no sideways scroll ({sw} <= {w})", sw <= w)
         check(f"{tag}: no page errors", not errors, "; ".join(errors))

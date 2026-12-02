@@ -2,7 +2,7 @@
 // Data only: no hook, no effect. A rule's actionAllowed reads ctx.leftToday to decide; the platform blocks nothing by itself.
 export default {
   name: "departures",
-  sentence: "The game records the tiles players' pieces left today: ctx.leftToday lists each tile a player's piece moved off by its own move today ({x, y, z, player}, in order), and it is empty again when the next day begins (203.1, 504.2).",
+  sentence: "The game records the tiles players' pieces left today: ctx.leftToday lists each tile a player's piece moved off by its own move today ({x, y, z, player}, in order), and it is empty again when the next day begins (203.1, 504.2); in the night it holds the day that just ended, so a night rule can act on who moved that day.",
   storage: { migration: "0029_tile_departures.sql", table: "tile_departures" },
   hooks: {},
   effects: {},

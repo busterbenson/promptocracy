@@ -101,6 +101,12 @@ try {
   const otherId = boNotes.data.notifications[0].id;
   await ada.post("/one/api/notifications/read", { ids: [otherId] });
   check("you cannot mark someone else's notification read", (await bo.get("/one/api/notifications")).data.unread === boNotes.data.unread);
+  // {upto}: every unread row at or before the time, nothing newer (the bell's open, Codex P2 on #195: the backlog beyond the newest 50 too)
+  const boBefore = (await bo.get("/one/api/notifications")).data;
+  check("upto before every row marks nothing", (await bo.post("/one/api/notifications/read", { upto: "2000-01-01T00:00:00.000Z" })).status === 200 && (await bo.get("/one/api/notifications")).data.unread === boBefore.unread);
+  check("upto that isn't an ISO time is refused", (await bo.post("/one/api/notifications/read", { upto: "yesterday" })).status === 400);
+  await bo.post("/one/api/notifications/read", { upto: boBefore.notifications[0].created_at });
+  check("upto the newest row marks every unread row read", (await bo.get("/one/api/notifications")).data.unread === 0);
   check("emailed_at is recorded", d1(state, "SELECT COUNT(*) AS n FROM notifications WHERE emailed_at IS NOT NULL")[0].n >= 1);
 
   check("the join email names the game, the piece and how to finish",

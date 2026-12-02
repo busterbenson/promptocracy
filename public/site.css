@@ -149,8 +149,15 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 .prow b{font-family:var(--font-mono);font-size:.8rem}
 .players li.mine .prow{font-weight:700}
 .players .you{font-weight:400}
+.inside-badge{pointer-events:none}
+.inside-badge rect{fill:var(--surface);stroke:var(--outline);stroke-width:1.2}
+.inside-badge circle{stroke:var(--outline);stroke-width:1}
+.inside-badge .cdot{fill:var(--ink-muted)}
 .structure{fill:none}
 .structure.plain{fill:var(--land);stroke:var(--line);stroke-width:1.5;fill-opacity:.55}
+.smark-floor{fill:var(--ink);fill-opacity:.18}
+.smark-plate{fill:var(--surface-2);stroke:var(--line);stroke-width:1.5}
+.smark-letter{font-family:var(--font-display);font-weight:var(--display-weight);fill:var(--ink-muted)}
 .cring{fill:var(--land);stroke:#b3261e;stroke-width:2.2}
 .cletter{font-size:12px;font-weight:700;fill:var(--ink)}
 .czz{font-size:10px;font-weight:700;fill:var(--ink-muted)}
@@ -254,6 +261,16 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 .hist>li:first-child{border-top:0}
 .hist .hh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .hist .m{font-family:var(--font-mono);font-size:.62rem;color:var(--ink-muted)}
+.hist>li.he{display:flex;flex-direction:column;gap:4px}
+.hist .hwho{font-family:var(--font-mono);font-size:.66rem;font-weight:700}
+.hist .hwhy,.hist .hwhat{font-size:.84rem;line-height:1.4;overflow-wrap:anywhere}
+.hist .hwhy{color:var(--ink-muted)}
+.hist .hchg summary{cursor:pointer;min-height:28px;display:flex;align-items:center;font-size:.84rem;line-height:1.4}
+.hist .hc{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:8px;margin-top:6px}
+.hist .hc .m{padding-top:3px}
+.hist .hc p{margin:0 0 4px;grid-column:2;font-size:.84rem;line-height:1.4;overflow-wrap:anywhere}
+.hist .hb{color:var(--ink-muted);text-decoration:line-through;text-decoration-thickness:1px}
+.hist .ha{color:var(--ink)}
 .mnav{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:12px}
 .mnav button{min-height:44px;padding:0 12px;border:0;background:transparent;font-family:var(--font-mono);font-size:.76rem;font-weight:600;color:var(--ink);cursor:pointer}
 .mnav span{font-family:var(--font-mono);font-size:.62rem;color:var(--ink-muted)}
@@ -894,3 +911,18 @@ button[aria-busy="true"]::after{content:"";display:inline-block;box-sizing:borde
 .gbar .gb-today{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-family:var(--font-mono);font-size:.64rem;color:var(--ink-muted)}
 .gbar .gb-p{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;padding:0 2px;cursor:pointer}
 @media (max-width:899.98px){.gbarw{padding:0 16px 12px}}
+
+/* An item's card: the name a holder gave it, who found it first, "Name it" and writing a spell (item-powers.js; rule 704.1). One column, 44px controls, on a phone first. */
+.ipw{display:grid;gap:14px;margin:14px 0}
+.ipw h3{margin:0 0 4px;font-size:1rem}
+.ipw .btn,.ipw .linkbtn{min-height:44px}
+.ipw .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.ipw .ptext{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.ipspell{display:grid;gap:12px;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.ipmenu{display:grid;gap:10px;grid-template-columns:1fr}
+.ipeff{display:grid;gap:6px}
+.ipeff legend{margin-bottom:4px}
+.ipopt{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 12px;background:var(--sea);border:1.5px solid var(--line);border-radius:12px;cursor:pointer}
+.ipopt:has(input:checked){border-color:var(--accent)}
+.ipopt input{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--accent)}
+@media (min-width:700px){.ipmenu{grid-template-columns:1fr 1fr}}

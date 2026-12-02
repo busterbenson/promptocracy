@@ -82,12 +82,22 @@ export function migrate(state) {
 // A port nothing is listening on right now: bind 0, read it back, release it. Fixed ports collided with another
 // agent's wrangler dev on this machine and failed a whole run. (A port can be taken in the instant between this
 // and the bind; the harness then fails loudly, it never talks to a foreign server by mistake.)
+// Ports come from 20000-29999, below the OS's ephemeral range (Linux 32768-60999, macOS 49152+): wrangler and workerd bind ephemeral ports of their
+// own while a suite starts its servers, and a bind-0 port handed out earlier but not yet bound by the suite was taken by one of them
+// (CI, 2026-12-02: "Address already in use 127.0.0.1:39165" in tests/e2e.mjs). A port is never handed out twice by one process.
+const handedOut = new Set();
 export async function freePort() {
-  const s = createServer();
-  await new Promise((r) => s.listen(0, "127.0.0.1", r));
-  const { port } = s.address();
-  await new Promise((r) => s.close(r));
-  return port;
+  for (let i = 0; i < 100; i++) {
+    const port = 20000 + Math.floor(Math.random() * 10000);
+    if (handedOut.has(port)) continue;
+    const s = createServer();
+    const ok = await new Promise((r) => { s.once("error", () => r(false)); s.listen(port, "127.0.0.1", () => r(true)); });
+    if (!ok) continue;
+    await new Promise((r) => s.close(r));
+    handedOut.add(port);
+    return port;
+  }
+  throw new Error("freePort: no free port in 20000-29999");
 }
 
 export async function startRulesStub(port, files) {

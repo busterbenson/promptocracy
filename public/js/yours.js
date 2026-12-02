@@ -43,6 +43,11 @@ export function createYours({ api, me, cardKey }) {
     const have = t.state === "Ready" || t.state === "On hold" ? `<span class="tnum mono">You have ${esc(points(score))}</span>` : "";
     return `<li class="trow"><span class="tmain"><button type="button" class="tlink" data-ticket="${esc(t.n)}" aria-haspopup="dialog"><span class="wpill">${esc(t.n)}</span><span class="tt">${esc(t.title || "Untitled")}</span></button></span><span class="tmeta"><span class="tnum mono">${esc(pointsOf(t))}</span>${have}</span></li>`;
   }
+  /** An item you hold (rule 704.1), under the name a holder gave it, as a link to its card; a spell you have written and not yet cast says so (private to you). @rule 704.1 */
+  function itemRow(h) {
+    const sp = h.spell ? `<span class="tnote">Spell waiting: ${esc(h.spell.name)} (${esc(h.spell.effect)})</span>` : "";
+    return `<li class="trow"><span class="tmain"><button type="button" class="tlink" data-entry="${esc(h.entry)}" aria-haspopup="dialog"><span class="tt">${esc(h.name)}</span></button></span>${h.count > 1 ? `<span class="tnum mono">\u00d7${esc(h.count)}</span>` : ""}${sp}</li>`;
+  }
   function group(label, rows) {
     return rows.length ? `<section class="sw" aria-label="${esc(label)}"><div class="swh"><h2>${esc(label)}</h2><span class="m">${rows.length}</span></div><ul class="tlist">${rows.join("")}</ul></section>` : "";
   }
@@ -50,11 +55,12 @@ export function createYours({ api, me, cardKey }) {
   function html() {
     if (S.err && !S.data) return `<p class="notice err" role="alert">${esc(S.err)}</p>`;
     if (!S.data) return `<p class="mnote">Loading&hellip;</p>`;
-    const { proposals, tickets, score } = S.data;
+    const { proposals, tickets, score } = S.data, held = S.data.held || [];
     const ps = PROPOSAL_STATES.map(([s, label]) => group(label, proposals.filter((p) => p.status === s).map(proposalRow))).join("");
     const ts = TICKET_STATES.map((s) => group(s, tickets.filter((t) => t.state === s).map((t) => ticketRow(t, score)))).join("");
-    if (!ps && !ts) return `<p class="mnote">No proposals or tickets.</p>`;
-    return `<div class="yours">${ps ? `<h2 class="yh">Proposals</h2>${ps}` : ""}${ts ? `<h2 class="yh">Tickets</h2>${ts}` : ""}</div>`;
+    const hs = held.length ? group("Items you hold", held.map(itemRow)) : "";
+    if (!ps && !ts && !hs) return `<p class="mnote">No proposals or tickets.</p>`;
+    return `<div class="yours">${hs}${ps ? `<h2 class="yh">Proposals</h2>${ps}` : ""}${ts ? `<h2 class="yh">Tickets</h2>${ts}` : ""}</div>`;
   }
   /** One of the player's proposals by its P-number (the redraft shows the one being fixed). */
   const find = (n) => (S.data && S.data.proposals.find((p) => p.n === n)) || null;

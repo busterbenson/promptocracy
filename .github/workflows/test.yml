@@ -1,9 +1,12 @@
 name: test
 
-# Tiers (Buster 2026-11-20: the suite was too heavy to run whole on every push):
-#   fast  - every PR push, drafts included: rule claims, design, engine (~2 min, no server, no browser)
-#   test  - the full suite split across 3 machines by measured minutes (scripts/ci-shard.mjs): on PRs that are ready
-#           (not drafts; marking a draft ready runs it), on every push to main, and by hand. Merge gate: all 3 green.
+# HARD RULE (Buster, 2026-12-01): a push to a PR takes at most 10 minutes, a merge to main at most 15, and the daily full run (daily.yml) at most 75.
+# "Too slow" is a placement decision, not a bug to fix on the PR: scripts/ci-tiers.mjs computes, from each suite's measured duration
+# (scripts/ci-durations.json), which suites a tier runs and how they split across the shards; what does not fit is demoted to the daily run.
+#   fast  - every PR push, drafts included: rule claims, design, engine, the tier planner (~2 min, no server, no browser)
+#   test  - on PRs that are ready (not drafts), on every push to main, and by hand. PR tier: a critical subset kept small for speed (core suites,
+#           the suites the changed files map to, 2 smoke browser suites; ~3-4 min). Main tier: everything that fits 14 minutes. Merge gate: every shard green.
+# The timeouts and shard lists below are pinned to the tier table by tests/ci-tiers.mjs.
 on:
   workflow_dispatch:
   push:
@@ -22,32 +25,45 @@ permissions:
 jobs:
   fast:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
+      - name: Start the clock
+        run: echo "CI_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: node scripts/ci-shard.mjs --fast
+      - name: Fast tier (held to the PR deadline like a shard)
+        run: node scripts/ci-shard.mjs --fast --t0 "$CI_T0"
 
   test:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    # ubuntu-latest is 26.04 now, which Playwright 1.58 cannot install Chromium on; pinned to a supported image
     runs-on: ubuntu-24.04
-    # Shard 1 takes ~23 min on a normal runner; a slow one ran every suite ~1.5x slower (#77, 2026-11-21) and hit a 30-min cap mid-test.
-    timeout-minutes: 45
+    # Playwright's own image: Chromium, WebKit and their system libraries are already in it. `playwright install --with-deps` ran apt on every
+    # job and took 20+ minutes on a slow mirror (2026-12-02), which no 10-minute limit survives. The tag pins the Playwright version (1.58.0).
+    container: mcr.microsoft.com/playwright/python:v1.58.0-noble
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 10 || 15 }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2]
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[0,1,2,3,4,5,6,7]' || '[0,1,2,3,4,5,6,7]') }}
     env:
       # The suite stubs every model call (MODEL_BASE_URL) and every rules fetch; it needs no secret.
       PYTHON: python3
       WRANGLER_SEND_METRICS: "false"
+      TIER: ${{ github.event_name == 'pull_request' && 'pr' || 'main' }}
     steps:
+      - name: Start the clock
+        # The shard deadline counts from here. The job clock started earlier (the container pull and init: 23 s on 2026-12-02); the deadline
+        # sits 120 s inside the job timeout (tests/ci-tiers.mjs pins that), which covers it.
+        run: echo "CI_T0=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
+        with:
+          # a PR checks out the merge commit; its first parent is the base, so HEAD^1..HEAD is exactly the PR's changes
+          fetch-depth: 2
 
       - uses: actions/setup-node@v4
         with:
@@ -56,26 +72,32 @@ jobs:
 
       - run: npm ci
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
+      - name: Playwright for python3
+        # the image ships the browsers (PLAYWRIGHT_BROWSERS_PATH) but this python3 cannot import playwright; the pin matches the image tag
+        run: |
+          python3 -m pip install --quiet playwright==1.58.0 || python3 -m pip install --quiet --break-system-packages playwright==1.58.0
+          python3 -c "import playwright, sys; print('playwright importable from', sys.executable)"
 
-      - run: pip install playwright==1.58.0
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          # the key hashes this file, which pins playwright (the pin names the Chromium build): bumping the pin refreshes the cache
-          key: playwright-${{ runner.os }}-${{ hashFiles('.github/workflows/test.yml') }}
-
-      - name: Install Chromium and WebKit (browsers and system libraries)
-        run: python -m playwright install --with-deps chromium webkit
-
-      - run: node scripts/ci-shard.mjs ${{ matrix.shard }} 3
+      - name: Plan and run this shard
+        run: |
+          # the container runs as root over a workspace the runner user owns: without this git refuses ("dubious ownership") and no PR change is seen
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          changed=""
+          if [ "$TIER" = pr ]; then changed="--changed-from HEAD^1"; fi
+          node scripts/ci-shard.mjs --tier "$TIER" --shard "${{ matrix.shard }}" --t0 "$CI_T0" $changed
         env:
+          CI_RESULT_FILE: ${{ runner.temp }}/ci-result-${{ matrix.shard }}.json
           # tests/browser-chat.py saves a screenshot of the page at every FAIL here (a flake nobody could see for three sightings)
           CHAT_FAIL_SHOTS: ${{ runner.temp }}/chat-fail
+
+      - name: Keep this shard's timings (scripts/ci-durations-update.mjs reads them)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-result-${{ env.TIER }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/ci-result-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Keep the chat failure screenshots
         if: failure()

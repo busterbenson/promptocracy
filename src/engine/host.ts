@@ -14,15 +14,17 @@ import { ENACTED_TONIGHT_SQL, nightDecidedBinds, nightPending } from "../lib/car
 import { Env, nowIso, who } from "../lib/util";
 import { createBoard, runNight } from "./board-night.js";
 import { healGain, maxHearts } from "./capabilities/heal.js";
+import { eraEndedOf } from "./capabilities/era-ended.js";
 import { choosePlacements } from "./capabilities/placement.js";
 import { endGameStatements } from "../lib/end";
 import { grantStatements } from "../lib/items";
+import { effectLabel, itemLabel, loadSpellbook } from "../lib/spellbook";
 import { eatStatements, hurtStatements } from "../lib/creature-items";
 import { tileLabel } from "../lib/geometry.js";
 import { APPLIED_EFFECTS, NO_RULE_GIVES, RuleError, assembleRules, makeContext, makeTiles, rngFor } from "./hooks.js";
 
 export { RuleError, NO_RULE_GIVES };
-type Bundle = { slug?: string; day?: number; sha?: string; rulesMd: string; settings: any; modules: any[] };
+type Bundle = { slug?: string; day?: number; sha?: string; rulesMd: string; settings: any; modules: any[]; ruleHistory?: { commits?: number; rules: Record<string, any[]> } };
 type Refusal = { error: string; status: number; rule?: number };
 
 const assembled = new WeakMap<Bundle, ReturnType<typeof assembleRules>>();
@@ -170,7 +172,7 @@ export function lightContext(game: any, today?: Today, me?: PlayerRow) {
 // The full context for a move or a spawn: the settings, every piece and every charted tile.
 /** @rule 501 */
 export async function boardContext(env: Env, game: any, today?: Today) {
-  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily] = await Promise.all([
+  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily, book] = await Promise.all([
     loadTiles(env, game.id),
     env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all(),
     loadCreatures(env, game.id),
@@ -180,9 +182,10 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     loadLeftToday(env, game.id, game.day || null),
     loadCreatureHeld(env, game.id),
     loadToday(env, game.id, game.day || null),
+    loadSpellbook(env, game.id, game.day || null, hasSpellbook(game)),
   ]);
   return makeContext({
-    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday, today: daily,
+    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday, today: daily, ...book,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: rngOf(env, game, "board"), biteRules: biteRulesOf(game),
   });
@@ -298,6 +301,38 @@ export function checkPostNote(game: any, ctx: any, poster: { ref: string }, post
     return { error: "A rule could not be checked. Try again later.", status: 500, rule: e.rule };
   }
 }
+
+// May `namer` name the item `entry` (rule 704.1; capability item-names)? Only the nameItem hook is asked: naming is not a turn action. {ok, rule}, or the refusal the route sends.
+/** @rule 704.1 */
+export function checkNameItem(game: any, ctx: any, namer: { ref: string }, entry: string): { ok: true; rule: number } | Refusal {
+  try {
+    const r = rulesFor(game).nameItem(ctx, namer, entry);
+    return r.ok ? { ok: true, rule: r.rule } : { error: r.error, status: r.status, rule: r.rule };
+  } catch (e) {
+    if (!(e instanceof RuleError)) throw e;
+    console.error(e.message);
+    return { error: "A rule could not be checked. Try again later.", status: 500, rule: e.rule };
+  }
+}
+/** Whether the game has naming of items at all (a module for the nameItem hook). @rule 704.1 */
+export const hasNameItem = (game: any): boolean => rulesFor(game).implementers("nameItem").length > 0;
+
+// May `writer` write a spell on the item `entry` (rule 704.1; capability item-spells)? Only the writeSpell hook is asked: writing is not a turn action. {ok, rule}, or the refusal the route sends.
+/** @rule 704.1 */
+export function checkWriteSpell(game: any, ctx: any, writer: { ref: string }, entry: string): { ok: true; rule: number } | Refusal {
+  try {
+    const r = rulesFor(game).writeSpell(ctx, writer, entry);
+    return r.ok ? { ok: true, rule: r.rule } : { error: r.error, status: r.status, rule: r.rule };
+  } catch (e) {
+    if (!(e instanceof RuleError)) throw e;
+    console.error(e.message);
+    return { error: "A rule could not be checked. Try again later.", status: 500, rule: e.rule };
+  }
+}
+/** Whether the game has naming or spells at all (a module for nameItem or writeSpell): only then are the Spellbook's facts read. @rule 704.1 */
+export const hasSpellbook = (game: any): boolean => hasNameItem(game) || rulesFor(game).implementers("writeSpell").length > 0;
+/** Whether the game has spells at all (a module for the writeSpell hook). @rule 704.1 */
+export const hasWriteSpell = (game: any): boolean => rulesFor(game).implementers("writeSpell").length > 0;
 
 /**
  * A structure leaves the board in an action's batch (rule 701.5; capability `structures`): one History line and `gone_day` set. The line is written first and is the guard: its text is NULL
@@ -678,9 +713,14 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const tiles = makeTiles(await loadTiles(env, game.id));
   const rng = rngOf(env, game, `night ${n}`), biteRules = biteRulesOf(game);
   // What was built tonight is placed first (rule 701.5), and the night's own rules see it on the board (the creature ids it takes come before theirs).
-  const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules };
+  const book = await loadSpellbook(env, game.id, game.day || null, hasSpellbook(game));
+  // The Era this night's count closed (402.3, enactStatements ran before the board), so every night rule sees it (capability era-ended).
+  const eraEnded = eraEndedOf(await env.DB.prepare("SELECT n, name, champion_id, ended_day FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first());
+  // The day that just ended is "today" to the night's rules (ctx.leftToday, ctx.today): a rule that acts on who moved or gave "today" (W14, rule 613) reads it here (504.2, 704.1).
+  const [leftToday, today] = await Promise.all([loadLeftToday(env, game.id, n), loadToday(env, game.id, n)]);
+  const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, eraEnded, leftToday, today, firstFinders: book.firstFinders, itemNames: book.itemNames };
   const placed = await placeBuilt(env, game, n, makeContext({ ...base, players: ctx.players.map((p: any) => ({ ...p })), creatures: ctx.creatures, structures: ctx.structures }), nextId);
-  const full = makeContext({ ...base, players: ctx.players.map((p: any) => ({ ...p })), creatures: [...ctx.creatures, ...placed.creatures],
+  const full = makeContext({ ...base, spells: book.spells, players: ctx.players.map((p: any) => ({ ...p })), creatures: [...ctx.creatures, ...placed.creatures],
     structures: [...ctx.structures, ...placed.structures], nextCreatureId: nextId + placed.creatures.length });
   // The night's rules run one at a time, lowest rule number first (rule 602.6): each is given the board as the rules before it left it (their steps, appearances, moves,
   // bites, deaths and risings), not the board the night started with, so two rules cannot plan onto one tile. The effects go onto one in-memory board in that order, which
@@ -688,7 +728,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const rows = await loadCreatures(env, game.id);
   const resting = new Map<number, boolean>(ctx.creatures.map((c: any) => [c.id, c.resting]));
   const board = createBoard({
-    n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures, granted: await loadOnceGrants(env, game.id), maxHearts: heartsStart(game),
+    n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures, granted: await loadOnceGrants(env, game.id), maxHearts: heartsStart(game), spells: book.spells,
     players: ctx.players.map((p: any) => ({ ...p })),
     creatures: rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, restsNight: c.rests_night, resting: !!resting.get(c.id), items: ctx.creatures.find((k: any) => k.id === c.id)?.items ?? {} })),
   });
@@ -714,6 +754,10 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const byId = new Map<number, any>();
   // A built entry that found no room is not placed, and History says so (rule 701.5: "If no tile qualifies, none appears", as in 602.3).
   for (const id of placed.noRoom) ev("no_room", `${entryName(id)} found no room.`, "no_room", { entry: id }, null);
+  // The words of the spells waiting to be cast (rule 704.1): History tells them when the night casts one.
+  const words = new Map(((await env.DB.prepare("SELECT id, name, text FROM item_spells WHERE game_id = ? AND cast_night IS NULL").bind(game.id).all()).results as any[]).map((r) => [r.id as number, r]));
+  /** @rule 704.1 */
+  const itemName = (id: string) => itemLabel(entryName(id), book.itemNames[id]?.name);
   for (const op of res.ops) {
     if (op.op === "appear") {
       byId.set(op.id, op);
@@ -724,6 +768,29 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
       const item = itemEntriesOf(game).find((i) => i.id === op.entry);
       if (!item) throw new RuleError(op.rule ?? 0, "night", new Error(`grant names ${op.entry}, which is not an item entry of the catalog`));
       stmts.push(...grantStatements(env, game, op.player, item, op.count, { now, rule: op.rule, grantId: op.once ? `rule:${op.once}` : null, skipIfGiven: !!op.once, night: { n, open, ob, seq: NEXT_NIGHT_SEQ } }));
+    } else if (op.op === "points") {
+      // A rule gave a player points at night (rule 401), never below 0: the score goes up or down by what the board really changed, and History says "+1: <reason>".
+      stmts.push(env.DB.prepare(`UPDATE players SET score = MAX(0, score + ?) WHERE game_id = ? AND id = ? AND ${open}`).bind(op.delta, game.id, op.player, ...ob));
+      ev("points", `${op.delta > 0 ? "+" : ""}${op.delta}: ${op.reason}`, "points", { delta: op.delta }, op.player);
+    } else if (op.op === "item_moved") {
+      // A rule passed an item from one player to another (rule 704.1): the receiver is written first, guarded by "the giver still holds one", and the giver's count goes down last (as a grant's
+      // skip does), so each guard reads the state before this pass. Logged in item_moves as a 'move', never a give.
+      const held = "EXISTS (SELECT 1 FROM player_items WHERE game_id = ? AND player_id = ? AND entry_id = ? AND count >= 1)";
+      const hb = [game.id, op.from, op.entry];
+      stmts.push(env.DB.prepare(`INSERT INTO player_items (game_id, player_id, entry_id, count) SELECT ?, ?, ?, 1 WHERE ${held} AND ${open} ON CONFLICT (game_id, player_id, entry_id) DO UPDATE SET count = count + 1`).bind(game.id, op.to, op.entry, ...hb, ...ob));
+      stmts.push(env.DB.prepare(`INSERT INTO item_moves (game_id, kind, player_id, from_player_id, entry_id, rule, day, created_at) SELECT ?, 'move', ?, ?, ?, ?, ?, ? WHERE ${held} AND ${open}`).bind(game.id, op.to, op.from, op.entry, op.rule, n, now, ...hb, ...ob));
+      stmts.push(env.DB.prepare(
+        `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id, night_seq)
+         SELECT ?, 'item_passed', ?, ?, ?, 'night', 'itemPassed', json(?), ?, ${NEXT_NIGHT_SEQ} WHERE ${held} AND ${open}`,
+      ).bind(game.id, `${pn(op.from)} passed a ${itemName(op.entry)} to ${pn(op.to)}.`, now, n, JSON.stringify({ from: op.from, to: op.to, entry: op.entry }), op.to, game.id, n, ...hb, ...ob));
+      stmts.push(env.DB.prepare(`UPDATE player_items SET count = count - 1 WHERE game_id = ? AND player_id = ? AND entry_id = ? AND count >= 1 AND ${open}`).bind(game.id, op.from, op.entry, ...ob));
+    } else if (op.op === "spell_cast") {
+      // A rule cast a written spell (rule 704.1): it is marked cast (on its target, or on no one) and History tells its name, its text and its effect, the first time anyone but its writer sees them.
+      const w = words.get(op.spell);
+      if (!w) throw new RuleError(op.rule ?? 0, "night", new Error(`castSpell names spell ${op.spell}, which is not waiting to be cast`));
+      stmts.push(env.DB.prepare(`UPDATE item_spells SET target_id = ?, cast_night = ? WHERE game_id = ? AND id = ? AND cast_night IS NULL AND ${open}`).bind(op.target, n, game.id, op.spell, ...ob));
+      ev("spell_cast", `${pn(op.caster)} cast the spell "${w.name}" (${effectLabel(op.effect) ?? op.effect}): ${w.text} ${op.target ? `It landed on ${pn(op.target)}.` : "It landed on no one."}`, "spellCast",
+        { spell: op.spell, caster: op.caster, target: op.target, effect: op.effect, entry: op.entry }, op.target ?? op.caster);
     } else if (op.op === "place") {
       stmts.push(env.DB.prepare(`INSERT INTO structures (game_id, entry_id, x, y, z, w, h, placed_day) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${open}`).bind(game.id, op.entry, op.x, op.y, op.z, op.w, op.h, n, ...ob));
       ev("placed", `${entryName(op.entry)} was placed at ${tileOf(op.x, op.y, op.z)}.`, "placed", { entry: op.entry }, null);

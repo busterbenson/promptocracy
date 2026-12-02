@@ -21,9 +21,9 @@ console.log("the engine: effects and hooks");
   const mod = (rule, hooks) => ({ rule, ...hooks });
   const rules = assembleRules([mod(107, { applyOrder: (_c, p) => p }), mod(505, { spawnTile: () => null })]);
   check("a game with no night or ending rule runs: both hooks answer nothing", J(rules.night(makeContext({ settings: {} }), { applied: [] })) === "[]" && rules.ending(makeContext({ settings: {} }), { died: ["a"] }) === null && rules.implementers("night").length === 0);
-  const bad = assembleRules([mod(107, { applyOrder: (_c, p) => p }), mod(505, { spawnTile: () => null }), mod(602, { night: () => [effects.points("a", 1, "x")] })]);
+  const bad = assembleRules([mod(107, { applyOrder: (_c, p) => p }), mod(505, { spawnTile: () => null }), mod(602, { night: () => [effects.eat(1, "I1")] })]);
   let msg = ""; try { bad.night(makeContext({ settings: {} }), { applied: [] }); } catch (e) { msg = e.message; }
-  check("night takes only appear, step, move, bite, rest and rise: another effect is refused, not dropped", /can't be returned by night/.test(msg), msg);
+  check("night refuses an effect it does not take (eat is for afterAction): refused, not dropped", /can't be (returned by|used at) night/.test(msg), msg);
   const mv0 = effects.move("a", tile);
   const modMove = (hook) => assembleRules([mod(107, { applyOrder: (_c, p) => p }), mod(505, { spawnTile: () => null }), mod(504, { [hook]: () => [mv0] })]);
   const moveErr = (hook, call) => { try { call(modMove(hook)); return ""; } catch (e) { return e.message; } };
@@ -76,7 +76,13 @@ console.log("the board: effects applied in order to a copy");
   check("move: an occupied tile (a piece or a creature), an uncharted tile, a dead player and an unknown player are skipped and logged, never thrown",
     refusedOp(why([effects.move("a", t(2, 2))]), /occupied/) && refusedOp(why([effects.move("a", t(1, 1))], [P("a", 0, 0)], [{ id: 1, entry: "C1", x: 1, y: 1, z: 0, hearts: 3, restsNight: null }]), /occupied/)
     && refusedOp(why([effects.move("a", t(9, 9))]), /not charted/) && refusedOp(why([effects.move("a", t(1, 0))], [P("a", 0, 0, 0, "dead")]), /not living/)
-    && refusedOp(why([effects.move("a", t(1, 0))], [P("a", 0, 0, 0, "ghost")]), /not living/) && mv([effects.move("zz", t(1, 0))], [P("a", 0, 0)]).ops[0].op === "move_refused");
+    && mv([effects.move("zz", t(1, 0))], [P("a", 0, 0)]).ops[0].op === "move_refused");
+  // W14 (D2): a Ghost's piece moves like a living player's, with every other refusal kept (dead, occupied, uncharted, unknown)
+  const g1 = mv([effects.move("a", t(1, 0), "mole hole")], [P("a", 0, 0, 0, "ghost"), P("b", 3, 3)]);
+  check("move: a Ghost's piece goes to a charted, empty tile (a Ghost stays a Ghost)", g1.ops.length === 1 && g1.ops[0].op === "move" && g1.ops[0].player === "a" && g1.players.find((p) => p.ref === "a").x === 1 && g1.players.find((p) => p.ref === "a").state === "ghost", J(g1.ops));
+  check("move: a Ghost is still refused an occupied tile and an uncharted one; a dead player is still refused, naming not living",
+    refusedOp(why([effects.move("a", t(2, 2))], [P("a", 0, 0, 0, "ghost"), P("b", 2, 2)]), /occupied/) && refusedOp(why([effects.move("a", t(9, 9))], [P("a", 0, 0, 0, "ghost")]), /not charted/)
+    && refusedOp(why([effects.move("a", t(1, 0))], [P("a", 0, 0, 0, "dead")]), /not living/));
   const m2 = mv([effects.move("a", t(1, 0)), effects.move("b", t(1, 0))], [P("a", 0, 0), P("b", 3, 3)]);
   check("move: two pieces sent to one tile in a night: the first lands, the second is refused as occupied", m2.ops[0].op === "move" && m2.ops[1].op === "move_refused" && /occupied/.test(m2.ops[1].why) && m2.players.find((p) => p.ref === "b").x === 3);
   const m3 = mv([effects.move("a", t(1, 0)), effects.move("b", t(0, 0))], [P("a", 0, 0), P("b", 3, 3)]);

@@ -22,6 +22,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkTree } from "../scripts/bundle-games.mjs";
+import { HISTORY_FILE, generateRuleHistory } from "../scripts/rule-history.mjs";
 import { knownNumbers } from "../src/engine/claims.js";
 import { SUGGESTION, saysWhatNext } from "../src/lib/votes.js";
 import { CHECK_CRITERIA, ENGINE_FACTS, markOf, prevailing } from "../src/lib/rule-check.js";
@@ -521,6 +522,22 @@ export function ruleAge(dir, n) {
   const first = log.split("\n").find(Boolean) ?? "";
   const m = /\(day (\d+), /.exec(first);
   return m ? Number(m[1]) : 0;
+}
+
+// Every rule's history (rules-history.json) is GENERATED from RULES.md's git log, so the night regenerates it after its commits and before the day
+// tag: the bundler fails a game whose file is out of date, and the site shows the file as each rule's History. One commit, and none when the file is
+// already current (a quiet night, a rerun). The model never writes the file (ALLOWED does not list it). Returns the new commit's sha, or null.
+/** @rule 107.8 */
+export function commitRuleHistory(dir, { day = null, log = () => {} } = {}) {
+  const { text } = generateRuleHistory(dir);
+  const path = join(dir, HISTORY_FILE);
+  if (existsSync(path) && readFileSync(path, "utf8") === text) return null;
+  writeFileSync(path, text);
+  git(["add", "--", HISTORY_FILE], dir);
+  git(["commit", "-q", "-m", `Rule history${day === null ? "" : ` for day ${day}`}\n\nGenerated from RULES.md's git log (scripts/rule-history.mjs). Each rule's History reads this file.`], dir);
+  const sha = git(["rev-parse", "HEAD"], dir).trim();
+  log({ event: "rule_history", day, commit: sha });
+  return sha;
 }
 
 // The commits on the current branch that carry a "Proposal: P<k>" or "Reverts-Proposal: P<k>" trailer: applied (number ->
@@ -1642,10 +1659,18 @@ async function runPass(opts) {
   const log = (e) => appendFileSync(nightLog, JSON.stringify({ at: new Date(now()).toISOString(), slug, ...e }) + "\n");
   let work = null;
   try {
+    const send = (method, path, body, timeoutMs = 20_000) => fetchImpl(`${opts.api.replace(/\/+$/, "")}/${slug}/api/moderator/${path}`, {
+      method, headers: { authorization: `Bearer ${opts.token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
+    });
     const api = async (method, path, body, timeoutMs = 20_000) => {
-      const r = await fetchImpl(`${opts.api.replace(/\/+$/, "")}/${slug}/api/moderator/${path}`, {
-        method, headers: { authorization: `Bearer ${opts.token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeoutMs),
-      });
+      let r;
+      try { r = await send(method, path, body, timeoutMs); }
+      catch (e) {
+        // A connection the server closed while it sat idle (the night's reads and its claim can be minutes apart) fails once, as "fetch failed", before the request
+        // is read. A read, or the claim (a repeated claim is answered 200), is safe to send again; anything else is not retried.
+        if (!/^fetch failed$/.test(String(e?.message)) || !(method === "GET" || /^days\/\d+\/claim$/.test(path))) throw e;
+        r = await send(method, path, body, timeoutMs);
+      }
       return { status: r.status, body: await r.json().catch(() => ({})) };
     };
     const pend = await api("GET", "pending");
@@ -1745,6 +1770,7 @@ async function runPass(opts) {
     if (pushed || stale) {
       const chk = checkGame(dir, "reconcile");
       if (!chk.ok) throw new Error(`the reconciled rules fail their checks: ${chk.out.slice(-300)}`);
+      if (commitRuleHistory(dir, { log })) pushed = true;   // a revert changes RULES.md: its history is regenerated before the day-N.K tag
       if (pushed && !opts.dryRun) git(["push", "-q", "origin", "HEAD:main"], dir);
     }
     if (stale) {
@@ -1818,7 +1844,10 @@ async function runPass(opts) {
       const done = [];
       for (const d of [...processed].sort((a, b) => a.n - b.n)) {
         if (tags.has(`day-${d.n}`) || d.commit_sha) { done.push(d.n); continue; }
-        if (!opts.dryRun) { git(["tag", `day-${d.n}`], dir); git(["push", "-q", "origin", `refs/tags/day-${d.n}`], dir); done.push(d.n); }
+        if (!opts.dryRun) {
+          if (commitRuleHistory(dir, { day: d.n, log })) git(["push", "-q", "origin", "HEAD:main"], dir);   // an operator's change since the last night is in the log: the tag carries its history
+          git(["tag", `day-${d.n}`], dir); git(["push", "-q", "origin", `refs/tags/day-${d.n}`], dir); done.push(d.n);
+        }
         log({ event: "tagged", day: d.n, sha: git(["rev-parse", "HEAD"], dir).trim(), empty: true });
       }
       // Everything this run was asked to reconcile or tag is done (and no deploy is pending): remember it, so the next
@@ -1954,13 +1983,15 @@ async function runPass(opts) {
       }
     }
 
+    // The rule history (rules-history.json): regenerated from the log, in a commit of its own, before the claim names the head and the day tag lands on it.
+    const historyCommit = opts.dryRun ? null : commitRuleHistory(dir, { day: job.day, log });
     const head = git(["rev-parse", "HEAD"], dir).trim();
     // seq: the order they were applied and committed in (tonight's order), which the enactment follows (rule 107.2).
     const outcomes = tonight.map((t, i) => (t.applied ? { number: t.number, seq: i + 1, applied: true, commit: t.commit, ...(t.renumbered ? t.renumbered : {}) } : { number: t.number, seq: i + 1, applied: false, reason: reasonFor(t.reason, t.fixes), ...(t.fixes?.length ? { fixes: t.fixes } : {}) }));
     // The builds' outcomes (rule 803.2), only for a job that lists builds (a game whose rules have 803.2).
     const builds = Array.isArray(job.builds) ? built.map(buildOutcome) : null;
     if (opts.dryRun) return { status: "dry-run", outcomes, head, ...(builds ? { builds } : {}) };
-    if (tonight.some((t) => t.applied && !t.resumed) || built.some((t) => t.outcome === "built" && !t.resumed) || rulingMade.some((m) => !m.resumed) || artCommit || pushed) git(["push", "-q", "origin", "HEAD:main"], dir);
+    if (tonight.some((t) => t.applied && !t.resumed) || built.some((t) => t.outcome === "built" && !t.resumed) || rulingMade.some((m) => !m.resumed) || artCommit || pushed || historyCommit) git(["push", "-q", "origin", "HEAD:main"], dir);
     // A build that needs the engine (rule 803.4) waits for a platform PR, which Chalant opens by day: tell the day session, once per ticket and note.
     for (const t of built.filter((x) => x.outcome === "needs_engine")) {
       const st = readState(stateDir, slug);
