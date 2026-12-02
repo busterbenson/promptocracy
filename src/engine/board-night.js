@@ -141,8 +141,9 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           // `gone` and its remove op is `fresh`, so the host writes no row for either, and History still tells both (night 8's Mole Holes were placed and taken away in
           // one night and left no trace, 2026-12-02).
           const o = removeOp(e, S);
-          const placed = o.fresh ? ops.find((x) => x.op === "place" && x.tmp === o.structure) : null;
-          if (placed) placed.gone = true;
+          // The place op is REPLACED, never changed in place: a snapshot (`save`) shares the op objects, so a rule that removes and then fails must leave it as it was.
+          const at = o.fresh ? ops.findIndex((x) => x.op === "place" && x.tmp === o.structure) : -1;
+          if (at >= 0) ops[at] = { ...ops[at], gone: true };
           ops.push(o);
           break;
         }

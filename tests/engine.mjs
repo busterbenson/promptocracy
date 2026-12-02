@@ -11,7 +11,7 @@ import { ROOT } from "./lib.mjs";
 import { NO_RULE_POSTS } from "../src/engine/capabilities/notes.js";
 import { ACTION_KINDS, APPLIED_EFFECTS, HOOKS, NIGHT_EFFECTS, NO_RULE_GIVES, RuleError, RuleSetError, assembleRules, deepFreeze, defineRule, effects, makeContext, makeTiles, refuse, rngFor, seededRng, validateActionType, validateEffect } from "../src/engine/hooks.js";
 import { lintModule } from "../src/engine/lint.js";
-import { applyBoard } from "../src/engine/board-night.js";
+import { applyBoard, createBoard } from "../src/engine/board-night.js";
 import { loadGame, makeCtx, validateEffect as testingValidateEffect, validateEffects as testingValidateEffects } from "../src/engine/testing.js";
 import { checkModuleEffects } from "../src/engine/effects-check.js";
 import placement from "../src/engine/capabilities/placement.js";
@@ -715,6 +715,13 @@ console.log("built entries are placed, structures, a creature's drawing, protect
     J(tonight.ops.map((o) => [o.op, o.entry, o.gone ?? null, o.fresh ?? null])) === J([["place", "S1", true, null], ["remove", "S1", null, true]]) && tonight.structures.length === 0
     && !board([effects.place("S1", t(0, 0))]).ops[0].gone
     && board([effects.place("S1", t(0, 0)), effects.place("S1", t(2, 2)), effects.remove({ structure: -1 })]).structures.map((o) => o.id).join() === "-2");
+  // A rule that removes tonight's structure and then fails is rolled back whole (602.6): the earlier rule's placement is not left marked gone (Codex, #221).
+  const rb = createBoard({ n: 4, players: [], creatures: [], catalog: cat, tiles: grid, nextId: 1, structures: [] });
+  rb.apply([effects.place("S1", t(0, 0))]);
+  let rbErr = "";
+  try { rb.apply([effects.remove({ structure: -1 }), effects.grant("nobody", "S9", 1)]); } catch (x) { rbErr = x.message; }
+  check("applyBoard remove: a rule that removes a structure placed tonight and then fails leaves the placement as it was (still on the board, its place op not gone, no remove op)",
+    rbErr !== "" && rb.result().structures.length === 1 && J(rb.result().ops.map((o) => [o.op, o.gone ?? null])) === J([["place", null]]), J([rbErr, rb.result().ops]));
   const mk = (rule, hooks) => defineRule({ rule, ...hooks });
   const rs = (...mods) => assembleRules([one, order, ...mods]);
   const c0 = makeContext({ now: "t", settings: DEFAULT_SETTINGS, tiles: grid, catalog: cat, rng: seededRng("p") });
