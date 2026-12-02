@@ -97,6 +97,46 @@ export function simNight({ gameDir, state, seeds = 200, prefix = "sim", timeoutM
   }
 }
 
+/**
+ * "Can it fire?" for the rules a PLAYER triggers (rule 107.8): each of `rules`' action hooks (actionAllowed, afterAction, giveItem, giveCreature ...) is asked about the
+ * actions a player could take on the board in `state` (moderator/action-sim-child.mjs lists them), in the context the Worker gives that hook. Returns the child's report:
+ * {trials, rules: {<n>: {hooks: {<hook>: {tried, refused, allowed, acted, threw, samples}}}}} or {fatal}. Game code runs sandboxed, as in simNight. @rule 107.8
+ */
+export function simActions({ gameDir, state, rules = "all", timeoutMs = 240_000 }) {
+  const copy = realpathSync(mkdtempSync(join(tmpdir(), "action-sim-")));
+  try {
+    for (const name of readdirSync(gameDir)) if (name !== ".git" && name !== "node_modules") cpSync(join(gameDir, name), join(copy, name), { recursive: true });
+    const staged = stageEngine(copy);
+    for (const f of ["action-sim-child.mjs", "sim-contexts.mjs"]) cpSync(join(HERE, f), join(staged, "scripts", f));
+    mkdirSync(join(copy, ".sim"), { recursive: true });
+    const stateFile = join(copy, ".sim", "state.json");
+    writeFileSync(stateFile, JSON.stringify(state));
+    const r = runSandboxed([join(staged, "scripts", "action-sim-child.mjs"), copy, stateFile, Array.isArray(rules) ? rules.join(",") || "none" : String(rules)], copy, "action-sim", { timeout: timeoutMs });
+    try { return JSON.parse(r.stdout.trim().split("\n").pop()); } catch { return { fatal: `the action simulation did not run: ${r.out.slice(-1200)}`, rules: {}, trials: 0 }; }
+  } finally {
+    if (copy.startsWith(realpathSync(tmpdir()))) rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+/**
+ * One rule's answer from simActions, as a verdict: {fires: true | false | null, line}. A hook that throws on any simulated action is a NO (a player would get "A rule
+ * could not be checked"). Otherwise it fires when some hook refused, allowed or acted at least once; `null` (not seen) when none of the actions tried made it speak.
+ * @rule 107.8
+ */
+export function actionVerdict(rec, trials = 0) {
+  const hs = Object.entries(rec?.hooks ?? {});
+  if (!hs.length) return { fires: null, line: "it has no action hook" };
+  const threw = hs.filter(([, h]) => h.threw.length);
+  if (threw.length) return { fires: false, line: `NO: its ${threw[0][0]} hook throws when ${threw[0][1].threw[0].what}: ${threw[0][1].threw[0].error}` };
+  const spoke = hs.flatMap(([name, h]) => h.samples.map((s) => ({ name, ...s })));
+  const tried = hs.reduce((n, [, h]) => n + h.tried, 0), untried = hs.filter(([, h]) => !h.tried).map(([n]) => n);
+  if (!spoke.length) return { fires: null, line: `not seen: none of the ${tried} simulated player actions made it speak on the live board (${hs.map(([n]) => n).join(", ")})${untried.length ? `; the board has nothing to try ${untried.join(", ")} on` : ""}` };
+  // One answer of each sort, the rule's doing first (an effect, an allowance), then a refusal: both are the rule working.
+  const say = (x) => `when ${x.what}, its ${x.name} hook ${x.kind === "refused" ? `refused ("${x.answer}")` : x.kind === "acted" ? `acted (${x.answer})` : "allowed it"}`;
+  const did = spoke.find((s) => s.kind === "acted") ?? spoke.find((s) => s.kind === "allowed"), no = spoke.find((s) => s.kind === "refused");
+  return { fires: true, line: `yes: ${[did, no].filter(Boolean).map(say).join("; and ")}` };
+}
+
 /** One line per failing rule, for a log or a report. @rule 107.4 */
 export function simSummary(rep) {
   if (rep.fatal) return `the game does not load: ${rep.fatal.split("\n")[0].slice(0, 300)}`;
