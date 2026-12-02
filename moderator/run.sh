@@ -24,7 +24,8 @@ v="$(get "$key")"
 export "$key=$v"
 /opt/homebrew/bin/node "$HERE/process-day.mjs" --slug "$SLUG" || status=1
 # One supervisor tick when the moderator's run ends (moderator/supervisor.mjs): the supervisor has its own launchd job, and this is the second starter, so each
-# checks the other. SUPERVISOR_FLAGS (e.g. "--publish --restart --carry") comes from ~/chalantbot/.env; with none it only watches, fixes in scratch and reports.
+# checks the other. What it may do is the game's "supervisor" entry in games.manifest.json; PROMPTOCRACY_SUPERVISOR_FLAGS in ~/chalantbot/.env (e.g. "--no-publish")
+# wins over it, and PROMPTOCRACY_SUPERVISOR=off in the job's environment skips the tick.
 if [ "${PROMPTOCRACY_SUPERVISOR:-on}" != "off" ]; then
   # shellcheck disable=SC2086
   /opt/homebrew/bin/node "$HERE/supervisor.mjs" --slug "$SLUG" --tick $(get PROMPTOCRACY_SUPERVISOR_FLAGS) || true

@@ -54,6 +54,11 @@ binding = "AI"
 # outbox table and links use the local origin). Previews do not inherit [vars] at all.
 MAIL_FROM = "Chalant <chalant@promptocracy.us>"
 SITE_URL = "https://promptocracy.us"
+# The night's board waits this many minutes after the day's end for a fix when a night rule fails (src/lib/day.ts nightHold; Buster, 2026-12-02:
+# "caught and fixed on the spot and re-run until successful"). The night supervisor (moderator/supervisor.mjs) fixes the rule and deploys it, and the next
+# 5-minute tick runs the whole board on the fixed rules. After it the rule is skipped with its History line. "0" or no line: skipped at once.
+# The tests blank it (tests/lib.mjs); tests/night-hold.mjs sets its own.
+NIGHT_HOLD_MINUTES = "150"
 
 # Cloudflare Email Sending (https://developers.cloudflare.com/email-service/). When this
 # binding exists AND MAIL_FROM is set it is used first; otherwise RESEND_API_KEY, then

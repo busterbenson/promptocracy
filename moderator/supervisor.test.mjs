@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { RESULT_FILE, ROOT, commitRuleHistory, git } from "./process-day.mjs";
 import { simNight, stateFromPages } from "./night-sim.mjs";
-import { PRE_CLAIM_MIN_LEFT_MS, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps } from "./supervisor.mjs";
+import { PRE_CLAIM_MIN_LEFT_MS, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps } from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
 
 let pass = 0, fail = 0;
@@ -248,12 +248,12 @@ await run("the dry run, the moderator's restart, verify, carry and the morning r
   writeFileSync(join(o.stateDir, `${SLUG}.night.jsonl`), L({ event: "model_error", number: 51, detail: "the model call timed out" }) + L({ event: "applied", number: 51, commit: fixSha }) + L({ event: "not_applied", number: 52, reason: "the night ran out of time before it could be applied (rule 107.6)" }));
   // 03:10: the day closed.
   clock = at("03:10");
-  pend = { game: { day: 4 }, job: null, processed: [{ n: 3, status: "done" }, { n: 2, status: "done" }], not_applied: [{ number: 52, day: 3, reason: "the night ran out of time before it could be applied (rule 107.6)" }] };
+  pend = { game: { day: 4 }, job: null, processed: [{ n: 3, status: "done" }, { n: 2, status: "done" }], not_applied: [{ number: 52, day: 3, reason: "the night ran out of time before it could be applied (rule 107.6)" }, { number: 53, day: 3, reason: "the moderator could not run." }, { number: 54, day: 3, reason: "it contradicts rule 101.1, which cannot be changed." }, { number: 40, day: 2, reason: "it ran over its budget of 20 minutes (rule 107.5)" }] };
   const t4 = await tick(o);
   st = readState(o);
   const v = st.nights[3].verify;
   check("tick: after the day closes each item of the night is verified", v?.items.length === 2 && v.items.find((i) => i.id === "P51").applied && v.items.find((i) => i.id === "P51").rules[0]?.rule === 710 && /^yes/.test(v.items.find((i) => i.id === "P51").rules[0].fires), JSON.stringify(v).slice(0, 900));
-  check("tick: a proposal the night had no time for is carried (the carry route, with its History line), the others are not", s.posts.some((p) => p.path === "carry" && p.body.apply === true && String(p.body.numbers) === "52") && st.nights[3].carried.join() === "P52", JSON.stringify(s.posts));
+  check("tick: a proposal the night had no time for, and one the moderator itself failed on, are carried (the carry route, with its History line); one the night refused, and an earlier night's, are not", s.posts.filter((p) => p.path === "carry").length === 1 && s.posts.some((p) => p.path === "carry" && p.body.apply === true && String(p.body.numbers) === "52,53") && st.nights[3].carried.join() === "P52,P53", JSON.stringify(s.posts));
   check("tick: no report is written at night (a notification file is a text within 30 minutes)", !st.nights[3].report && !existsSync(o.notifyDir), JSON.stringify(t4));
   clock = at("06:05");
   await tick(o);
@@ -286,6 +286,30 @@ await run("the check before the claim (the rules tonight's proposals left, befor
   check("pre-claim: what it found and fixed is read back from the night's log for the morning report", nl.pre_claim.found[0]?.rule === 710 && nl.pre_claim.fixes[0]?.rule === 710 && /in the night, before the claim: rule 710/.test(reportText("g", 3, { closed: "the day closed", pre_claim: nl.pre_claim, verify: { live: true, items: [] } })));
 });
 
+await run("the evening's fixes end before the night begins (no push to the game's main once the moderator may have cloned it)", async () => {
+  // A fix that is ready only at 23:55: it is kept as a patch and reported, never pushed, tagged or deployed.
+  const g = scratch("late");
+  edit(g.dir, "rules/710.ts", (s) => s.replace(GOOD_710, THROWS_710)); commit(g.dir, "inject: 710 throws on some draws"); git(["push", "-q", "origin", "HEAD:main"], g.dir);
+  const main0 = git(["rev-parse", "refs/heads/main"], g.bare).trim();
+  const s = site(() => ({ game: { day: 3 }, job: null, processed: [], not_applied: [] }));
+  let clock = at("23:20", "2026-12-02"); const deploys = [];
+  const slow = fixer([{ edit: [["rules/710.ts", (x) => x.replace(THROWS_710, GOOD_710)]], result: { fixed: true, what: "Rule 710 read an empty list on some nights." } }]);
+  const model = async (a) => { clock = at("23:55", "2026-12-02"); return slow.model(a); };
+  const o = base(g, { fetchImpl: s.fetchImpl, model, publish: true, deploy: async (d) => { deploys.push(d); return true; }, now: () => clock });
+  const t = await tick(o);
+  const dry = readState(o).nights[3]?.dry;
+  check("late: a fix ready after 23:50 is not published: no push, no tag, no deploy, no History line", t.status === "ok" && dry?.fixes.length === 1 && dry.publish?.published === false && /too close to the night/.test(dry.publish.why) && git(["rev-parse", "refs/heads/main"], g.bare).trim() === main0 && !git(["ls-remote", "--tags", g.bare], g.dir).includes("day-2.1") && deploys.length === 0 && s.posts.length === 0, JSON.stringify({ t, dry }).slice(0, 900));
+  check("late: it is kept as a patch, and the morning report says it was not published", existsSync(dry.patch) && /NOT published \(the fix was ready too close to the night/.test(reportText("g", 3, { closed: "the day closed", dry, verify: { live: true, items: [] } })));
+  // Asked at 23:45: past the evening's last start for a fix, so the problem is found and reported and no fixer is started.
+  const g2 = scratch("late2");
+  edit(g2.dir, "rules/710.ts", (x) => x.replace(GOOD_710, THROWS_710)); commit(g2.dir, "inject: 710 throws on some draws"); git(["push", "-q", "origin", "HEAD:main"], g2.dir);
+  const f2 = fixer([{ edit: [["rules/710.ts", (x) => x.replace(THROWS_710, GOOD_710)]] }]);
+  const o2 = base(g2, { fetchImpl: s.fetchImpl, model: f2.model, publish: true, dryNow: true, deploy: async () => true, now: () => at("23:45", "2026-12-02") });
+  const t2 = await tick(o2), dry2 = readState(o2).nights[3]?.dry;
+  check("late: past 23:40 no fix is started; the problem is named and left for the night's own check", t2.status === "ok" && f2.calls.length === 0 && dry2?.ok === false && dry2.left.length === 1 && dry2.left[0].rule === 710 && dry2.fixes.length === 0, JSON.stringify({ t2, dry2 }).slice(0, 600));
+  check("msAtLocal: when the game's clock next reads a time today, and now when it already has", msAtLocal(at("21:00", "2026-12-02"), "America/Los_Angeles", "23:40") - at("21:00", "2026-12-02") === 160 * 60_000 && msAtLocal(at("23:45", "2026-12-02"), "America/Los_Angeles", "23:40") === at("23:45", "2026-12-02"));
+});
+
 await run("units", async () => {
   check("localTime: the game's clock", localTime(at("21:00", "2026-12-02"), "America/Los_Angeles") === "21:00" && localTime(at("21:00", "2026-12-02"), "America/New_York") === "00:00");
   const d = mkdtempSync(join(TMP, "gaps-")); const o = { stateDir: d, slug: "g" };
@@ -294,6 +318,9 @@ await run("units", async () => {
   check("tickGaps: one hole, 00:10 to 00:40", gaps.length === 1 && gaps[0].from === new Date(at("00:10")).toISOString());
   check("simGuard: a rule that fails now and did not before is refused", simGuard({ rules: { 5: { failSeeds: [], sig: { 0: "a" }, effects: {} } }, clean: [0], seeds: 1 }, { rules: { 5: { failSeeds: [0], fails: [{ error: "x" }], sig: {}, effects: {} } }, seeds: 1 }, { kind: "check" }).length === 1);
   check("stateFromPages: the public pages become a night state, and it says what it cannot see", (() => { const s = stateFromPages({ board: { pieces: [{ name: "A", color: { key: "teal" }, score: 1, at: { x: 0, y: 0, z: 0 }, hearts: 3, state: "living", dead_day: null }], creatures: [{ id: 4, entry: "C1", at: { x: 1, y: 0, z: 0 }, hearts: 2, resting: false, items: [] }], structures: [], tiles: [{ x: 0, y: 0, z: 0, entry: null }] }, game: { game: { day: 9 }, players: [{ name: "A", items: [{ entry: "I1", count: 2 }] }] }, tickets: { tickets: [{ number: 4, by: "A" }] } }); return s.day === 9 && s.players[0].items.I1 === 2 && s.requesters.W4 === "A" && s.approx.length > 0 && s.nextCreatureId > 4; })());
+  check("flagsFor: a game with no supervisor entry is only watched; its entry turns each power on; the command line wins both ways", JSON.stringify(flagsFor([], { repo: "a/b" })) === '{"publish":false,"restart":false,"carry":false}' && JSON.stringify(flagsFor([], { supervisor: { publish: true, restart: true, carry: true } })) === '{"publish":true,"restart":true,"carry":true}' && JSON.stringify(flagsFor(["--no-publish", "--no-carry"], { supervisor: { publish: true, restart: true, carry: true } })) === '{"publish":false,"restart":true,"carry":false}' && JSON.stringify(flagsFor(["--publish"], undefined)) === '{"publish":true,"restart":false,"carry":false}' && flagsFor([], { supervisor: { publish: "yes" } }).publish === false);
+  check("the manifest: rickshaw-1's supervisor may publish, restart and carry (Buster, 2026-12-02)", JSON.stringify(flagsFor([], JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games["rickshaw-1"])) === '{"publish":true,"restart":true,"carry":true}');
+  check("wrangler.toml: production holds the board 150 minutes for a fix, and the tests' servers blank it", /^NIGHT_HOLD_MINUTES = "150"$/m.test(readFileSync(join(ROOT, "wrangler.toml"), "utf8")) && /"MAIL_FROM", "SITE_URL", "NIGHT_HOLD_MINUTES"/.test(readFileSync(join(ROOT, "tests", "lib.mjs"), "utf8")));
   check("nightItems: reads the moderator's log", nightItems(join(TMP, "nope.jsonl"), "2026").items.length === 0);
   check("reportText: a quiet green night", /Nothing failed/.test(reportText("g", 4, { closed: "the day closed", verify: { live: true, items: [] } })));
 });

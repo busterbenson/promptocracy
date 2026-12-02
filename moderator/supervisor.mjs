@@ -12,7 +12,10 @@
 //                                                         and the Worker's own 5-minute retry runs the whole board again on the fixed rules
 //   once the day has closed                                VERIFY each proposal and ticket of the night: applied, live, wired, fires; CARRY what the night left for time
 //   06:00 or later                                         the morning REPORT: one file in the notifications folder (never earlier: a file there is a text within 30 minutes)
-// Nothing is pushed, tagged, deployed or posted unless --publish is given; without it a fix is made in a scratch clone, kept as a patch file and reported.
+// What it may DO is per game, in games.manifest.json (`"supervisor": {"publish": true, "restart": true, "carry": true}`; Buster's decision for rickshaw-1, 2026-12-02):
+// publish (push a guarded fix to the game's main, tag it day-N.K, deploy it, one History line), restart (start a dead moderator run again), carry (carry what the
+// night had no time for). `--publish` / `--no-publish` (and the same for the other two) on the command line win over the manifest. With publish off a fix is made in a
+// scratch clone, kept as a patch file and reported; nothing is pushed, tagged, deployed or posted. A game with no "supervisor" entry is only watched.
 /** @rule 107.4, 107.6, 107.8 */
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -27,6 +30,13 @@ import { NIGHT_EFFECTS } from "../src/engine/hooks.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const FIX_ATTEMPTS = 3, FIX_MIN = 20, SEEDS = 200;
 export const DRY_FROM = "21:00", DRY_UNTIL = "23:25", REPORT_AT = "06:00";   // the game's local time
+// The evening's fixes end before the night begins: no fix is started or left running past DRY_FIX_STOP, and none is published past DRY_PUBLISH_STOP (a push to the game's
+// main after the moderator has cloned it at midnight would make the night's own push fail). A fix that misses the cut is kept as a patch and reported; the moderator's
+// check before the claim (preClaimWith) meets the same problem again in the night, on its own clone.
+export const DRY_FIX_STOP = "23:40", DRY_PUBLISH_STOP = "23:50";
+// What the supervisor carries to the next night by itself: a proposal the night had no time for, and one the moderator itself failed on (its model could not run, its own
+// error). A proposal the night refused for a reason of its own is left for Chalant to read (the report lists it as NOT applied).
+export const CARRY_REASONS = /ran out of time|deadline|budget|the moderator could not/i;
 export const TICK_GAP_MIN = 12;   // a hole this long between ticks, inside the night, is "the supervisor was down"
 const clip = (s, n) => { s = String(s ?? ""); return s.length > n ? `${s.slice(0, n)}...` : s; };
 
@@ -217,7 +227,7 @@ export function preClaimWith({ api, slug, fetchImpl, state: fixed, seeds = SEEDS
 /** Pushes the clone's main, tags it day-N.K, triggers the deploy and tells History, one line per fix. Returns {published, tag?, sha?, why?}. @rule 107.8 */
 export async function publish({ dir, opts, fixes, log = () => {} }) {
   const sha = git(["rev-parse", "HEAD"], dir).trim();
-  if (!opts.publish) return { published: false, sha, why: "publish is off (no --publish): the fix is a patch file, nothing was pushed" };
+  if (!opts.publish) return { published: false, sha, why: "publish is off for this game: the fix is a patch file, nothing was pushed" };
   commitRuleHistory(dir, { log });
   const head = git(["rev-parse", "HEAD"], dir).trim();
   git(["push", "-q", "origin", "HEAD:main"], dir);
@@ -238,6 +248,12 @@ export async function publish({ dir, opts, fixes, log = () => {} }) {
   return { published: true, deployed, tag, sha: head, ...(deployed ? {} : { why: `the deploy trigger failed 4 times: ${clip(err, 200)}` }) };
 }
 
+/** What a tick may do for a game: its manifest entry's "supervisor" object, then the command line (`--publish` on, `--no-publish` off; the same for restart and carry). @rule 107.8 */
+export function flagsFor(args, entry) {
+  const set = entry?.supervisor && typeof entry.supervisor === "object" ? entry.supervisor : {};
+  return Object.fromEntries(["publish", "restart", "carry"].map((k) => [k, args.includes(`--no-${k}`) ? false : args.includes(`--${k}`) ? true : set[k] === true]));
+}
+
 async function api(opts, method, path, body) {
   const r = await (opts.fetchImpl ?? fetch)(`${opts.api.replace(/\/+$/, "")}/${opts.slug}/api/moderator/${path}`, { method, headers: { authorization: `Bearer ${opts.token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20_000) });
   return { status: r.status, body: await r.json().catch(() => ({})) };
@@ -250,6 +266,11 @@ function writeState(o, s) { const keep = Object.keys(s.nights ?? {}).map(Number)
 /** "HH:MM" in the game's time zone. @rule 203.1 */
 export function localTime(ms, tz) { return new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms)); }
 const between = (t, a, b) => t >= a && t <= b;
+/** The time (ms) at which the game's clock next reads `hhmm` today; `nowMs` itself when it already has. @rule 203.1 */
+export function msAtLocal(nowMs, tz, hhmm) {
+  const min = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  return nowMs + Math.max(0, min(hhmm) - min(localTime(nowMs, tz))) * 60_000;
+}
 
 function cloneGame(opts, work) {
   const dir = join(work, "game");
@@ -265,12 +286,13 @@ export async function dryRun(opts, n, log) {
     const dir = cloneGame(opts, work);
     const state = opts.state ?? await stateFromPublic({ api: opts.api, slug: opts.slug, fetchImpl: opts.fetchImpl });
     const base = git(["rev-parse", "HEAD"], dir).trim();
-    const r = await fixLoop({ dir, state, seeds: opts.seeds ?? SEEDS, label: `before night ${n}`, model: opts.model, claude: opts.claude, log, until: opts.fixUntil ?? Infinity, now: opts.now });
+    const r = await fixLoop({ dir, state, seeds: opts.seeds ?? SEEDS, label: `before night ${n}`, model: opts.model, claude: opts.claude, log, until: opts.fixUntil ?? Infinity, now: opts.now, ...(Number.isFinite(opts.fixUntil) ? { budgetMs: FIX_MIN * 60_000 } : {}) });
     let pub = null, patch = null;
     if (r.fixes.length) {
       patch = join(opts.stateDir, `${opts.slug}.night-${n}.fixes.patch`);
       writeFileSync(patch, git(["format-patch", "--stdout", `${base}..HEAD`], dir));
-      pub = await publish({ dir, opts, fixes: r.fixes, log });
+      if (opts.now() > (opts.publishUntil ?? Infinity)) { pub = { published: false, sha: git(["rev-parse", "HEAD"], dir).trim(), why: "the fix was ready too close to the night to publish: it is a patch file, nothing was pushed" }; log({ event: "publish_too_late", night: n }); }
+      else pub = await publish({ dir, opts, fixes: r.fixes, log });
     }
     return { at: new Date(opts.now()).toISOString(), ok: r.ok, head: base, sim: { seeds: r.sim.seeds, nightRules: r.sim.nightRules ?? [], summary: simSummary(r.sim), approx: state.approx ?? [] }, found: r.found, fixes: r.fixes, left: r.left, ...(pub ? { publish: pub, patch } : {}) };
   } finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
@@ -480,7 +502,9 @@ export async function tick(optsIn) {
       if (today > 0 && (opts.dryNow || between(hhmm, opts.dryFrom ?? DRY_FROM, opts.dryUntil ?? DRY_UNTIL)) && !N(today).dry?.ok && (N(today).dry_tries ?? 0) < 4) {
         N(today).dry_tries = (N(today).dry_tries ?? 0) + 1; save();
         const prev = N(today).dry;
-        const d = await dryRun(opts, today, log);
+        // By the clock: a dry run asked for by hand (--dry-now) outside the evening has no night to keep clear of.
+        const evening = between(hhmm, opts.dryFrom ?? DRY_FROM, DRY_PUBLISH_STOP);
+        const d = await dryRun({ ...opts, ...(evening ? { fixUntil: opts.fixUntil ?? msAtLocal(opts.now(), opts.tz, DRY_FIX_STOP), publishUntil: opts.publishUntil ?? msAtLocal(opts.now(), opts.tz, DRY_PUBLISH_STOP) } : {}) }, today, log);
         N(today).dry = { ...d, found: [...(prev?.found ?? []), ...d.found], fixes: [...(prev?.fixes ?? []), ...d.fixes] };
         did.push(d.ok ? `dry run green${d.fixes.length ? ` after ${d.fixes.length} fix(es)` : ""}` : `dry run: ${d.left.length} problem(s) left`);
         save();
@@ -500,7 +524,7 @@ export async function tick(optsIn) {
           did.push(`verified night ${last}`); save();
         }
         if (opts.carry && !night.carried) {
-          const numbers = (pend.body.not_applied ?? []).filter((q) => q.day === last && /ran out of time|deadline|budget/i.test(q.reason ?? "")).map((q) => q.number);
+          const numbers = (pend.body.not_applied ?? []).filter((q) => q.day === last && CARRY_REASONS.test(q.reason ?? "")).map((q) => q.number);
           night.carried = [];
           if (numbers.length) { const c = await api(opts, "POST", "carry", { numbers, apply: true }); if (c.status === 200) night.carried = numbers.map((x) => `P${x}`); log({ event: "carried", day: last, numbers, status: c.status }); did.push(`carried ${numbers.length}`); }
           save();
@@ -539,14 +563,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const args = process.argv.slice(2);
   const opt = (k, d = null) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
   const slug = opt("--slug");
-  if (!slug) { console.error("usage: supervisor.mjs --slug <game> (--tick [--publish] [--restart] [--carry] [--dry-now] [--report-now] | --status | --sim)"); process.exit(2); }
+  if (!slug) { console.error("usage: supervisor.mjs --slug <game> (--tick [--[no-]publish] [--[no-]restart] [--[no-]carry] [--dry-now] [--report-now] | --status | --sim)"); process.exit(2); }
   const chalant = join(homedir(), "chalantbot");
   const stateDir = process.env.MODERATOR_STATE_DIR || join(chalant, "logs", "promptocracy-moderator");
   let tz = "America/Los_Angeles";
   try { tz = JSON.parse(readFileSync(join(stateDir, "register.json"), "utf8")).games?.[slug]?.time_zone ?? tz; } catch { /* no register: the default */ }
   if (args.includes("--status")) { const s = status({ slug, stateDir, tz }); console.log(s.line); process.exit(s.ok ? 0 : 1); }
   const api0 = process.env.PROMPTOCRACY_API || "https://promptocracy.us";
-  const repo = JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games?.[slug]?.repo;
+  const entry = JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games?.[slug], repo = entry?.repo;
   const repoUrl = process.env[`PROMPTOCRACY_GAME_REPO_${slug.toUpperCase().replace(/-/g, "_")}`] || (repo && `https://github.com/${repo}.git`);
   if (args.includes("--sim")) {
     // The simulation alone, on the live board and the game's main: reads only (a clone and three GETs).
@@ -557,7 +581,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const token = process.env[`PROMPTOCRACY_MODERATOR_TOKEN_${slug.toUpperCase().replace(/-/g, "_")}`];
   if (!token) { console.error("supervisor: no moderator token for this game in the environment"); process.exit(2); }
   const r = await tick({ slug, api: api0, token, repoUrl, stateDir, tz, notifyDir: process.env.MODERATOR_NOTIFY_DIR || join(chalant, "_notifications"),
-    publish: args.includes("--publish"), restart: args.includes("--restart"), carry: args.includes("--carry"), dryNow: args.includes("--dry-now"), reportNow: args.includes("--report-now"), seeds: Number(opt("--seeds", SEEDS)) });
+    ...flagsFor(args, entry), dryNow: args.includes("--dry-now"), reportNow: args.includes("--report-now"), seeds: Number(opt("--seeds", SEEDS)) });
   console.log(JSON.stringify({ at: new Date().toISOString(), slug, ...r }));
   process.exit(r.status === "failed" ? 1 : 0);
 }

@@ -894,7 +894,7 @@ console.log("effects fail at build, not at night (rule 107.4)");
 
 check("the real manifest lists Rickshaw Game 1 at busterbenson/promptocracy-rickshaw", (() => {
   const mf = JSON.parse(readFileSync(pjoin(ROOT, "games.manifest.json"), "utf8"));
-  return mf.engine === 1 && J(mf.games) === J({ "rickshaw-1": { repo: "busterbenson/promptocracy-rickshaw" } });
+  return mf.engine === 1 && J(Object.keys(mf.games)) === J(["rickshaw-1"]) && mf.games["rickshaw-1"].repo === "busterbenson/promptocracy-rickshaw" && J(Object.keys(mf.games["rickshaw-1"]).sort()) === J(["repo", "supervisor"]);   // "supervisor": what the night supervisor may do for the game (moderator/supervisor.mjs flagsFor)
 })());
 check("src/generated is gitignored (it is built, never committed)", /^src\/generated\/$/m.test(readFileSync(pjoin(ROOT, ".gitignore"), "utf8")));
 

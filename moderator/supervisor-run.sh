@@ -1,14 +1,14 @@
 #!/bin/bash
 # launchd wrapper for the night supervisor's tick (com.chalant.promptocracy-supervisor.<slug>, every 5 minutes; moderator/supervisor.mjs). Reads ONLY the keys the
-# tick needs from ~/chalantbot/.env (never prints them), like run.sh. Flags after the slug go to the tick: --publish (push, tag, deploy and tell History when a fix
-# passes its guards), --restart (start a dead moderator run again), --carry (carry what the night had no time for). With none it watches, fixes in scratch and reports.
+# tick needs from ~/chalantbot/.env (never prints them), like run.sh. What the tick may do (publish a guarded fix, restart a dead moderator run, carry what the night
+# had no time for) is the game's "supervisor" entry in games.manifest.json; flags after the slug go to the tick and win over it (--no-publish, --no-restart, --no-carry).
 set -u
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 ENV_FILE="$HOME/chalantbot/.env"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 get() { grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//'; }
 [ -f "$ENV_FILE" ] || { echo "supervisor: no $ENV_FILE" >&2; exit 2; }
-SLUG="${1:?usage: supervisor-run.sh <game slug> [--publish] [--restart] [--carry]}"; shift
+SLUG="${1:?usage: supervisor-run.sh <game slug> [--no-publish] [--no-restart] [--no-carry]}"; shift
 oat="$(get CLAUDE_API_KEY)"
 case "$oat" in sk-ant-oat01-*) export CLAUDE_CODE_OAUTH_TOKEN="$oat" ;; *) echo "supervisor: CLAUDE_API_KEY is not an oat01 subscription token; refusing to run" >&2; exit 2 ;; esac
 unset ANTHROPIC_API_KEY
