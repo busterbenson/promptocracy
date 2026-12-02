@@ -12,7 +12,7 @@ export const ROOT = new URL("..", import.meta.url).pathname;
 // budgetS = the tier's wall limit minus a margin (pr 10 -> 9 min, main 15 -> 14, daily 75 -> 70); shards = machines; timeoutMin = the
 // workflow job's `timeout-minutes` (tests/ci-tiers.mjs reads the workflows and fails if they drift from this table).
 export const TIERS = {
-  pr: { budgetS: 9 * 60, shards: 6, timeoutMin: 10 },
+  pr: { budgetS: 9 * 60, shards: 8, timeoutMin: 10 },
   main: { budgetS: 14 * 60, shards: 8, timeoutMin: 15 },
   daily: { budgetS: 70 * 60, shards: 4, timeoutMin: 75 },
 };
@@ -42,7 +42,10 @@ export const BROWSER = ["tests/chrome.mjs", "tests/chat-browser.mjs", "tests/str
   "tests/creature-card-browser.mjs", "tests/notes-browser.mjs", "tests/yours-browser.mjs", "tests/history-browser.mjs", "tests/lockin-browser.mjs",
   "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/creature-items-browser.mjs",
   "tests/ticket-hold-browser.mjs", "tests/notifications-browser.mjs", "tests/art-browser.mjs", "tests/cut-views-browser.mjs", "tests/stale-tab.mjs"];
-export const SMOKE_COUNT = 2; // the PR tier adds this many browser suites (the top of BROWSER) beyond the ones its changed files map to
+// The PR tier runs every suite that fits its budget (Buster, 2026-12-02: the PR run should hold the crucial tests; a browser break found only on main
+// has already deployed, since merging deploys). Order decides what goes first if the suites outgrow the budget: core, the browser suites the changed
+// files map to, the other non-browser suites, SMOKE_COUNT smoke browser suites (the top of BROWSER), then the remaining browser suites.
+export const SMOKE_COUNT = 2;
 export const isBrowser = (s) => BROWSER.includes(s) || /-browser\.mjs$/.test(s);
 
 // Changed path -> the browser suites to run on a PR that touches it. First regex of each row that matches adds its suites (rows add up).
@@ -128,8 +131,7 @@ export function plan(tier, { chain = readChain(), durations = readDurations(), c
   if (tier === "pr") {
     const mapped = mapChanged(changed, chain, readText).sort((a, b) => rank(a) - rank(b));
     const smoke = inChain(BROWSER).filter((s) => !mapped.includes(s)).slice(0, SMOKE_COUNT);
-    order = [...new Set([...core, ...mapped, ...nonBrowser, ...smoke])];
-    notSelected = browsers.filter((s) => !order.includes(s));
+    order = [...new Set([...core, ...mapped, ...nonBrowser, ...smoke, ...browsers])];
   } else order = [...new Set([...core, ...nonBrowser, ...browsers])];
 
   const picked = []; const demoted = [];

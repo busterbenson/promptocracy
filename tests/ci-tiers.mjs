@@ -43,17 +43,21 @@ check("a changed suite file maps to itself", m(["tests/lockin-browser.mjs"]).inc
 check("a changed tests/browser-*.py maps to the suites that drive it", m(["tests/browser-art.py"], (f) => (f === "tests/art-browser.mjs" ? "run browser-art.py" : "")).join() === "tests/art-browser.mjs");
 check("an unrelated path (docs) maps to nothing", m(["docs/x.md", "README.md"]).length === 0);
 
-// 4. the PR tier: non-browser always, mapped browsers, and at most SMOKE_COUNT more
+// 4. the PR tier: every suite that fits; mapped browsers ahead of the rest of the browser suites
 // exact-inclusion assertions use fixed synthetic durations (every suite 5 s): with the real file a slower suite is correctly demoted, which must never fail a PR
 const even = fake(Object.fromEntries(chain.map((x) => [x, 5])), 45);
 const none = plan("pr", { chain, durations: even, changed: ["README.md"] });
 const browsersIn = (p) => p.picked.filter(isBrowser);
-check(`pr with no mapped change runs exactly ${SMOKE_COUNT} smoke browser suites`, browsersIn(none).length === SMOKE_COUNT && browsersIn(none).join() === BROWSER.slice(0, SMOKE_COUNT).join(), browsersIn(none).join());
+check("pr with no mapped change still runs every browser suite that fits", chain.filter(isBrowser).every((s) => none.picked.includes(s)) && none.notSelected.length === 0, browsersIn(none).length + " of " + chain.filter(isBrowser).length);
 check("pr runs every non-browser suite that fits", chain.filter((s) => !isBrowser(s)).every((s) => none.picked.includes(s) || none.demoted.some((d) => d.suite === s)));
 const chatChange = plan("pr", { chain, durations: even, changed: ["public/js/chat.js"] });
 const mapped = m(["public/js/chat.js"]);
-check("pr adds the mapped browser suites plus the smoke ones", mapped.every((s) => chatChange.picked.includes(s)) && browsersIn(chatChange).length <= mapped.length + SMOKE_COUNT && browsersIn(chatChange).length > mapped.length - 1);
-check("pr leaves unmapped, non-smoke browser suites to main and daily", !none.picked.includes("tests/art-browser.mjs") && none.notSelected.includes("tests/art-browser.mjs"));
+check("pr runs the mapped browser suites", mapped.every((s) => chatChange.picked.includes(s)));
+check("pr runs an unmapped browser suite too (art-browser on a docs-only change)", none.picked.includes("tests/art-browser.mjs"));
+// when the browser suites outgrow the budget, the ones the change maps to stay and the lowest-ranked unmapped ones go
+const bchain = [CORE[0], "tests/chrome.mjs", "tests/chat-browser.mjs", "tests/structures-browser.mjs", "tests/tiles-browser.mjs", "tests/death-browser.mjs", "tests/enter-browser.mjs", "tests/inside-browser.mjs", "tests/eras-browser.mjs", "tests/art-browser.mjs"];
+const bfull = plan("pr", { chain: bchain, durations: fake(Object.fromEntries(bchain.map((s) => [s, 400])), 100), changed: ["src/lib/art.ts"] });
+check("over budget: the mapped browser suite stays, the lowest-ranked unmapped ones are demoted", bfull.picked.includes("tests/art-browser.mjs") && bfull.demoted.map((d) => d.suite).join() === "tests/inside-browser.mjs,tests/eras-browser.mjs", JSON.stringify(bfull.demoted.map((d) => d.suite)));
 const wide = plan("pr", { chain, durations: even, changed: ["src/engine/x.js", "public/board.html", "public/js/chat.js", "public/js/board.js", "src/routes/a.ts"] });
 check("a wide change still packs inside the limit", wide.wallS <= TIERS.pr.timeoutMin * 60 - 60);
 
@@ -61,12 +65,13 @@ check("a wide change still packs inside the limit", wide.wallS <= TIERS.pr.timeo
 const synthChain = [...CORE.slice(0, 3), "tests/start.mjs", "tests/votes.mjs", "tests/chrome.mjs", "tests/chat-browser.mjs", "tests/art-browser.mjs"];
 const slow = fake({ [CORE[0]]: 100, [CORE[1]]: 100, [CORE[2]]: 100, "tests/start.mjs": 100, "tests/votes.mjs": 100, "tests/chrome.mjs": 100, "tests/chat-browser.mjs": 100, "tests/art-browser.mjs": 100 });
 const tight = plan("pr", { chain: synthChain, durations: slow, changed: ["src/lib/art.ts"] });
-// 6 shards x (540 - 100) = 440s each: eight 100s suites fit; at 400s each only one per shard fits, so the lowest-priority candidates must go
-const huge = fake(Object.fromEntries(synthChain.map((s) => [s, 400])), 100);
-const over = plan("pr", { chain: synthChain, durations: huge, changed: [] });
+// 8 shards x (540 - 100) = 440s each: eight 100s suites fit; at 400s each only one per shard fits, so with nine suites the lowest-priority one must go
+const overChain = [...synthChain, "tests/structures-browser.mjs"];
+const huge = fake(Object.fromEntries(overChain.map((s) => [s, 400])), 100);
+const over = plan("pr", { chain: overChain, durations: huge, changed: [] });
 check("eight 100s suites fit in the PR tier", tight.demoted.length === 0 && tight.wallS <= TIERS.pr.budgetS);
 check("a suite longer than the shard capacity is demoted, with a reason, and does not throw", plan("pr", { chain: ["tests/start.mjs"], durations: fake({ "tests/start.mjs": 9999 }), changed: [] }).demoted[0]?.reason.includes("alone"));
-check("when the suites no longer fit, the lowest-priority one is demoted and the core suites stay", over.picked.length === TIERS.pr.shards && over.demoted.map((d) => d.suite).join() === "tests/chat-browser.mjs" && CORE.slice(0, 3).every((c) => over.picked.includes(c)), JSON.stringify(over.demoted));
+check("when the suites no longer fit, the lowest-priority one is demoted and the core suites stay", over.picked.length === TIERS.pr.shards && over.demoted.map((d) => d.suite).join() === "tests/art-browser.mjs" && CORE.slice(0, 3).every((c) => over.picked.includes(c)), JSON.stringify(over.demoted));
 check("the over-budget plan still fits the wall budget", over.wallS <= TIERS.pr.budgetS);
 check("a demotion prints a warning", over.warnings.some((w) => w.includes("demoted")));
 check("an unmeasured suite is planned at the default and warned about", plan("daily", { chain: ["tests/start.mjs"], durations: fake({}), changed: [] }).warnings.some((w) => w.includes("no measured duration")));
