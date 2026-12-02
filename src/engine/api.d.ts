@@ -40,6 +40,8 @@ export type Ctx = {
     pickups: ReadonlyArray<{ player: string; entry: string }>;
     moves: ReadonlyArray<{ player: string; from: { x: number; y: number; z: number } }>;
   };
+  /** The Era that ended this night (capability era-ended; rule 402.3): {era, name, champion (a player ref), day}, or null on a night no Era ended. Set before any night rule runs (the count and 402's dayEnd come first), so a night rule sees it from its first line. Read-only; null outside the night. */
+  eraEnded: { era: number; name: string | null; champion: string | null; day: number } | null;
   /** May this creature bite this player (rule 602.5)? Runs every rule's biteAllowed: false when one refuses. A creature or player may be given by id or ref. A biteAllowed handler must not call it. */
   mayBite(creature: Creature | number, player: Player | string): boolean;
   /** The id the next creature to appear will get: step or rest it by this id later in the same night. */
@@ -98,7 +100,7 @@ export type Effect =
   | { type: "remove"; target: { structure: number } }
   /** night only: moves a creature one tile. Skipped, and logged in History, when another piece or creature already stands there (another rule may have taken it the same night); the creature stays put. */
   | { type: "step"; creature: number; to: Tile }
-  /** night only: moves a living player's piece to a charted tile with no piece or creature on it. Skipped, and logged in History, when the tile is uncharted or occupied or the player is not living. Does not chart. */
+  /** night only: moves a living player's piece, or a Ghost's, to a charted tile with no piece or creature on it. Skipped, and logged in History, when the tile is uncharted or occupied or the player is dead (or unknown). Does not chart. */
   | { type: "move"; player: string; to: Tile; reason?: string }
   | { type: "bite"; target: { player: string } | { creature: number }; hearts: number }
   | { type: "rest"; creature: number }
@@ -196,7 +198,7 @@ export const effects: {
   /** afterAction after a give_creature only, for the creature given the item: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */
   hurt(creature: number, hearts: number): Effect;
   step(creature: number, to: { x: number; y: number; z?: number }): Effect;
-  /** night only: move this living player's piece to a charted, unoccupied tile (rule 504.2's guards). A refused move is skipped and logged; it does not chart. */
+  /** night only: move this living player's (or Ghost's) piece to a charted, unoccupied tile (rule 504.2's guards). A refused move is skipped and logged; it does not chart. */
   move(player: string, to: { x: number; y: number; z?: number }, reason?: string): Effect;
   bite(target: { player: string } | { creature: number }, hearts: number): Effect;
   rest(creature: number): Effect;

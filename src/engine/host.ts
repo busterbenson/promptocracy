@@ -14,6 +14,7 @@ import { ENACTED_TONIGHT_SQL, nightDecidedBinds, nightPending } from "../lib/car
 import { Env, nowIso, who } from "../lib/util";
 import { createBoard, runNight } from "./board-night.js";
 import { healGain, maxHearts } from "./capabilities/heal.js";
+import { eraEndedOf } from "./capabilities/era-ended.js";
 import { choosePlacements } from "./capabilities/placement.js";
 import { endGameStatements } from "../lib/end";
 import { grantStatements } from "../lib/items";
@@ -713,7 +714,11 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const rng = rngOf(env, game, `night ${n}`), biteRules = biteRulesOf(game);
   // What was built tonight is placed first (rule 701.5), and the night's own rules see it on the board (the creature ids it takes come before theirs).
   const book = await loadSpellbook(env, game.id, game.day || null, hasSpellbook(game));
-  const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, firstFinders: book.firstFinders, itemNames: book.itemNames };
+  // The Era this night's count closed (402.3, enactStatements ran before the board), so every night rule sees it (capability era-ended).
+  const eraEnded = eraEndedOf(await env.DB.prepare("SELECT n, name, champion_id, ended_day FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first());
+  // The day that just ended is "today" to the night's rules (ctx.leftToday, ctx.today): a rule that acts on who moved or gave "today" (W14, rule 613) reads it here (504.2, 704.1).
+  const [leftToday, today] = await Promise.all([loadLeftToday(env, game.id, n), loadToday(env, game.id, n)]);
+  const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, eraEnded, leftToday, today, firstFinders: book.firstFinders, itemNames: book.itemNames };
   const placed = await placeBuilt(env, game, n, makeContext({ ...base, players: ctx.players.map((p: any) => ({ ...p })), creatures: ctx.creatures, structures: ctx.structures }), nextId);
   const full = makeContext({ ...base, spells: book.spells, players: ctx.players.map((p: any) => ({ ...p })), creatures: [...ctx.creatures, ...placed.creatures],
     structures: [...ctx.structures, ...placed.structures], nextCreatureId: nextId + placed.creatures.length });
