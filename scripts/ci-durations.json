@@ -103,6 +103,7 @@
   "tests/inside.mjs": 0.1,
   "tests/draft-shape.mjs": 0.1,
   "tests/art-addr.mjs": 0.1,
+  "tests/structure-fit.mjs": 0.1,
   "tests/draft-turn.mjs": 0.1,
   "tests/chat-bar.mjs": 0.1
  }

@@ -155,11 +155,17 @@ export function structureMarkerSVG(o) {
  *  ellipse is centred on the footprint's centre and its base spans STRUCTURE_FILL of the footprint's width (the House, Buster
  *  2026-11-28: "feels more like a 1x2 house than a 2x2 house"); before the cut, the whole picture is as wide as the footprint. */
 export const STRUCTURE_FILL = 0.92;
+// The most a cut structure's picture may span, in footprint widths: across, and from its top to its front edge. Sizing by the floor ellipse alone
+// fits a thing that stands on a wide base (a house, a chest); a thin one (a flower's stem, a lamppost) has a floor ellipse a few pixels wide, and
+// filling the footprint with THAT blew a 1x1 Flower up to about 7 footprints wide over half the board (Buster, 2026-12-02). The House (1.04 wide,
+// 1.09 tall) and the Chest (0.99, 0.99) are under both caps, so they draw as before.
+export const STRUCTURE_MAX_WIDE = 1.2, STRUCTURE_MAX_TALL = 1.5;
 export function structureArt(o) {
   if (!o || typeof o.art !== "string" || !ART_ADDR.test(o.art)) return null;
   const wide = (o.w + o.h) * HW, { st } = stanceOf(o);
   if (!st) return { x: -wide / 2, y: -wide * 2 + 1, w: wide, h: wide * 2, fit: "xMidYMax meet" };
-  const u = wide * STRUCTURE_FILL / (2 * st.rx), cx = (o.w - o.h) / 2 * HW, cy = -(o.w + o.h) / 2 * HH;   // the footprint's centre
+  const u = Math.min(wide * STRUCTURE_FILL / (2 * st.rx), wide * STRUCTURE_MAX_WIDE / st.w, wide * STRUCTURE_MAX_TALL / (st.front - st.top)),
+    cx = (o.w - o.h) / 2 * HW, cy = -(o.w + o.h) / 2 * HH;   // the footprint's centre
   return { x: cx - st.cx * u, y: cy - st.cy * u, w: st.w * u, h: st.h * u, fit: "none" };
 }
 
