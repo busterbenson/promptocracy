@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-242 of 795 functions outside `src/engine/` are unclaimed.
+243 of 801 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -16,7 +16,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 94: `notFound`
 - line 100: `run`
 - line 105: `route`
-- line 254: `fetch`
+- line 255: `fetch`
 
 ## src/lib/art-check.ts (1)
 
@@ -362,10 +362,11 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 8: `get`
 
-## src/routes/api-moderator.ts (2)
+## src/routes/api-moderator.ts (3)
 
 - line 71: `unauthorized`
-- line 470: `num`
+- line 351: `unchanged`
+- line 560: `num`
 
 ## src/routes/api-notes.ts (1)
 
