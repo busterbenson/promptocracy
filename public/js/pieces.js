@@ -168,7 +168,7 @@ export function structureMarkerSVG(o) {
   return `<g class="smark"><ellipse class="smark-floor" cx="${m.cx.toFixed(1)}" cy="${m.floor.toFixed(1)}" rx="${(m.r * 1.05).toFixed(1)}" ry="${(m.r * .45).toFixed(1)}"/><circle class="smark-plate" cx="${m.cx.toFixed(1)}" cy="${m.cy.toFixed(1)}" r="${m.r}"/><text class="smark-letter" x="${m.cx.toFixed(1)}" y="${(m.cy + m.r * .38).toFixed(1)}" text-anchor="middle" style="font-size:${(m.r * 1.1).toFixed(1)}px">${esc(letter)}</text></g>`;
 }
 /** Where a structure's picture goes, relative to its front corner: { x, y, w, h, fit }, or null with no drawing. Cut, its floor
- *  ellipse is centred on the footprint's centre and its base spans STRUCTURE_FILL of the footprint's width (the House, Buster
+ *  ellipse is centred on the footprint's centre and its base is sized to span STRUCTURE_FILL of the footprint's width (the whole picture is held to that, below) (the House, Buster
  *  2026-11-28: "feels more like a 1x2 house than a 2x2 house"); before the cut, the whole picture is as wide as that too; and no cut picture is ever wider than STRUCTURE_FILL of the footprint (structureScale). */
 export const STRUCTURE_FILL = 0.92;
 // The most a cut structure's picture may span, in footprint widths: across, and from its top to its front edge. Sizing by the floor ellipse alone

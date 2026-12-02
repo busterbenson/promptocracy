@@ -240,7 +240,7 @@ try {
   check("a note is also refused with no token (401) before it is read", (await ask({ ...FLOWER, name: "Rose bush" }, { force: true, note: NOTE }, null)).status === 401 && calls("art").length === nArt);
   await srv.stop(); srv = await startSrv("page", ["ART_REWRITE_STUB=fail"]);
   const rwFail = await ask({ ...FLOWER, name: "Rose bush" }, { force: true, note: NOTE });
-  check("a rewrite that fails draws NOTHING and bills nothing: 502, no new art call, the row says it failed", rwFail.status === 502 && okArt() === nOk && calls("art").every((c) => c.outcome === "ok" || !c.cost_micro) && rowOf("S3").state === "failed" && /rewrite/.test(rowOf("S3").reason), J([rwFail, rowOf("S3")]));
+  check("a rewrite that fails draws NOTHING and bills nothing: 502, no new art call, the row says it failed", rwFail.status === 502 && /new description could not be written/.test(rwFail.data.error) && okArt() === nOk && calls("art").every((c) => c.outcome === "ok" || !c.cost_micro) && rowOf("S3").state === "failed" && /rewrite/.test(rowOf("S3").reason), J([rwFail, rowOf("S3")]));
   await srv.stop(); srv = await startSrv("page");
 
 } catch (e) {

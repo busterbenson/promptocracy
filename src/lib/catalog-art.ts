@@ -90,10 +90,10 @@ export async function catalogArt(ctx: Ctx): Promise<Response> {
   if (!((reserve as any)?.meta?.changes > 0)) return json({ error: `${e.id} is being drawn already.` }, 409);
   const t0 = Date.now(), model = modelOf(env), startedAt = nowIso(nowMs);
   let drew = false;
-  const fail = async (reason: string, billed = false) => {
+  const fail = async (reason: string, billed = false, message = "") => {
     await env.DB.prepare("UPDATE catalog_art SET state = 'failed', reason = ?, ended_at = ? WHERE game_id = ? AND entry_id = ? AND state = 'pending' AND started_at = ?").bind(reason.slice(0, 120), nowIso(Date.now()), game.id, e.id, startedAt).run().catch(() => {});
     await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art", model, outcome: "failed", ms: Date.now() - t0, reason, ...(isNano(model) && (billed || drew) ? { cost_micro: artCostMicro(model) } : {}) });
-    return json({ error: plainReason("failed", reason) || "The image model drew nothing.", id: e.id }, 502);
+    return json({ error: message || plainReason("failed", reason) || "The image model drew nothing.", id: e.id }, 502);
   };
   try {
     const w = await writeFor(env, game, tz, e, await sourceOf(env, game, e.madeBy));
@@ -101,7 +101,7 @@ export async function catalogArt(ctx: Ctx): Promise<Response> {
       // the operator's redraw note, folded in exactly as a player's Redraw note is (rewriteFor, rule 801.11): the entry's current prompt, changed only where the note asks
       const current = String(body?.prompt ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_PROMPT) || String(have?.prompt ?? "") || w.prompt;
       const rw = await rewriteFor(env, game, tz, null, { kind: e.kind, name: e.name, prompt: current, why: "", note: operatorNote });
-      if (!rw.ok) return fail(`rewrite: ${rw.reason}`);   // nothing is drawn, nothing is billed
+      if (!rw.ok) return fail(`rewrite: ${rw.reason}`, false, "The new description could not be written from the note, so nothing was drawn.");   // nothing is drawn, nothing is billed
       w.prompt = rw.prompt;
     }
     const out = await makePicture(env, { game, tz, playerId: null, kind: e.kind, attrs: e.attrs, prompt: w.prompt });

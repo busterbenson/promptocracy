@@ -32,9 +32,9 @@ export function lackingArt(catalog) {
   return { todo, skipped };
 }
 
-/** What the Worker is sent for an entry: its identity and the attrs a drawing reads, nothing else. @rule 701.6 */
 /** The art prompt the entry's current default drawing was made from (its `art.saved` record), "" when there is none: the text a redraw note changes. */
 export const promptOf = (e) => { const d = e?.art?.saved?.find((x) => x?.key === e.art.default) ?? e?.art?.saved?.[0]; return typeof d?.prompt === "string" ? d.prompt.replace(/\s+/g, " ").trim().slice(0, 300) : ""; };
+/** What the Worker is sent for an entry: its identity and the attrs a drawing reads, nothing else. @rule 701.6 */
 export const entryToSend = (e) => ({ id: e.id, name: e.name, kind: e.kind, madeBy: e.madeBy ?? null, attrs: isObj(e.attrs) ? e.attrs : {} });
 
 /**
