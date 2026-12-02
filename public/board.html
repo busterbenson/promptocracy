@@ -176,7 +176,7 @@ import { createNotes } from "/js/notes.js";
     $("acct").innerHTML = ME ? `<div class="acct-me">${p ? `<span class="dot" style="background:${hexOf(p.color)};width:22px;height:22px"></span>` : ""}<span><b>${esc(ME.user.name)}</b>${p ? `<small>${esc(p.color.name)} · ${plural(p.score, "point")}</small>` : ""}</span></div>
       ${p ? `<button type="button" class="acct-link" data-pl="${esc(p.color.key)}" data-fromacct="1">Your player card</button>` : ""}
       ${p && INVITE ? `<div class="acct-invite"><span>Invite a friend</span><span class="row"><input id="invite-url" type="text" readonly value="${esc(INVITE.url || "")}"${INVITE.url ? "" : " disabled"} aria-label="Invite a friend: join link"><button type="button" class="btn ghost small" id="invite-copy"${INVITE.url ? "" : " disabled"}>Copy</button></span>${INVITE.url ? "" : `<small class="why">${esc(INVITE.reason)}</small>`}</div>` : ""}
-      ${p ? `<button type="button" class="acct-link" data-yours="1">Yours</button>` : ""}
+      ${p ? `<button type="button" class="acct-link" data-yours="1">Your Stuff</button>` : ""}
       <button type="button" class="acct-link" id="logout">Log out</button>` : "";
     const ic = $("invite-copy");
     if (ic && INVITE && INVITE.url) ic.onclick = async () => {
@@ -305,7 +305,7 @@ import { createNotes } from "/js/notes.js";
   // ---- the book: tabs, and what each shows --------------------------------------------------------------------------
   const TABS = () => [["summary", "Summary", ""], ["rules", "Rulebook", BOOK && BOOK.count() ? plural(BOOK.count(), "rule") : ""], ["workshop", "Workshop", WS && WS.count() ? plural(WS.count(), "ticket") : ""],
     ...(hasNotes() ? [["notes", "Notes", NB && NB.count() ? plural(NB.count(), "note") : ""]] : []),
-    ["history", "History", DAY && DAY.day ? plural(DAY.day, "day") : ""], ...(TAB === "yours" ? [["yours", "Yours", ""]] : [])];   // Yours is in the row only while it shows: the account menu opens it
+    ["history", "History", DAY && DAY.day ? plural(DAY.day, "day") : ""], ...(ME && ME.player ? [["yours", "Your Stuff", ""]] : [])];   // Your Stuff is always in the row for a player (Buster, 2026-12-01); the account menu opens it too
   // Only a game one of whose rules answers postNote has a Notes page (rule 805.1; /api/game says so).
   const hasNotes = () => !!(DATA && DATA.game && DATA.game.notes);
   // The propose bar sits above the tabs, on every tab, for a player of a game in play; nobody else has one. @rule 103.1, 103.2
@@ -340,6 +340,7 @@ import { createNotes } from "/js/notes.js";
     drawTabs(); drawBook(); syncChats();
     if (k === "history") loadHistory();
     if (k === "notes") loadNotes2();
+    if (k === "yours" && YOURS && ME && ME.player) YOURS.load().then(() => { if (TAB === "yours") drawBook(); });   // the tab opens it as well as the account menu
     if (scroll) $("book").scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
   }
   /** The Notes page (notes.js): read when the tab opens and on every refresh while it shows. */
@@ -354,7 +355,7 @@ import { createNotes } from "/js/notes.js";
     await (more ? HIST.more() : HIST.load());
     if (TAB === "history") drawBook();
   }
-  /** The Yours page: your own proposals and tickets in every state (yours.js), reached from the account menu. */
+  /** The Your Stuff page: your own proposals and tickets in every state (yours.js), a tab of its own and in the account menu. */
   async function openYours() {
     if (!ME || !ME.player || !YOURS) return;
     await YOURS.load();
