@@ -168,8 +168,8 @@ export function structureMarkerSVG(o) {
   return `<g class="smark"><ellipse class="smark-floor" cx="${m.cx.toFixed(1)}" cy="${m.floor.toFixed(1)}" rx="${(m.r * 1.05).toFixed(1)}" ry="${(m.r * .45).toFixed(1)}"/><circle class="smark-plate" cx="${m.cx.toFixed(1)}" cy="${m.cy.toFixed(1)}" r="${m.r}"/><text class="smark-letter" x="${m.cx.toFixed(1)}" y="${(m.cy + m.r * .38).toFixed(1)}" text-anchor="middle" style="font-size:${(m.r * 1.1).toFixed(1)}px">${esc(letter)}</text></g>`;
 }
 /** Where a structure's picture goes, relative to its front corner: { x, y, w, h, fit }, or null with no drawing. Cut, its floor
- *  ellipse is centred on the footprint's centre and its base spans STRUCTURE_FILL of the footprint's width (the House, Buster
- *  2026-11-28: "feels more like a 1x2 house than a 2x2 house"); before the cut, the whole picture is as wide as the footprint. */
+ *  ellipse is centred on the footprint's centre and its base is sized to span STRUCTURE_FILL of the footprint's width (the whole picture is held to that, below) (the House, Buster
+ *  2026-11-28: "feels more like a 1x2 house than a 2x2 house"); before the cut, the whole picture is as wide as that too; and no cut picture is ever wider than STRUCTURE_FILL of the footprint (structureScale). */
 export const STRUCTURE_FILL = 0.92;
 // The most a cut structure's picture may span, in footprint widths: across, and from its top to its front edge. Sizing by the floor ellipse alone
 // fits a thing that stands on a wide base (a house, a chest); a thin one (a flower's stem, a lamppost) has a floor ellipse a few pixels wide, and
@@ -177,17 +177,20 @@ export const STRUCTURE_FILL = 0.92;
 // 1.09 tall) and the Chest (0.99, 0.99) are under both caps, so they draw as before.
 export const STRUCTURE_MAX_WIDE = 1.2, STRUCTURE_MAX_TALL = 1.5;
 /** How much a structure's cut picture is scaled: by its floor ellipse and the two caps as above, or, when its entry has a size class, so that the figure from its top
- *  to its front edge is exactly the class's height in TILE widths (an absolute height, whatever the footprint is; never wider than CLASS_MAX_ASPECT times that). */
+ *  to its front edge is exactly the class's height in TILE widths (an absolute height, whatever the footprint is; never wider than CLASS_MAX_ASPECT times that).
+ *  Either way the whole picture is held inside its footprint: never wider than STRUCTURE_FILL of the footprint's width (Buster 2026-12-02: "the house looks like it goes
+ *  a little over 4x4"), scaled down when its class height or its floor ellipse would make it wider. */
 export function structureScale(o, st, wide) {
+  const fit = wide * STRUCTURE_FILL / st.w;
   const cls = sizeClassOf(o && o.scale);
-  if (!cls) return Math.min(wide * STRUCTURE_FILL / (2 * st.rx), wide * STRUCTURE_MAX_WIDE / st.w, wide * STRUCTURE_MAX_TALL / (st.front - st.top));
+  if (!cls) return Math.min(wide * STRUCTURE_FILL / (2 * st.rx), wide * STRUCTURE_MAX_WIDE / st.w, wide * STRUCTURE_MAX_TALL / (st.front - st.top), fit);
   const tall = 2 * HW * STRUCTURE_CLASS_TALL[cls];   // a tile's width, not `wide` (the entry's own footprint): one class is one height at every footprint
-  return Math.min(tall / (st.front - st.top), tall * CLASS_MAX_ASPECT / st.w);
+  return Math.min(tall / (st.front - st.top), tall * CLASS_MAX_ASPECT / st.w, fit);
 }
 export function structureArt(o) {
   if (!o || typeof o.art !== "string" || !ART_ADDR.test(o.art)) return null;
   const wide = (o.w + o.h) * HW, { st } = stanceOf(o);
-  if (!st) return { x: -wide / 2, y: -wide * 2 + 1, w: wide, h: wide * 2, fit: "xMidYMax meet" };
+  if (!st) { const fw = wide * STRUCTURE_FILL; return { x: -fw / 2, y: -fw * 2 + 1, w: fw, h: fw * 2, fit: "xMidYMax meet" }; }   // before the cut: the whole picture, inside the footprint as the cut one is
   const u = structureScale(o, st, wide),
     cx = (o.w - o.h) / 2 * HW, cy = -(o.w + o.h) / 2 * HH;   // the footprint's centre
   return { x: cx - st.cx * u, y: cy - st.cy * u, w: st.w * u, h: st.h * u, fit: "none" };

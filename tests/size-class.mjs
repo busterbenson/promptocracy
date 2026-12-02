@@ -5,6 +5,7 @@
 import { HEIGHT } from "../public/js/pieces-data.js";
 import { SIZE_CLASS_IDS, readCatalog, readEntryDraft } from "../src/lib/catalog.js";
 import { structureArt, creatureArtSVG, creatureScale, creatureZ, creatureArtTop, HW, HH, SIZE_CLASSES, sizeClassOf, classFootprint, classesForSize, fitClass, CREATURE_CLASS_TALL, STRUCTURE_CLASS_TALL, CLASS_MAX_ASPECT } from "../public/js/pieces.js";
+import { CLASS_FOOTPRINT } from "../public/js/size-class.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
@@ -26,11 +27,11 @@ console.log("structures: the class sets the height, in tile widths (not the entr
   const flowers = [FLOWER, FLOWER2].map((s) => tall(on(s, 1, 1, "tiny"), s));
   check("two 1x1 flowers of class tiny draw the same height, though their pictures differ", Math.abs(flowers[0] - flowers[1]) < 1e-9, J(flowers));
   check("tiny is a third of a tile's width tall", Math.abs(flowers[0] - TILE * STRUCTURE_CLASS_TALL.tiny) < 1e-9, J(flowers));
-  const same = SIZE_CLASSES.map((c) => [HOUSE, CHEST, FLOWER, FLOWER2, TREE].map((s) => tall(on(s, 1, 1, c), s)));
-  check("every class draws one height for every picture that is not wider than CLASS_MAX_ASPECT times it", same.every((row, i) => row.every((v) => Math.abs(v - row[0]) < 1e-9 && Math.abs(v - TILE * STRUCTURE_CLASS_TALL[SIZE_CLASSES[i]]) < 1e-9)), J(same));
-  const order = SIZE_CLASSES.map((c) => tall(on(CHEST, 1, 1, c), CHEST));
-  check("tiny < small < medium < big < large < huge, for one picture", order.every((v, i) => i === 0 || v > order[i - 1]), J(order));
-  check("a flower (tiny) is smaller than a house (big, 2x2) and than a chest (small), whatever their pictures", tall(on(FLOWER, 1, 1, "tiny"), FLOWER) < tall(on(CHEST, 1, 1, "small"), CHEST) && tall(on(CHEST, 1, 1, "small"), CHEST) < tall(on(HOUSE, 2, 2, "big"), HOUSE));
+  const own = (c) => CLASS_FOOTPRINT[c], same = SIZE_CLASSES.map((c) => [FLOWER, FLOWER2, TREE].map((s) => tall(on(s, own(c), own(c), c), s)));
+  check("every class draws one height, on the footprint it gives, for every picture that is not wider than the footprint allows (STRUCTURE_FILL of it)", same.every((row, i) => row.every((v) => Math.abs(v - row[0]) < 1e-9 && Math.abs(v - TILE * STRUCTURE_CLASS_TALL[SIZE_CLASSES[i]]) < 1e-9)), J(same));
+  const order = SIZE_CLASSES.map((c) => tall(on(TREE, own(c), own(c), c), TREE));
+  check("tiny < small < medium < big < large < huge, for one picture (on each class's own footprint)", order.every((v, i) => i === 0 || v > order[i - 1]), J(order));
+  check("a flower (tiny) is smaller than a chest (small), which is smaller than a house (big, 2x2), whatever their pictures", tall(on(FLOWER, 1, 1, "tiny"), FLOWER) < tall(on(CHEST, 1, 1, "small"), CHEST) && tall(on(CHEST, 1, 1, "small"), CHEST) < tall(on(HOUSE, 2, 2, "big"), HOUSE));
   const f = on(FLOWER, 1, 1, "tiny"), u = f.w / FLOWER.w;
   check("classed, the floor ellipse's centre still sits on the footprint's centre", Math.abs(f.x + FLOWER.cx * u) < 1e-9 && Math.abs(f.y + FLOWER.cy * u + HH) < 1e-9, J(f));
   const wall = st(900, 200, 450, 180, 400, 10, 190), w = on(wall, 3, 1, "medium");
@@ -39,21 +40,41 @@ console.log("structures: the class sets the height, in tile widths (not the entr
 console.log("a structure with no class (or a bad one) is sized as it always was");
 {
   const house = on(HOUSE, 2, 2), chest = on(CHEST, 1, 1), flower = on(FLOWER, 1, 1);
-  check("the House (2x2) is 1.04 footprints wide, the Chest 0.99, the Flower capped: exactly the numbers tests/structure-fit.mjs pins", Math.abs(house.w / (4 * HW) - 116.48 / 112) < 1e-9 && Math.abs(chest.w - 55.224052287581706) < 1e-9 && flower.w <= 1.2 * 2 * HW + 1e-9, J({ house, chest, flower }));
+  check("the House (2x2) is now 0.92 footprints wide (it was 1.04), the Chest 0.92 (it was 0.99), the Flower capped: exactly the numbers tests/structure-fit.mjs pins", Math.abs(house.w / (4 * HW) - 0.92) < 1e-9 && Math.abs(chest.w / (2 * HW) - 0.92) < 1e-9 && flower.w <= 1.2 * 2 * HW + 1e-9, J({ house, chest, flower }));
   check("a class that is not one (a typo, a number, an array, the prototype) is no class", ["Tiny", "gigantic", 3, ["tiny"], "", null, undefined, "__proto__", "constructor"].every((v) => sizeClassOf(v) === null && J(on(HOUSE, 2, 2, v)) === J(house)) && SIZE_CLASSES.every((c) => sizeClassOf(c) === c));
-  check("the House as 'big' (2x2) would draw about as it does now (1.10 footprints tall against 1.093 today): under a one percent step, not a redraw", Math.abs(tall(on(HOUSE, 2, 2, "big"), HOUSE) / foot(2, 2) - 1.10) < 1e-9 && Math.abs(tall(house, HOUSE) / foot(2, 2) - 1.0933) < 1e-3, `${tall(house, HOUSE) / foot(2, 2)}`);
+  check("the House as 'big' (2x2) draws exactly as the unclassed one (the fit to its footprint binds both: 0.92 wide, 0.97 footprints tall)", J(on(HOUSE, 2, 2, "big")) === J(house) && Math.abs(tall(house, HOUSE) / foot(2, 2) - 0.9672) < 1e-3, `${tall(house, HOUSE) / foot(2, 2)}`);
 }
 console.log("one class is one height at every footprint (Buster 2026-12-02: the House at 4x4)");
 {
   const h = (w, hh, c) => tall(on(HOUSE, w, hh, c), HOUSE);
-  check("a 'large' House at 4x4 is 4.4 tiles tall: 1.10 footprints, as tall against its own footprint as the 2x2 House is today (1.093)", Math.abs(h(4, 4, "large") - 4.4 * TILE) < 1e-9 && Math.abs(h(4, 4, "large") / foot(4, 4) - 1.10) < 1e-9);
+  const h2 = (s, w, hh, c) => tall(on(s, w, hh, c), s);
+  check("a 'large' House at 4x4 would be 4.4 tiles tall (1.10 footprints) by its class, but its picture would then be 1.05 footprints wide: it is scaled down until it is no wider than the footprint allows, 0.92", Math.abs(h(4, 4, "large") / foot(4, 4) - 0.9672) < 1e-3 && h(4, 4, "large") < 4.4 * TILE);
   const lg = on(HOUSE, 4, 4, "large");
-  check("and about 1.05 footprints wide, a little taller than wide, as the 2x2 House is (1.04 x 1.093)", Math.abs(lg.w / foot(4, 4) - 1.0464) < 1e-3 && lg.h * (HOUSE.front - HOUSE.top) / HOUSE.h > lg.w, J(lg));
-  check("the same class is the same height at 1x1, 2x2 and 4x4 (not a fraction of the footprint): a 'big' thing is 2.2 tiles wherever it is, so it stands right beside a 1x1", [1, 2, 4].every((n) => Math.abs(h(n, n, "big") - 2.2 * TILE) < 1e-9));
-  check("a 2x2 'big' is twice a 1x1 'medium' and half a 4x4 'large' (1.10 / 2.20 / 4.40 tiles)", Math.abs(h(2, 2, "big") - 2 * h(1, 1, "medium")) < 1e-9 && Math.abs(h(4, 4, "large") - 2 * h(2, 2, "big")) < 1e-9);
+  check("the live House (4x4, large) is 0.92 footprints wide (206.08 u; it was 234.4, 1.05), taller than wide, its floor ellipse centred on the footprint", Math.abs(lg.w - 0.92 * foot(4, 4)) < 1e-9 && lg.h * (HOUSE.front - HOUSE.top) / HOUSE.h > lg.w * 0.9 && Math.abs(lg.x + HOUSE.cx * (lg.w / HOUSE.w)) < 1e-9 && Math.abs(lg.y + HOUSE.cy * (lg.w / HOUSE.w) + 4 * HH) < 1e-9, J(lg));
+  check("the same class is the same height at every footprint it fits: a 'big' flower is 2.2 tiles at 2x2 and at 4x4; on a 1x1 it is held inside the footprint instead (no wider than 0.92 of it)", [2, 4].every((n) => Math.abs(tall(on(FLOWER, n, n, "big"), FLOWER) - 2.2 * TILE) < 1e-9) && on(FLOWER, 1, 1, "big").w <= 0.92 * foot(1, 1) + 1e-9 && on(TREE, 1, 1, "big").w <= 0.92 * foot(1, 1) + 1e-9);
+  check("a 2x2 'big' is twice a 1x1 'medium' and half a 4x4 'large' (1.10 / 2.20 / 4.40 tiles), for a thin picture the fit does not touch", Math.abs(h2(FLOWER, 2, 2, "big") - 2 * h2(FLOWER, 1, 1, "medium")) < 1e-9 && Math.abs(h2(FLOWER, 4, 4, "large") - 2 * h2(FLOWER, 2, 2, "big")) < 1e-9);
   check("the classed 1x1 entries that are live do not move: a tiny Flower is 0.33 tiles and a small Chest 0.70 (the numbers #206 gave them as fractions of a 1x1 footprint)", Math.abs(tall(on(FLOWER, 1, 1, "tiny"), FLOWER) - 0.33 * TILE) < 1e-9 && Math.abs(tall(on(CHEST, 1, 1, "small"), CHEST) - 0.7 * TILE) < 1e-9);
   const order = SIZE_CLASSES.map((c) => STRUCTURE_CLASS_TALL[c]);
   check("a player's piece (0.66 tile) stands under a medium (1.10), a big (2.20) and a large (4.40)", HEIGHT / TILE < order[2] && order.every((v, i) => i === 0 || v > order[i - 1]), J(order));
+}
+console.log("a structure's picture is never wider than STRUCTURE_FILL of its footprint (Buster 2026-12-02: the House 'goes a little over 4x4')");
+{
+  const pics = { HOUSE, CHEST, FLOWER, FLOWER2, TREE, wall: st(900, 200, 450, 180, 400, 10, 190), TALLTHIN };
+  const sizes = [[1, 1], [2, 2], [4, 4], [6, 6], [3, 1], [1, 4]], cls = [undefined, ...SIZE_CLASSES];
+  const bad = [];
+  for (const [n, s] of Object.entries(pics)) for (const [w, hh] of sizes) for (const c of cls) { const r = on(s, w, hh, c); if (r.w > 0.92 * foot(w, hh) + 1e-9) bad.push(`${n} ${w}x${hh} ${c}: ${(r.w / foot(w, hh)).toFixed(3)}`); }
+  check("whatever the picture, the footprint and the class (or none), the drawn width is at most 0.92 of the footprint's", bad.length === 0, bad.slice(0, 5).join("; "));
+  const centred = [], cx = (w, hh) => (w - hh) / 2 * HW, cy = (w, hh) => -(w + hh) / 2 * HH;
+  for (const [n, s] of Object.entries(pics)) for (const [w, hh] of sizes) for (const c of cls) { const r = on(s, w, hh, c), u = r.w / s.w; if (Math.abs(r.x + s.cx * u - cx(w, hh)) > 1e-9 || Math.abs(r.y + s.cy * u - cy(w, hh)) > 1e-9) centred.push(`${n} ${w}x${hh} ${c}`); }
+  check("scaled down or not, the floor ellipse's centre stays on the footprint's centre", centred.length === 0, centred.slice(0, 5).join("; "));
+  const lg = on(HOUSE, 4, 4, "large");
+  check("the live Rickshaw House (4x4, large) came out 234.4 u wide, 1.05 of its 224 u footprint; now 206.08, 0.92, and 216.6 u tall (it was 246.4)", Math.abs(lg.w - 206.08) < 1e-9 && Math.abs(tall(lg, HOUSE) - 216.6) < 0.05, J({ w: lg.w, tall: tall(lg, HOUSE) }));
+  check("the classed 1x1 entries do not change: the tiny Flower is 18.5 u tall and the small Chest 39.2 u (their widths are far under the fit)", on(FLOWER, 1, 1, "tiny").w < 0.92 * foot(1, 1) && Math.abs(tall(on(FLOWER, 1, 1, "tiny"), FLOWER) - 18.48) < 1e-9 && Math.abs(tall(on(CHEST, 1, 1, "small"), CHEST) - 39.2) < 1e-9 && Math.abs(on(CHEST, 1, 1, "small").w - 39.2) < 1e-3 && Math.abs(on(FLOWER, 1, 1, "tiny").w - 10.7) < 0.05, J([on(FLOWER, 1, 1, "tiny"), on(CHEST, 1, 1, "small")]));
+  check("a cube-like picture (as wide as it is tall) of a large 4x4 draws 0.92 wide and 0.92 footprints tall, a narrow one keeps its class height", Math.abs(on(st(400, 400, 200, 320, 180, 10, 390), 4, 4, "large").w - 0.92 * foot(4, 4)) < 1e-9 && Math.abs(tall(on(TREE, 4, 4, "large"), TREE) - 4.4 * TILE) < 1e-9);
+  const wideOrder = ["tiny", "small", "medium"].map((c) => tall(on(CHEST, 1, 1, c), CHEST));
+  check("a wide picture (the Chest, nearly square) of class medium on a 1x1 is held to 0.92 of the tile wide, so it draws shorter than its class height (1.10 tiles) yet still taller than small", wideOrder[2] < 1.1 * TILE - 1e-6 && wideOrder[2] > wideOrder[1] && Math.abs(on(CHEST, 1, 1, "medium").w - 0.92 * foot(1, 1)) < 1e-9, J(wideOrder));
+  const pre = structureArt({ art: A, w: 4, h: 4, scale: "large" });
+  check("before the cut the whole picture's box is 0.92 of the footprint wide too", Math.abs(pre.w - 0.92 * foot(4, 4)) < 1e-9 && Math.abs(pre.x + pre.w / 2) < 1e-9, J(pre));
 }
 console.log("a class and its footprint");
 {
