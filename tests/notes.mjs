@@ -13,7 +13,9 @@ check("namesGremlin: the word in any case, 's and punctuation count; gremlins, g
   ["Gremlin?", "hey GREMLIN", "gremlin's turn", "(gremlin)", "ask the Gremlin."].every(namesGremlin) && !["gremlins", "Gremlinesque", "", null, undefined, "no one here"].some(namesGremlin));
 check("answersNotes: true where the rulebook has the clause (the template and the fixture do), false where it does not, wherever the rule is numbered",
   answersNotes(readFileSync(ROOT + "/templates/RULES.md", "utf8")) && answersNotes(readFileSync(ROOT + "/tests/fixtures/games/noted/RULES.md", "utf8")) && answersNotes("**901.3** Gremlin answers a note or comment that names him.")
-  && !answersNotes(readFileSync(ROOT + "/templates/RULES.md", "utf8").replace(/\*\*805\.2\*\*[^\n]*\n/, "")) && !answersNotes("") && !answersNotes(undefined));
+  && !answersNotes(readFileSync(ROOT + "/templates/RULES.md", "utf8").replace(/\*\*805\.2\*\*[^\n]*\n/, "")) && !answersNotes("") && !answersNotes(undefined)
+  && answersNotes("**805.2**  Gremlin   answers a note or\ncomment that names him.") && answersNotes("**805.2** Gremlin answers a\tnote or comment that names him.")
+  && !answersNotes("<!-- Gremlin answers a note or comment that names him -->") && !answersNotes("It is not so that Gremlin answers a note or comment that names him."));
 const state = newState();
 let srv, stub;
 const { calls, stubState, stubModel } = createStub();

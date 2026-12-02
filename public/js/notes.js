@@ -19,7 +19,7 @@ export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
       if (!m.ok) break;
       notes = notes.concat(m.data.notes); next = m.data.next;
     }
-    S.data = { ...r.data, notes, next }; S.err = "";
+    S.data = { ...r.data, notes, next }; S.err = ""; tries = 0;   // a read that worked: polling may start over
     watch();
   }
   // Gremlin answers a post that names him (rule 805.2): while a post of mine is marked reply_pending, ask again every 2.5 s (the server stops marking it after a minute) and paint his comment when it lands.
@@ -33,7 +33,7 @@ export function createNotes({ api, me, pill, rpill, when, panel, redraw }) {
       const cur = el.querySelector(`.nnote[data-note-id="${fresh.dataset.noteId}"]`);
       if (!cur) return;
       if (!cur.contains(ae)) { cur.replaceWith(fresh); return; }
-      cur.querySelectorAll(":scope > .gwait").forEach((x) => x.remove());
+      if (!fresh.querySelector(":scope > .gwait")) cur.querySelectorAll(":scope > .gwait").forEach((x) => x.remove());
       const nu = fresh.querySelector(":scope > .ncomments"), old = cur.querySelector(":scope > .ncomments");
       if (nu && old) old.replaceWith(nu); else if (nu) cur.querySelector(":scope > .nbody").after(nu);
     });
