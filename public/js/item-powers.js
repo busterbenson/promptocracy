@@ -17,7 +17,11 @@ export function createItemPowers({ api, redraw, refresh = async () => {} }) {
     const r = await api(`/api/items/${encodeURIComponent(id)}`);
     S.loading[id] = false;
     S.facts[id] = r.ok && r.data ? r.data : null;
-    redraw();
+    // Fill only this item's slot. A whole-card redraw here replaced the card's picture under anyone looking at it (and under
+    // tests/browser-cut-views.py's checks, 12-02); most items have no powers at all, and then nothing changes on screen.
+    const out = html(id), slot = typeof document !== "undefined" ? document.querySelector(`[data-ip-for="${CSS.escape(id)}"]`) : null;
+    if (slot) { if (out) slot.outerHTML = out; else slot.remove(); }
+    else if (out) redraw();
   }
   const reset = (id) => { delete S.facts[id]; };
   const tag = (p) => (p ? `${esc(p.name)} (${esc(p.color && p.color.name ? p.color.name : "")})` : "");
@@ -63,11 +67,11 @@ export function createItemPowers({ api, redraw, refresh = async () => {} }) {
   }
   /** @rule 704.1 */
   function html(id) {
-    if (!(id in S.facts)) { load(id); return ""; }
+    if (!(id in S.facts)) { load(id); return `<section data-ip-for="${esc(id)}" hidden></section>`; }
     const v = S.facts[id];
     if (!v) return "";
     const body = `${factsHTML(v)}${nameHTML(id, v)}${spellHTML(id, v)}${S.err[id] ? `<p class="notice err" role="alert">${esc(S.err[id])}</p>` : ""}`;
-    return body.trim() ? `<section class="ipw" data-slot="item-powers" aria-label="${esc(v.label)}">${body}</section>` : "";
+    return body.trim() ? `<section class="ipw" data-slot="item-powers" data-ip-for="${esc(id)}" aria-label="${esc(v.label)}">${body}</section>` : "";
   }
 
   /** @rule 704.1 */
