@@ -65,5 +65,17 @@ check("a drawing with no size class is still previewed (sized as the board sizes
   try { renderPreviews({ items: [{ ...items[0], id: "../x" }], out: join(dir, "out2") }); } catch (e) { threw = e.message; }
   check("an id that is not letters, digits, _ or - is refused before anything is written (it becomes a file name)", /preview id/.test(threw ?? "") && !existsSync(join(dir, "out2")) && !existsSync(join(dir, "x-390-light.png")), String(threw));
 }
+{
+  // the comparison sheet (--classify): every entry side by side at its class, ONE file
+  const out3 = join(dir, "out3"), sheetItems = [items[0], items[1], items[4], items[3], { id: "C3", name: "Dog", kind: "creature", scale: "medium", size: { w: 1, h: 1 }, file: put("C3.png", CAT) }];
+  const r3 = renderPreviews({ items: sheetItems, house: { id: "S1", name: "House", kind: "structure", size: { w: 2, h: 2 }, scale: "medium", file: put("house3.png", HOUSE) }, out: out3, slug: "game", sheet: true });
+  const sh = r3.__sheet, line = (label) => { const l = sh.lines.find((x) => x.startsWith(label + ":")); const m = l && /picture ([\d.]+) x ([\d.]+) units/.exec(l); return m ? Number(m[2]) : null; };
+  check("with `sheet` it writes ONE comparison sheet beside the per-entry files (at least 1700 px wide), and nothing else new: four files for each entry plus the sheet", sh && sh.file === join(out3, "comparison-sheet.png") && readFileSync(sh.file).slice(1, 4).toString() === "PNG" && wide(sh.file) >= 1700 && readdirSync(out3).length === 5 * 4 + 1 && Object.keys(r3).length === 6, J(readdirSync(out3)));
+  const [fl, ch, mo, ca, dg, ho] = [line("Flower (tiny)"), line("Chest (small)"), line("Mote (tiny)"), line("Cat (small)"), line("Dog (medium)"), line("House (medium)")];
+  check("on the sheet every entry stands at the size its class gives it, in one scale: a tiny flower is smaller than a small chest, smaller than the House; a small cat is smaller than a medium dog; two tiny things are as tall as each other", [fl, ch, mo, ca, dg, ho].every((n) => n !== null) && fl < ch && ch < ho && ca < dg && Math.abs(fl - mo) < 1 && sh.lines.some((l) => /a player's piece is 37 units tall/.test(l)), J(sh.lines));
+  check("an entry is drawn on the sheet as tall as in its own preview (the sheet is not a different render): the flower, the chest and the cat match", Math.abs(fl - h("S3", "Flower")) < 0.2 && Math.abs(ch - h("S4", "Chest")) < 0.2 && Math.abs(ca - h("C2", "Cat")) < 0.2, J({ fl, ch, ca }));
+  const noSheet = renderPreviews({ items: [items[0]], out: join(dir, "out4"), slug: "game" });
+  check("without `sheet` there is no sheet", !("__sheet" in noSheet) && !existsSync(join(dir, "out4", "comparison-sheet.png")));
+}
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
