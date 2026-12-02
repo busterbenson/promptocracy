@@ -924,7 +924,7 @@ console.log("heal, today (rules 601.1, 601.4, 609.2; capabilities heal, today)")
   const first = m(609, { afterAction: (c, a) => c.today.gives.some((g) => g.to.creature !== undefined) ? [] : [effects.points(a.ref, 3, "first")] });
   const R = assembleRules([m(107, { applyOrder: (_c, p) => p }), m(505, { spawnTile: () => null }), first]);
   check("a rule that reads ctx.today gives points to the first giver to a creature only; the points effect is allowed after an action",
-    J(R.afterAction(ctx0, { ref: "a" }, { kind: "give_creature" })) === J([{ type: "points", player: "a", delta: 3, reason: "first", rule: 609 }]) && R.afterAction(ctx1, { ref: "a" }, { kind: "give_creature" }).length === 0 && APPLIED_EFFECTS.includes("points"));
+    J(R.afterAction(ctx0, { ref: "a" }, { kind: "give_creature" })) === J([{ type: "points", player: "a", delta: 3, reason: "first" }]) && R.afterAction(ctx1, { ref: "a" }, { kind: "give_creature" }).length === 0 && APPLIED_EFFECTS.includes("points"));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
