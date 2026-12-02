@@ -60,7 +60,7 @@ function layout(things) {
 const thing = (o, tag) => o.kind === "structure" ? { type: "structure", w: o.size.w, h: o.size.h, label: tag ? `${o.name} (${o.scale || "no class"})` : o.name, o } : { type: "creature", w: 1, h: 1, label: tag ? `${o.name} (${o.scale || "no class"})` : o.name, o };
 const rows = [];   // {things, cells}
 if (SHEET) {
-  const rank = { tiny: 0, small: 1, medium: 2, large: 3, huge: 4 };
+  const rank = { tiny: 0, small: 1, medium: 2, big: 3, large: 4, huge: 5 };
   // one scale for every row (SHEET_K px per unit, set below), at most PER_ROW entries a row, ordered small to large: a row never shrinks to fit the page, so sizes compare across rows
   const PER_ROW = 7;
   for (const g of C.sheet.groups) {

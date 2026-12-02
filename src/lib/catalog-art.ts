@@ -10,7 +10,7 @@ import { CUT_FAILED, ensureCut } from "./art-cuts";
 import { callModel, logCall } from "./agent";
 import { CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, MADE_BY, WRITE_SCHEMA, WRITE_SYSTEM, classifyAsk, fallbackPrompt, readClass, readEntry, readWritten, writeAsk } from "./catalog-art.js";
 import { clockNow, timeZoneOf } from "./day";
-import { sizeClassOf } from "../../public/js/size-class.js";
+import { fitClass, sizeClassOf } from "../../public/js/size-class.js";
 import { Ctx, Env, json, nowIso, readJson } from "./util";
 
 type Entry = { id: string; name: string; kind: string; madeBy: string | null; attrs: any };
@@ -47,7 +47,7 @@ export async function writeFor(env: Env, game: any, tz: string, e: Entry, source
     return fall;
   }
   await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art_prompt", model: REWRITE_MODEL, outcome: "ok", ms: r.ms, usage: r.usage });
-  const w = readWritten(r.text);
+  const w = readWritten(r.text, e.kind === "structure" ? e.attrs?.size : null);
   return w ? { ...w, written: true } : fall;
 }
 
@@ -141,13 +141,13 @@ export async function catalogClassify(ctx: Ctx): Promise<Response> {
   const t0 = Date.now();
   let scale: string | null = null, reason = "error";
   if (env.ART_PROMPT_STUB === "fail") reason = "stub fail";
-  else if (env.ART_STUB && env.ART_CHECK_STUB !== "model") scale = "medium";   // the tests' stand-in, as writeFor's
+  else if (env.ART_STUB && env.ART_CHECK_STUB !== "model") scale = fitClass("medium", e.kind === "structure" ? e.attrs?.size : null);   // the tests' stand-in, as writeFor's (a structure's footprint decides the class it fits)
   else {
     let r;
     try { r = await callModel(env, { model: REWRITE_MODEL, maxTokens: 500, effort: "low", timeoutMs: REWRITE_TIMEOUT_MS, schema: CLASSIFY_SCHEMA, system: CLASSIFY_SYSTEM, messages: [{ role: "user", content: classifyAsk({ kind: e.kind, name: e.name, attrs: e.attrs, source: await sourceOf(env, game, e.madeBy) }) }] }); } catch { r = null; }
     const ok = !!r && r.ok;
     await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art_scale", model: REWRITE_MODEL, outcome: ok ? "ok" : "failed", ms: r ? r.ms : Date.now() - t0, ...(!ok ? { reason: r && !r.ok ? r.reason : "error" } : {}), usage: r ? r.usage : undefined });
-    if (r && r.ok) { scale = readClass(r.text); reason = "not a size class"; } else if (r && !r.ok) reason = String(r.reason ?? "error");
+    if (r && r.ok) { scale = readClass(r.text, e.kind === "structure" ? e.attrs?.size : null); reason = "not a size class"; } else if (r && !r.ok) reason = String(r.reason ?? "error");
   }
   if (!scale) return json({ error: `The model gave no size class (${reason}).`, id: e.id }, 502);
   return json({ id: e.id, scale });

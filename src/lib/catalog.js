@@ -16,7 +16,7 @@
 
 // The size classes a drawing may carry (art gates, 2026-12-02). The SAME list as public/js/size-class.js (tests/size-class.mjs pins that they are equal): this file is staged
 // into the game's sandbox (scripts/bundle-games.mjs stageEngine), which can read nothing outside the engine, so it cannot import from public/.
-export const SIZE_CLASS_IDS = Object.freeze(["tiny", "small", "medium", "large", "huge"]);
+export const SIZE_CLASS_IDS = Object.freeze(["tiny", "small", "medium", "big", "large", "huge"]);
 /** @rule 701.1 */
 const sizeClassOf = (v) => (SIZE_CLASS_IDS.includes(v) ? v : null);
 
@@ -249,7 +249,7 @@ export function readEntryDraft(m, ctx = {}) {
     }
     if (m.art.scale !== undefined && m.art.scale !== null) {
       const sc = sizeClassOf(clean(m.art.scale).toLowerCase());
-      if (!sc) return { error: "An entry's art scale is one of tiny, small, medium, large or huge." };
+      if (!sc) return { error: "An entry's art scale is one of tiny, small, medium, big, large or huge." };
       art.scale = sc;
     }
     if (Object.keys(art).length) out.art = art;
