@@ -183,9 +183,9 @@ export const effects: {
   appear(entry: string, tile: { x: number; y: number; z?: number }): Effect;
   /** night only: put a structure entry on the board; `tile` is the lowest x and y of its footprint (rule 701.5). */
   place(entry: string, tile: { x: number; y: number; z?: number }): Effect;
-  /** afterAction, onJoin or night: give `player` `count` (default 1) of the item entry (rule 704.1). `opts.once` names a grant that reaches each player at most once ever (capability item-grants). */
   /** afterAction or night: take a structure off the board (rule 701.5). `target` is {structure: id}, an id from ctx.structures. Refused when it is not on the board. */
   remove(target: { structure: number }): Effect;
+  /** afterAction, onJoin or night: give `player` `count` (default 1) of the item entry (rule 704.1). `opts.once` names a grant that reaches each player at most once ever (capability item-grants). */
   grant(player: string, entry: string, count?: number, opts?: { once?: string }): Effect;
   /** night only: pass one `entry` item from the player `from` (who holds it) to the different player `to`, without a give action (rule 704.1; capability item-pass). */
   moveItem(entry: string, from: string, to: string): Effect;

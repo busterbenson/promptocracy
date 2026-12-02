@@ -69,7 +69,7 @@ with sync_playwright() as p:
     shot(page, "form")
     page.locator("button[data-ipgo]").click()
     page.wait_for_selector("button[data-w=ip-spell]")
-    check("Write the spell asks once more, with no helper text (AGENTS.md rule 4)", "Write it?" in text(page, ".ipspell") and "can't be changed" not in text(page, ".ipspell") and "Once, for good" not in text(page, ".ipw")))
+    check("Write the spell asks once more, with no helper text (AGENTS.md rule 4)", "Write it?" in text(page, ".ipspell") and "can't be changed" not in text(page, ".ipspell") and "Once, for good" not in text(page, ".ipw"))
     page.locator("button[data-w=ip-spell]").click()
     page.wait_for_selector(".ipspell.waiting", timeout=15000)
     waiting = text(page, ".ipspell.waiting")
