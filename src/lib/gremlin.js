@@ -627,6 +627,14 @@ export function namesGremlin(body) {
   return /\bgremlin\b/i.test(String(body ?? ""));
 }
 
+/**
+ * Has this game adopted the clause that lets Gremlin answer a note or comment that names him (rule 805.2)? Read from its rulebook, so the behaviour exists only where a rule states it:
+ * the sentence, wherever the game numbered it. A game with notes and no such clause gets no automatic answer. @rule 805.2
+ */
+export function answersNotes(rulesMd) {
+  return /\bGremlin answers a note or comment that names him\b/i.test(String(rulesMd ?? ""));
+}
+
 /** The thread answer's schema: {say, escalate}, both required, nothing else exists. @rule 804.1 */
 export function threadAnswerSchema() {
   return allRequired({ say: { type: "string" }, escalate: escalateSchema() });

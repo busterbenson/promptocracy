@@ -5,12 +5,15 @@ import { createHash } from "node:crypto";
 import { createStub } from "./gremlin-stub.mjs";
 import { client, connect, createGame, d1, freePort, join, migrate, newState, startRulesStub, startServer, tool, ROOT, mcp } from "./lib.mjs";
 import { readFileSync } from "node:fs";
-import { namesGremlin } from "../src/lib/gremlin.js";
+import { answersNotes, namesGremlin } from "../src/lib/gremlin.js";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
 check("namesGremlin: the word in any case, 's and punctuation count; gremlins, gremlinesque, empty and null do not",
   ["Gremlin?", "hey GREMLIN", "gremlin's turn", "(gremlin)", "ask the Gremlin."].every(namesGremlin) && !["gremlins", "Gremlinesque", "", null, undefined, "no one here"].some(namesGremlin));
+check("answersNotes: true where the rulebook has the clause (the template and the fixture do), false where it does not, wherever the rule is numbered",
+  answersNotes(readFileSync(ROOT + "/templates/RULES.md", "utf8")) && answersNotes(readFileSync(ROOT + "/tests/fixtures/games/noted/RULES.md", "utf8")) && answersNotes("**901.3** Gremlin answers a note or comment that names him.")
+  && !answersNotes(readFileSync(ROOT + "/templates/RULES.md", "utf8").replace(/\*\*805\.2\*\*[^\n]*\n/, "")) && !answersNotes("") && !answersNotes(undefined));
 const state = newState();
 let srv, stub;
 const { calls, stubState, stubModel } = createStub();
@@ -23,8 +26,11 @@ try {
   stub = await startRulesStub(await freePort(), {
     "/busterbenson/noted/main/RULES.md": readFileSync(ROOT + "/tests/fixtures/games/noted/RULES.md", "utf8"),
     "/busterbenson/mover/main/RULES.md": readFileSync(ROOT + "/tests/fixtures/games/mover/RULES.md", "utf8"),
+    // the fixture game `quiet` is `noted` without clause 805.2: notes (805.1) but nothing that lets Gremlin answer
+    "/busterbenson/quiet/main/RULES.md": readFileSync(ROOT + "/tests/fixtures/games/quiet/RULES.md", "utf8"),
   });
   const gn = await createGame(state, { slug: "noted", name: "Noted", max: 6, rulesBase: stub.base, repo: "busterbenson/noted" });
+  const gq = await createGame(state, { slug: "quiet", name: "Quiet", max: 6, rulesBase: stub.base, repo: "busterbenson/quiet" });
   const gm = await createGame(state, { slug: "mover", name: "Mover", max: 6, rulesBase: stub.base, repo: "busterbenson/mover" });
   d1(state, "CREATE TABLE IF NOT EXISTS dev_controls (key TEXT PRIMARY KEY, value TEXT)");
   const setClock = (iso) => d1(state, `INSERT INTO dev_controls (key, value) VALUES ('clock', '${iso}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
@@ -36,6 +42,7 @@ try {
   const gid = d1(state, "SELECT id FROM games WHERE slug = 'noted'")[0].id, mid = d1(state, "SELECT id FROM games WHERE slug = 'mover'")[0].id;
   const ana = await join(A, "noted", gn.code, { email: "ana@example.com", name: "Ana", color: "teal" });
   const bo = await join(A, "noted", gn.code, { email: "bo@example.com", name: "Bo", color: "cobalt" });
+  const quin = await join(A, "quiet", gq.code, { email: "qu@example.com", name: "Qu", color: "jade" });
   const mo = await join(A, "mover", gm.code, { email: "mo@example.com", name: "Mo", color: "jade" });
   const visitor = client(A);
   const TOKEN = "mod-token-0123456789abcdefghij";
@@ -154,6 +161,14 @@ try {
   const setCap = (n) => d1(state, `UPDATE games SET settings = json_set(settings, '$."gremlin.thread_replies_per_day"', ${n}) WHERE id = '${gid}'`);
   const model = () => calls.filter((c) => c.kind === "ticket");
   const m0 = model().length;
+  {
+    d1(state, "UPDATE games SET status = 'playing', day = 3, phase = 'open' WHERE slug = 'quiet'; INSERT INTO days (game_id, n, starts_at, ends_at, status, electorate) SELECT id, 3, '2026-03-08T08:00:00.000Z', '2026-03-09T08:00:00.000Z', 'open', 1 FROM games WHERE slug = 'quiet'");
+    const qid = d1(state, "SELECT id FROM players WHERE game_id = (SELECT id FROM games WHERE slug = 'quiet')")[0].id;
+    const q = await quin.post("/quiet/api/notes", { body: "Gremlin, SYNTH-T-REPLY are you there?" });
+    await settled();
+    check("a game with notes but no clause 805.2 in its rules: naming him is a plain note: 200, no model call, no reservation, no comment (the rule states the behaviour)",
+      q.status === 200 && q.data.ok && model().length === m0 && d1(state, `SELECT COUNT(*) AS n FROM agent_calls WHERE player_id = '${qid}'`)[0].n === 0 && d1(state, "SELECT COUNT(*) AS n FROM notes WHERE author_kind = 'gremlin' AND game_id = (SELECT id FROM games WHERE slug = 'quiet')")[0].n === 0);
+  }
   const plain = await ana.post("/noted/api/notes", { body: "SYNTH-T-REPLY a plain note, and gremlins in general are small" });
   await settled();
   check("a note that does not name him (and 'gremlins' does not) is posted and gets no answer: no model call, no reservation, no comment", plain.status === 200 && model().length === m0 && tcalls(anaId).length === 0 && gremlins().length === 0);

@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-223 of 731 functions outside `src/engine/` are unclaimed.
+223 of 732 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -241,13 +241,13 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 ## src/lib/thread.ts (8)
 
 - line 52: `reserveFor`
-- line 78: `load`
-- line 79: `write`
-- line 118: `load`
-- line 129: `write`
-- line 146: `as`
-- line 151: `load`
-- line 166: `write`
+- line 79: `load`
+- line 80: `write`
+- line 119: `load`
+- line 130: `write`
+- line 147: `as`
+- line 152: `load`
+- line 167: `write`
 
 ## src/lib/tickets.js (1)
 

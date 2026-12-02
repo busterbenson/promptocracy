@@ -14,7 +14,7 @@ import { costMicro } from "./chat.js";
 import { clockNow, settingsOf, timeZoneOf } from "./day";
 import { localDate, lockOpenBinds, lockOpenSql } from "./day-gate.js";
 import { escalate } from "./escalate.js";
-import { MODEL, THREAD_OUTPUT_CAP_TOKENS, THREAD_TIMEOUT_MS, THREAD_POSTS_SHOWN, moodOf, namesGremlin, readThreadAnswer, threadAnswerSchema, threadRequest, threadSystemStatic } from "./gremlin.js";
+import { MODEL, THREAD_OUTPUT_CAP_TOKENS, THREAD_TIMEOUT_MS, THREAD_POSTS_SHOWN, answersNotes, moodOf, namesGremlin, readThreadAnswer, threadAnswerSchema, threadRequest, threadSystemStatic } from "./gremlin.js";
 import { shownState } from "./tickets.js";
 import { Env, nowIso } from "./util";
 import { bookFor } from "../routes/api-proposals";
@@ -64,10 +64,11 @@ export async function reserveReply(env: Env, game: any, player: { id: string }, 
   } catch (e: any) { console.error("thread: could not reserve:", e?.message || "error"); return null; }
 }
 
-/** Step 1 for a note or comment that names him (rule 805.2): the same reservation, keyed by the post. Null when the post doesn't name him, or at the cap, with nothing said to the poster. @rule 805.2 */
+/** Step 1 for a note or comment that names him (rule 805.2): the same reservation, keyed by the post. Null when the post doesn't name him, when the game's rules have no clause for it, or at the cap, with nothing said to the poster. @rule 805.2 */
 export async function reserveNoteReply(env: Env, game: any, player: { id: string }, postId: number, body: string, nowMs: number): Promise<number | null> {
   try {
     if (!namesGremlin(body) || !(await mayAnswer(env, game, nowMs))) return null;
+    if (!answersNotes((await bookFor(game)).md)) return null;   // no clause in this game's rules, no answer (a rule states the behaviour)
     return await reserveFor(env, game, player, `N${postId}`, nowMs);
   } catch (e: any) { console.error("thread: could not reserve a note answer:", e?.message || "error"); return null; }
 }
