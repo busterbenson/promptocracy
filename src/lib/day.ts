@@ -409,15 +409,20 @@ export function notAppliedStatements(env: Env, game: any, q: { id: string; numbe
   ];
 }
 
+/** History's line for a night whose board did not run (rule 107.6). @rule 107.6 */
+export const BOARD_FAILED_TEXT = "The night's board did not run tonight: no creature, item or night rule acted. Chalant has been told.";
+
 // The night's board (rules 602, 603, 404): creatures appear, step and bite, the dead rise, and the game may end. It runs on EVERY night, after the
 // moderator's step, so the night's proposals and actions are already applied; a quiet night reaches it too (enactStatements returns nothing then). Once per
-// night (days.board_at). A rule's night code that fails keeps the lock before the deploy deadline, like the rest of the night; past it, the night ends
-// with no board changes (rule 107.6).
+// night (days.board_at). One rule's night code that fails is skipped for the night and the rest of the board runs (nightBoardStatements). A board that fails
+// as a whole keeps the lock before the deploy deadline, like the rest of the night; past it, the night ends with no board changes (rule 107.6), never silently:
+// History says the board did not run, and the moderator is told (the pending route lists it, moderator/process-day.mjs writes the notification).
 /** @rule 107.6, 404, 602.3, 603.3 */
 export async function nightBoard(env: Env, game: any, day: DayRow, nowMs: number): Promise<StepResult> {
   const fresh: any = await env.DB.prepare("SELECT status FROM games WHERE id = ?").bind(game.id).first();
   if (fresh?.status !== "playing") return "done";
   try {
+    if (await devControl(env, "board_fail")) throw new Error("test failure: board"); // local tests only: make the whole board fail
     const stmts = await nightBoardStatements(env, game, day.n, nowMs);
     if (stmts?.length) await env.DB.batch(stmts);
     return "done";
@@ -426,6 +431,12 @@ export async function nightBoard(env: Env, game: any, day: DayRow, nowMs: number
     const deadline = Date.parse(d?.deadline_at || "") || deadlineAfter(timeZoneOf(game), Date.parse(day.ends_at));
     if (nowMs < deployDeadline(deadline)) throw e;
     console.error(`midnight ${game.slug} day ${day.n}: the board failed past the deadline:`, (e as any)?.message || e);
+    await env.DB.prepare(
+      `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, night_seq)
+       SELECT ?, 'board_failed', ?, ?, ?, 'night', 'boardFailed', json_object('day', ?), ${NEXT_NIGHT_SEQ}
+       WHERE NOT EXISTS (SELECT 1 FROM events WHERE game_id = ? AND kind = 'board_failed' AND day = ?)
+         AND (SELECT board_at FROM days WHERE game_id = ? AND n = ?) IS NULL`,
+    ).bind(game.id, BOARD_FAILED_TEXT, nowIso(nowMs), day.n, day.n, game.id, day.n, game.id, day.n, game.id, day.n).run();
     return "done";
   }
 }

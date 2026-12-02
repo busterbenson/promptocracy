@@ -25,7 +25,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ESCALATION_CATEGORIES, MODEL } from "../src/lib/gremlin.js";
-import { fence, notifyFile } from "./process-day.mjs";
+import { boardNotices, fence, notifyFile } from "./process-day.mjs";
 
 export const ANSWER_MAX = 2000;
 export const RULING_ANSWER = "Chalant will rule on this tonight.";
@@ -134,6 +134,14 @@ export async function runEscalations(opts) {
   const log = (e) => appendFileSync(logFile, JSON.stringify({ at: new Date(now()).toISOString(), slug, ...e }) + "\n");
   const auth = { authorization: `Bearer ${token}` };
   const out = { status: "ok", listed: 0, notified: 0, answered: 0, left_open: 0 };
+
+  // A night whose board skipped a rule or did not run (rule 107.6): the night's own runs tell Chalant, and this hourly pass does too, so a board that failed past the
+  // deadline (no night run is left by then) is seen the morning after. One GET; a failure here is logged and never stops the escalations.
+  try {
+    const r = await fetchImpl(`${api}/${slug}/api/moderator/pending`, { headers: auth, signal: AbortSignal.timeout(API_TIMEOUT_MS) });
+    if (r.ok) { const told = boardNotices({ processed: (await r.json())?.processed, slug, stateDir, notifyDir }); if (told.length) log({ event: "board_notice", days: told }); }
+    else await r.body?.cancel().catch(() => {});
+  } catch (e) { log({ event: "board_notice_failed", reason: e?.name || "error" }); }
 
   // The list pages 50 at a time (`next` is the id to pass as ?after=); at most MAX_PAGES pages a pass. `month` is the game's spend against its budget.
   const items = [];

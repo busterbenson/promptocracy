@@ -1523,6 +1523,32 @@ export function notifyFile(dir, name, title, body) {
   return p;
 }
 
+// A night whose board skipped a rule or did not run at all (rule 107.6): the pending route lists it on the processed day (`board_problems`, the History lines the
+// Worker wrote), and Chalant gets ONE notification per night, so a night rule that never acts is seen by morning, not found days later. Called by every pass of the
+// night (before its idle return) and by the hourly escalations pass (the morning after a board that failed past the deadline, when no night run is left).
+// The nights already told are kept in their own state file (not the night's state, so the two jobs never overwrite each other's).
+/** @rule 107.6 */
+export function boardNotices({ processed, slug, stateDir, notifyDir, nightLog }) {
+  const due = (Array.isArray(processed) ? processed : []).filter((d) => Number.isInteger(d?.n) && Array.isArray(d.board_problems) && d.board_problems.length);
+  if (!due.length) return [];
+  mkdirSync(stateDir, { recursive: true });
+  const file = join(stateDir, `${slug}.board-notices.json`);
+  let told = [];
+  try { told = JSON.parse(readFileSync(file, "utf8")); } catch { /* none yet */ }
+  if (!Array.isArray(told)) told = [];
+  const out = [];
+  for (const d of due) {
+    if (told.includes(d.n)) continue;
+    const lines = d.board_problems.map((t) => `- ${String(t).replace(/\s+/g, " ").trim().slice(0, 300)}`).join("\n");
+    const failed = d.board_problems.some((t) => /board did not run/.test(String(t)));
+    notifyFile(notifyDir, `board-${slug}-night-${d.n}`, `Promptocracy ${slug}: night ${d.n}'s board ${failed ? "did not run" : "skipped a rule"}`,
+      `${lines}\n\nThe rest of the night ran${failed ? " except the board" : ""}. A skipped rule did not act; its fix is a game-repo or platform PR.${nightLog ? ` Night log: ${nightLog}` : ""}`);
+    told.push(d.n); out.push(d.n);
+  }
+  writeFileSync(file, JSON.stringify(told.slice(-30)));
+  return out;
+}
+
 // The deploy trigger. A single pass tries once (a failure is retried by the next run); the main run, which stays until the
 // deploy is live, retries every WATCH_POLL_MS until the deploy deadline (the way the reconcile path retries each run).
 /** @rule 107.8 */
@@ -1683,6 +1709,10 @@ async function runPass(opts) {
       notifyFile(notifyDir, `pending-day-${job.day}`, `Promptocracy ${slug}: day ${job.day} still processing`, `The night of day ${job.day} has been waiting for the moderator for over ${PENDING_ALERT_MIN} minutes. The 2 am deadline (rule 107.6) ends the lock if nothing claims it. Night log: ${nightLog}`);
       writeState(stateDir, slug, { ...readState(stateDir, slug), alerted: job.day });
     }
+
+    // A night whose board skipped a rule or did not run: tell Chalant once (rule 107.6).
+    try { const told = boardNotices({ processed, slug, stateDir, notifyDir, nightLog }); if (told.length) log({ event: "board_notice", days: told }); }
+    catch (e) { log({ event: "board_notice_failed", reason: e?.code || "error" }); }
 
     // Idle (nothing to do): no night in progress, no deploy waiting to be retried, every not-applied proposal already
     // reverted, every processed day tagged. Then there is nothing the game repo could change, so the run ends here

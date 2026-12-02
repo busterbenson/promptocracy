@@ -625,6 +625,23 @@ console.log("idle runs");
   check("idle: a processed day that has its commit needs no tag check, so it is idle too", tp.r.status === "idle" && tp.r.cloned === false, J(tp.r));
 }
 {
+  // A night whose board skipped a rule or did not run (rule 107.6; Rickshaw night 8's board never ran and nobody was told): the pending route lists History's lines on
+  // the processed day, and the run tells Chalant ONCE, before its idle return (no clone needed).
+  const nowhere = { base: join(TMP, "nowhere-board"), bare: join(TMP, "nowhere-board", "missing.git") };
+  const sd = join(TMP, "board-notice-state");
+  const skip = "Rule 516 didn't act tonight: the log effect can't be used at night.";
+  const failed = "The night's board did not run tonight: no creature, item or night rule acted. Chalant has been told.";
+  const st = (extra = []) => ({ job: null, not_applied: [], processed: [{ n: 8, status: "done", commit_sha: "a".repeat(40), board_problems: [skip] }, { n: 7, status: "done", commit_sha: "b".repeat(40), board_problems: [] }, ...extra] });
+  const t = await night({ scenario: { apply: {} }, state: st(), opts: { repo: nowhere, stateDir: sd } });
+  const text = t.notes.length ? readFileSync(join(t.notifyDir, t.notes[0]), "utf8") : "";
+  check("board notice: an idle run with a skipped rule on a processed night writes ONE notification naming the night and the rule's line (no clone)", t.r.status === "idle" && t.r.cloned === false && t.notes.length === 1
+    && /night 8's board skipped a rule/.test(text) && text.includes(skip) && !/night 7/.test(text), J([t.r, t.notes, text]));
+  for (const f of t.notes) renameSync(join(t.notifyDir, f), join(TMP, `delivered-board-${f}`));
+  const t2 = await night({ scenario: { apply: {} }, state: st([{ n: 6, status: "done", commit_sha: "c".repeat(40), board_problems: [failed] }]), opts: { repo: nowhere, stateDir: sd } });
+  const text2 = t2.notes.length ? readFileSync(join(t2.notifyDir, t2.notes[0]), "utf8") : "";
+  check("board notice: the next run does not tell night 8 again (even after delivery moved the file), and a failed board is told as 'did not run'", t2.notes.length === 1 && /night 6's board did not run/.test(text2) && text2.includes(failed) && !text2.includes(skip), J([t2.notes, text2]));
+}
+{
   // A not-applied proposal is listed by the Worker forever; the clone is needed once, to revert it, then it is settled.
   const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 } } }, state: { job: job([P(3, "401")]), refuseClaim: true }, opts: { audit: false } });
   const na = { job: null, not_applied: [{ number: 3, day: 1, reason: "Chalant did not finish processing by 2:00 am" }], processed: [{ n: 1, status: "timed_out", commit_sha: null }] };
