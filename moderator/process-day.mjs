@@ -2137,7 +2137,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // The supervisor's check before the claim (PROMPTOCRACY_SUPERVISOR=off turns it off). A fix it makes goes out with the night's own push, so it FIXES only for a game
   // whose supervisor may publish (games.manifest.json "supervisor", and PROMPTOCRACY_SUPERVISOR_FLAGS as for the tick); for any other game it only finds and reports.
   const sup = process.env.PROMPTOCRACY_SUPERVISOR === "off" ? null : await import("./supervisor.mjs");
-  const preClaim = sup ? sup.preClaimWith({ api, slug, fix: sup.flagsFor((process.env.PROMPTOCRACY_SUPERVISOR_FLAGS ?? "").split(/\s+/).filter(Boolean), entry).publish }) : null;
+  const preClaim = sup ? sup.preClaimWith({ api, slug, token, fix: sup.flagsFor((process.env.PROMPTOCRACY_SUPERVISOR_FLAGS ?? "").split(/\s+/).filter(Boolean), entry).publish }) : null;
   const r = await runOnce({
     preClaim,
     watch, slug, api, token, repoUrl, dryRun: args.includes("--dry-run"), audit: !args.includes("--no-audit"),

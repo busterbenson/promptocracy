@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { RESULT_FILE, ROOT, checkGame, commitRuleHistory, git } from "./process-day.mjs";
 import { checkTree } from "../scripts/bundle-games.mjs";
 import { makersOf, ownAttrProblems } from "../src/lib/catalog.js";
-import { simNight, stateFromPages } from "./night-sim.mjs";
+import { nightStateFor, simNight, stateFromModerator, stateFromPages } from "./night-sim.mjs";
 import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps, verify } from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
 import { DEADLINE_REASON } from "../src/lib/votes.js";
@@ -499,6 +499,55 @@ await run("stinky shape: a commission's own entry leaves its rule's attribute un
     && !ownAttrProblems(reg, [T({}, "W31")], { 710: ["W30"] }).length && !ownAttrProblems(reg, [{ ...T({}), kind: "item" }], { 710: ["W30"] }).length && !ownAttrProblems({ warm: { ...reg.warm, default: true } }, [T({})], { 710: ["W30"] }).length && !ownAttrProblems({ warm: { ...reg.warm, missing: "Yes" } }, [T({})], { 710: ["W30"] }).length && !ownAttrProblems({ warm: { ...reg.warm, missing: undefined } }, [T({})], { 710: ["W30"] }).length
     && !ownAttrProblems(reg, [T({}), { ...T({ warm: true }), id: "T2", name: "Stove" }], { 710: ["W30"] }).length);
   check("makersOf: who made or changed each rule, from the rule history", JSON.stringify(makersOf({ rules: { 507: [{ n: "W5" }, { n: "P40" }, { n: "W5" }], 101: [{ n: null }] } })) === '{"507":["W5","P40"]}');
+});
+
+// The exact night state: what only the database holds (who left which tile today ...) reaches the simulation through the moderator's read-only route.
+const LEFT_710 = "    if ((ctx.leftToday ?? []).length) throw new Error(\"a piece left a tile today\");   // INJECTED: fails only on a day somebody moved\n" + GOOD_710;
+await run("exact state: a rule that fails only on what the public pages cannot show", async () => {
+  const g = scratch("exact");
+  edit(g.dir, "rules/710.ts", (s) => s.replace(GOOD_710, LEFT_710)); commit(g.dir, "inject");
+  const exact = { ...STATE, source: "moderator", approx: [], leftToday: [{ x: 0, y: 0, z: 0, player: "ana" }], today: { gives: [], pickups: [], moves: [{ player: "ana", from: { x: 0, y: 0, z: 0 } }] }, spells: [], firstFinders: {}, itemNames: {}, granted: [], applied: [], hadEntries: [], nextCreatureId: 7 };
+  const pages = { board: { game: { day: 3 }, pieces: STATE.players.map((p) => ({ name: p.ref, color: { key: p.color }, score: 0, at: { x: p.x, y: p.y, z: p.z }, hearts: p.hearts, state: p.state })), creatures: [], structures: [], tiles: STATE.tiles }, game: { game: { day: 3 }, players: [] }, tickets: { tickets: [] } };
+  const asked = [];
+  const siteWith = (nightState) => async (url, init = {}) => {
+    const path = new URL(url).pathname, json = (body, status = 200) => ({ status, ok: status === 200, json: async () => body });
+    asked.push({ path, auth: init.headers?.authorization ?? null });
+    if (path.endsWith("/api/moderator/night-state")) return nightState ? json(nightState) : json({ error: "Not found." }, 404);
+    for (const k of ["board", "game", "tickets"]) if (path.endsWith(`/api/${k}`)) return json(pages[k]);
+    return json({}, 404);
+  };
+  const pub = await nightStateFor({ api: "http://site.invalid", slug: SLUG, fetchImpl: siteWith(exact) });
+  const missed = detect({ dir: g.dir, state: pub, seeds: SEEDS });
+  check("exact state: with the public pages the fault is MISSED (nobody can see who left a tile), and the state says what it leaves out", missed.problems.length === 0 && pub.source === "public" && pub.approx.some((a) => /leftToday/.test(a)), JSON.stringify(missed.problems));
+  const st = await nightStateFor({ api: "http://site.invalid", slug: SLUG, token: "tok-test", fetchImpl: siteWith(exact) });
+  const caught = detect({ dir: g.dir, state: st, seeds: SEEDS });
+  check("exact state: with the moderator's night state the same fault is CAUGHT before the night, on every seed", caught.problems.length === 1 && caught.problems[0].kind === "night_rule" && caught.problems[0].rule === 710 && caught.problems[0].seeds === SEEDS && st.approx.length === 0, JSON.stringify(caught.problems));
+  check("exact state: the route is asked with the moderator's token, and only GETs are made", asked.some((a) => a.path.endsWith("/night-state") && a.auth === "Bearer tok-test"));
+  const old = await nightStateFor({ api: "http://site.invalid", slug: SLUG, token: "tok-test", fetchImpl: siteWith(null) });
+  check("exact state: a Worker without the route (404) falls back to the public pages, and the state says so", old.source === "public" && /could not be read \(night-state answered 404\)/.test(old.approx[0]), JSON.stringify(old.approx));
+  let threw = null; try { await stateFromModerator({ api: "http://site.invalid", slug: SLUG, token: "t", fetchImpl: async () => ({ status: 200, json: async () => ({ nope: 1 }) }) }); } catch (e) { threw = e.message; }
+  check("exact state: an answer that is not a night state is refused", /did not answer a night state/.test(threw ?? ""));
+  // The supervisor's own dry run uses it: the fault is found and fixed the evening before.
+  git(["push", "-q", "origin", "HEAD:main"], g.dir);
+  mkdirSync(join(g.dir, "..", "state"), { recursive: true });
+  const f = fixer([{ edit: [["rules/710.ts", (s) => s.replace(LEFT_710, GOOD_710)]] }]);
+  const logs = [];
+  const { dryRun } = await import("./supervisor.mjs");
+  const d = await dryRun({ ...base(g, { fetchImpl: siteWith(exact), model: f.model, state: undefined }), now: () => at("21:05") }, 3, (e) => logs.push(e));
+  check("exact state: the evening dry run reads the exact state, finds rule 710 and fixes it", d.found.some((p) => p.rule === 710) && d.fixes.length === 1 && d.ok && d.sim.approx.length === 0, JSON.stringify({ found: d.found, left: d.left, approx: d.sim.approx }));
+});
+
+// Tonight's built entries are placed in the simulation as the night places them (rule 701.5), so a rule that meets the new creature is run against it.
+await run("built tonight: an entry built this day is on the simulated board", async () => {
+  const g = scratch("built");
+  edit(g.dir, "RULES.md", (s) => `${s}\n**701.5** A creature or structure built at night is placed on a free tile that night.\n`);
+  edit(g.dir, "catalog.json", (s) => `${JSON.stringify([...JSON.parse(s), { id: "C3", name: "Newt", kind: "creature", attrs: { temper: "neutral", hearts: 1 }, flavor: {}, madeBy: "W31", day: 3 }], null, 1)}\n`);
+  edit(g.dir, "rules/710.ts", (s) => s.replace(GOOD_710, `    if (ctx.creatures.some((c) => c.entry === "C3")) throw new Error("the Newt is on the board");   // INJECTED: fails only once tonight's creature stands\n${GOOD_710}`));
+  const sim = simNight({ gameDir: g.dir, state: { ...STATE, hadEntries: [] }, seeds: SEEDS });
+  check("built tonight: the entry built this day is placed before the rules run, and the rule that cannot cope with it fails in the simulation (it would have passed on last evening's board)",
+    !sim.fatal && JSON.stringify(sim.placedTonight) === '["C3"]' && sim.rules[710]?.failSeeds.length === SEEDS && /the Newt is on the board/.test(sim.rules[710].fails[0].error), sim.fatal ?? JSON.stringify(sim.rules[710]?.fails));
+  const had = simNight({ gameDir: g.dir, state: { ...STATE, hadEntries: ["C3"] }, seeds: SEEDS });
+  check("built tonight: an entry that has had a row before is not placed again", !had.fatal && had.placedTonight.length === 0 && had.rules[710].failSeeds.length === 0, had.fatal ?? "");
 });
 
 console.log(`\nsupervisor: ${pass} passed, ${fail} failed`);

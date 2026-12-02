@@ -10,6 +10,8 @@
 //                                                metadata-only text for the always-on session (category, ticket number, link: no player text)
 //                                                ?after=<id> pages (50 a page, `next` is the id to pass on, null at the end); `month` is the game's model spend
 //                                                against its budget (106.7), so the job can skip every call when it is over
+//   GET  /<slug>/api/moderator/night-state      reads only: what the coming night's board would read now (players, creatures, structures, tiles, today's departures and
+//                                              gives, spells, first finders, once-grants, tonight's enacted proposals), for the moderator's night simulation
 //   GET  /<slug>/api/moderator/rulings          escalations whose ruling is owed (answered with the holding line, not yet ruled on): same items, same paging;
 //                                                an escalated general-conversation turn also carries the draft his reply showed (`turn.draft`, with drafted_by), and
 //                                                `enacted` lists every enacted proposal (number, day, kind, target, drafted_by), so a ruling can tell
@@ -45,7 +47,7 @@ import { builderOn, clockNow, isLocked, deployDeadline, deployedSha, notAppliedS
 import { claimRows, claimStatements, pendingBuilds, readBuilds } from "../lib/builds.js";
 import { localDate } from "../lib/day-gate.js";
 import { notificationText } from "../lib/escalate.js";
-import { BOARD_OPEN, NEXT_NIGHT_SEQ, bundleFor, itemEntriesOf, nightBoardStatements, orderPassed } from "../engine/host";
+import { BOARD_OPEN, NEXT_NIGHT_SEQ, bundleFor, itemEntriesOf, nightBoardStatements, nightState, orderPassed } from "../engine/host";
 import { carriedLine, noticeProblem, nightPending } from "../lib/carry.js";
 import { parseBook, renumbered } from "../lib/proposals.js";
 import { grantStatements } from "../lib/items";
@@ -357,6 +359,18 @@ const unchanged = (env: Ctx["env"], gameId: string, seen: number, nowIsoStr: str
                  OR NOT EXISTS (SELECT 1 FROM games g WHERE g.id = ? AND g.status = 'playing' AND g.phase = 'open' AND EXISTS (SELECT 1 FROM days d WHERE d.game_id = g.id AND d.n = g.day AND d.status = 'open' AND d.ends_at > ?))
                THEN abs(-9223372036854775807 - 1) ELSE 1 END AS ok`,
 ).bind(gameId, seen, gameId, nowIsoStr);
+
+/**
+ * Reads only: the night state the coming night's board would read now (the day that is open or being processed), for the moderator's night simulation
+ * (moderator/night-sim.mjs stateFromModerator). It carries what the public pages cannot: who left which tile today, today's gives, spells, first finders, once-grants.
+ * @rule 107.4
+ */
+export const nightStateRoute = async (ctx: Ctx) => {
+  if (!(await authorized(ctx))) return unauthorized();
+  const { env } = ctx, game = ctx.data.game!;
+  if (!game.day) return json({ error: "The game has no day yet." }, 409);
+  return json(await nightState(env, game, game.day, await clockNow(env)));
+};
 
 /** Reads only: whether night n's board can be replayed and how many statements it would apply (a rule that throws shows here, nothing is written). @rule 107.6, 602.3 */
 export const replayBoardDryRun = async (ctx: Ctx) => {

@@ -8,7 +8,7 @@
 //
 // The night state: {day, players: [{ref, color, score, x, y, z, hearts, state, deadDay, items: {entry: count}}], creatures: [{id, entry, x, y, z, hearts, resting, items}],
 // structures: [{id, entry, x, y, z, w, h}], tiles: [{x, y, z, entry}], requesters: {"W4": ref}, eraEnded, leftToday, today, spells, firstFinders, itemNames, granted,
-// nextCreatureId, applied, approx: [what this state leaves out]}. `stateFromPublic` builds it from the site's public pages (plain GETs): the board is exact; what only
+// nextCreatureId, applied, hadEntries, approx: [what this state leaves out]}. `stateFromModerator` reads the exact one from the moderator's read-only route (nothing left out). `stateFromPublic` builds it from the site's public pages (plain GETs): the board is exact; what only
 // the database holds (who left which tile today, today's gives, spells, first finders, once-grants already given) is empty and named in `approx`.
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,6 +31,29 @@ export async function stateFromPublic({ api = "https://promptocracy.us", slug, f
   };
   const [board, game, tickets] = await Promise.all([get("board"), get("game"), get("tickets").catch(() => ({ tickets: [] }))]);
   return stateFromPages({ board, game, tickets });
+}
+
+/**
+ * The night state exactly as the night's board would read it now: the moderator's read-only route (GET moderator/night-state; src/engine/host.ts nightState, the same loader
+ * the night uses). Nothing is approximated: who left which tile today, today's gives, spells, first finders, names, once-grants and tonight's enacted proposals are the
+ * database's. Throws when the route does not answer 200 with a state. @rule 107.4
+ */
+export async function stateFromModerator({ api = "https://promptocracy.us", slug, token, fetchImpl = fetch }) {
+  const r = await fetchImpl(`${api.replace(/\/+$/, "")}/${slug}/api/moderator/night-state`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(20_000) });
+  if (r.status !== 200) throw new Error(`night-state answered ${r.status}`);
+  const s = await r.json();
+  if (!s || !Array.isArray(s.players) || !Array.isArray(s.tiles) || !Array.isArray(s.creatures)) throw new Error("night-state did not answer a night state");
+  return { ...s, source: "moderator", approx: [] };
+}
+
+/**
+ * The best night state there is: the exact one with a moderator token, else (no token, an older Worker without the route, an error) the public pages', whose `approx`
+ * then also says why the exact one was not used. @rule 107.4
+ */
+export async function nightStateFor({ api, slug, token, fetchImpl }) {
+  if (!token) return stateFromPublic({ api, slug, fetchImpl });
+  try { return await stateFromModerator({ api, slug, token, fetchImpl }); }
+  catch (e) { const s = await stateFromPublic({ api, slug, fetchImpl }); return { ...s, approx: [`the exact night state could not be read (${String(e?.message || e).slice(0, 120)})`, ...s.approx] }; }
 }
 
 /** The same, from the three pages already read. @rule 107.4 */

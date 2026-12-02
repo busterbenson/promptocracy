@@ -23,7 +23,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { RESULT_FILE, ROOT, changedPaths, checkGame, commitRuleHistory, discard, fence, git, modelCopy, runModel, sections, syncBack, triggerDeploy } from "./process-day.mjs";
-import { simNight, simSummary, stateFromPublic } from "./night-sim.mjs";
+import { nightStateFor, simNight, simSummary, stateFromPublic } from "./night-sim.mjs";
 import { HISTORY_FILE, generateRuleHistory } from "../scripts/rule-history.mjs";
 import { NIGHT_EFFECTS } from "../src/engine/hooks.js";
 import { DEADLINE_REASON } from "../src/lib/votes.js";
@@ -225,10 +225,10 @@ export async function fixLoop({ dir, state, seeds = SEEDS, label, model, claude,
  * @rule 107.4
  */
 export const PRE_CLAIM_MIN_LEFT_MS = 12 * 60_000;
-export function preClaimWith({ api, slug, fetchImpl, state: fixed, seeds = SEEDS, model, claude, fix = true }) {
+export function preClaimWith({ api, slug, token, fetchImpl, state: fixed, seeds = SEEDS, model, claude, fix = true }) {
   return async ({ dir, day, left, log }) => {
     if (left() < PRE_CLAIM_MIN_LEFT_MS) return { skipped: "no time left before the claim", fixes: [], left: [] };
-    const state = fixed ?? await stateFromPublic({ api, slug, fetchImpl });
+    const state = fixed ?? await nightStateFor({ api, slug, token, fetchImpl });
     const t0 = Date.now();
     // `fix: false` (a game whose supervisor may not publish): a fix here would go out with the night's own push, so nothing is fixed: the problems are found, logged
     // and reported, and the clone is left as it was.
@@ -310,7 +310,7 @@ export async function dryRun(opts, n, log) {
   const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
   try {
     const dir = cloneGame(opts, work);
-    const state = opts.state ?? await stateFromPublic({ api: opts.api, slug: opts.slug, fetchImpl: opts.fetchImpl });
+    const state = opts.state ?? await nightStateFor({ api: opts.api, slug: opts.slug, token: opts.token, fetchImpl: opts.fetchImpl });
     const base = git(["rev-parse", "HEAD"], dir).trim();
     const r = await fixLoop({ dir, state, seeds: opts.seeds ?? SEEDS, label: `before night ${n}`, model: opts.model, claude: opts.claude, log, until: opts.fixUntil ?? Infinity, now: opts.now, ...(Number.isFinite(opts.fixUntil) ? { budgetMs: FIX_MIN * 60_000 } : {}) });
     let pub = null, patch = null;
@@ -331,7 +331,7 @@ export async function boardFix(opts, n, error, log) {
   const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
   try {
     const dir = cloneGame(opts, work);
-    const state = opts.state ?? await stateFromPublic({ api: opts.api, slug: opts.slug, fetchImpl: opts.fetchImpl });
+    const state = opts.state ?? await nightStateFor({ api: opts.api, slug: opts.slug, token: opts.token, fetchImpl: opts.fetchImpl });
     const base = git(["rev-parse", "HEAD"], dir).trim();
     const before = simNight({ gameDir: dir, state, seeds: opts.seeds ?? SEEDS });
     const rule = Number(m[1]);
@@ -357,7 +357,7 @@ export async function verify(opts, n, items, log) {
   const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
   try {
     const dir = cloneGame(opts, work);
-    const state = opts.state ?? await stateFromPublic({ api: opts.api, slug: opts.slug, fetchImpl: opts.fetchImpl });
+    const state = opts.state ?? await nightStateFor({ api: opts.api, slug: opts.slug, token: opts.token, fetchImpl: opts.fetchImpl });
     const sim = simNight({ gameDir: dir, state, seeds: opts.seeds ?? SEEDS });
     const chk = checkGame(dir, "verify");
     const md = readFileSync(join(dir, "RULES.md"), "utf8"), secs = sections(md);

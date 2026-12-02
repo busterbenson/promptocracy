@@ -38,6 +38,13 @@ try {
   const sigOf = (list) => createHash("sha1").update(JSON.stringify(list)).digest("hex").slice(0, 10);
   out.empty = sigOf([]);   // what "the rule did nothing" looks like in `sig`
   const day = state.day ?? 1;
+  // What was built tonight is placed first (rule 701.5; the host's placeBuilt): the creature and structure entries of this day that have never had a row, in a game
+  // whose rulebook has 701.5. `hadEntries` comes with the exact state; a public one only knows what stands on the board now.
+  const placement = await eng("engine/capabilities/placement.js");
+  const placementOn = /^\*\*701\.5\*\*/m.test(readFileSync(join(gameDir, "RULES.md"), "utf8"));   // the host's placementOn: the rulebook has clause 701.5
+  const had = new Set(state.hadEntries ?? [...state.creatures.map((c) => c.entry), ...state.structures.map((o) => o.entry)]);
+  const fresh = placementOn ? catalog.filter((e) => (e.kind === "creature" || e.kind === "structure") && e.day === day && !had.has(e.id)) : [];
+  out.placedTonight = fresh.map((e) => e.id);
 
   for (let s = 0; s < out.seeds; s++) {
     const skipped = new Set();
@@ -48,7 +55,9 @@ try {
         leftToday: state.leftToday ?? [], today: state.today ?? undefined, firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {} };
       const players = () => state.players.map((p) => ({ ...p, items: { ...(p.items ?? {}) } }));
       const nextId = state.nextCreatureId ?? 100000;
-      const ctx = hooks.makeContext({ ...base, spells: state.spells ?? [], players: players(), creatures: state.creatures, structures: state.structures, nextCreatureId: nextId });
+      const placed = fresh.length ? placement.choosePlacements({ entries: fresh, ask: (e) => rules.placement(hooks.makeContext({ ...base, players: players(), creatures: state.creatures, structures: state.structures }), e),
+        ctx: hooks.makeContext({ ...base, players: players(), creatures: state.creatures, structures: state.structures }), nextId }) : { effects: [], creatures: [], structures: [] };
+      const ctx = hooks.makeContext({ ...base, spells: state.spells ?? [], players: players(), creatures: [...state.creatures, ...placed.creatures], structures: [...state.structures, ...placed.structures], nextCreatureId: nextId + placed.creatures.length });
       // n is the night being simulated, the same number the context carries: nightBoardStatements gives both the day that is ending (the game's day moves on only
       // when the next day opens), so a death or a spell of this night is dated as the real night dates it.
       const board = bn.createBoard({ n: day, tiles, catalog, nextId, structures: state.structures, granted: state.granted ?? [], maxHearts: settings["hearts.start"] ?? 3, spells: state.spells ?? [],
@@ -56,6 +65,7 @@ try {
       const seen = new Map();
       let current = null;
       try {
+        board.apply(placed.effects);
         rules.night(ctx, { applied: state.applied ?? [] }, (effects, rule) => {
           current = rule;
           try { board.apply(effects); } catch (e) { e.refusedBy = rule; throw e; }

@@ -707,6 +707,47 @@ export function creatureDrawings(game: any, ctx: any): Record<number, string> {
 }
 
 /**
+ * Everything night n's board is built from, read once: tonight's enacted proposals, the players, creatures and structures, the tiles, the spellbook, the Era this night's count
+ * closed (402.3, capability era-ended), what every player did on the day that is ending ("today" to the night's rules: ctx.leftToday, ctx.today, 504.2, 704.1), the creature rows
+ * and the once-grants already given. The night (nightBoardStatements) and the moderator's read-only copy of it (nightState, for the night simulation) share this one loader,
+ * so what the simulation is given cannot drift from what the night reads. @rule 602.3
+ */
+export async function nightInputs(env: Env, game: any, n: number, nowMs: number) {
+  const applied = ((await env.DB.prepare(ENACTED_TONIGHT_SQL).bind(game.id, ...nightDecidedBinds(n)).all()).results as any[]).map((r) => r.number as number);
+  const ctx: any = await nightContext(env, game, nowMs);
+  const maxId: any = await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM creatures").first(); // creatures.id is one key across every game in the database
+  const nextId = (maxId?.m ?? 0) + 1;
+  const tileRows = await loadTiles(env, game.id);
+  const book = await loadSpellbook(env, game.id, game.day || null, hasSpellbook(game));
+  const eraEnded = eraEndedOf(await env.DB.prepare("SELECT n, name, champion_id, ended_day FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first());
+  const [leftToday, today] = await Promise.all([loadLeftToday(env, game.id, n), loadToday(env, game.id, n)]);
+  const rows = await loadCreatures(env, game.id);
+  const granted = await loadOnceGrants(env, game.id);
+  return { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, rows, granted };
+}
+
+/**
+ * The night state for the moderator's simulation (moderator/night-sim.mjs), exactly as night n's board would read it now: reads only. The shape is the simulation's "night
+ * state" document. `hadEntries` are the creature and structure entries that have ever had a row (an entry built tonight that is not among them is placed first, 701.5).
+ * @rule 107.4, 602.3
+ */
+export async function nightState(env: Env, game: any, n: number, nowMs: number) {
+  const i = await nightInputs(env, game, n, nowMs);
+  const seen = new Map<number, any>(i.ctx.creatures.map((c: any) => [c.id, c]));
+  const had = ((await env.DB.prepare("SELECT entry_id FROM creatures WHERE game_id = ? UNION SELECT entry_id FROM structures WHERE game_id = ?").bind(game.id, game.id).all()).results as any[]).map((r) => r.entry_id as string);
+  return {
+    source: "moderator", approx: [] as string[], day: n, now: nowIso(nowMs),
+    players: i.ctx.players.map((p: any) => ({ ...p })),
+    creatures: i.rows.map((c) => ({ ...seen.get(c.id), restsNight: c.rests_night ?? null })),
+    structures: i.ctx.structures.map((o: any) => ({ ...o })),
+    tiles: i.tileRows,
+    requesters: Object.fromEntries(i.ctx.catalog.filter((e: any) => e.madeBy && e.requester).map((e: any) => [e.madeBy, e.requester])),
+    eraEnded: i.eraEnded, leftToday: i.leftToday, today: i.today, spells: i.book.spells, firstFinders: i.book.firstFinders, itemNames: i.book.itemNames,
+    granted: i.granted, applied: i.applied, nextCreatureId: i.nextId, hadEntries: had,
+  };
+}
+
+/**
  * The statements for night n's board, or null when the game's rules have nothing to run (no `night` hook) or it already ran. Builds the context, asks
  * rules.night(ctx, {applied}) (every night, a quiet one included, each rule on the board the one before it left: runNight), applies its effects in order to an in-memory copy (createBoard), asks rules.ending
  * when someone died, and returns ONE batch, every statement guarded by BOARD_OPEN and the last one setting days.board_at, so a retried night applies
@@ -717,18 +758,9 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   if (!rules.implementers("night").length) return null;
   const done: any = await env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
   if (!done || done.board_at) return null;
-  const applied = ((await env.DB.prepare(ENACTED_TONIGHT_SQL).bind(game.id, ...nightDecidedBinds(n)).all()).results as any[]).map((r) => r.number as number);
-  const ctx: any = await nightContext(env, game, nowMs);
-  const maxId: any = await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM creatures").first(); // creatures.id is one key across every game in the database
-  const nextId = (maxId?.m ?? 0) + 1;
-  const tiles = makeTiles(await loadTiles(env, game.id));
+  const { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, rows, granted } = await nightInputs(env, game, n, nowMs);
+  const tiles = makeTiles(tileRows);
   const rng = rngOf(env, game, `night ${n}`), biteRules = biteRulesOf(game);
-  // What was built tonight is placed first (rule 701.5), and the night's own rules see it on the board (the creature ids it takes come before theirs).
-  const book = await loadSpellbook(env, game.id, game.day || null, hasSpellbook(game));
-  // The Era this night's count closed (402.3, enactStatements ran before the board), so every night rule sees it (capability era-ended).
-  const eraEnded = eraEndedOf(await env.DB.prepare("SELECT n, name, champion_id, ended_day FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first());
-  // The day that just ended is "today" to the night's rules (ctx.leftToday, ctx.today): a rule that acts on who moved or gave "today" (W14, rule 613) reads it here (504.2, 704.1).
-  const [leftToday, today] = await Promise.all([loadLeftToday(env, game.id, n), loadToday(env, game.id, n)]);
   const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, eraEnded, leftToday, today, firstFinders: book.firstFinders, itemNames: book.itemNames };
   const placed = await placeBuilt(env, game, n, makeContext({ ...base, players: ctx.players.map((p: any) => ({ ...p })), creatures: ctx.creatures, structures: ctx.structures }), nextId);
   const full = makeContext({ ...base, spells: book.spells, players: ctx.players.map((p: any) => ({ ...p })), creatures: [...ctx.creatures, ...placed.creatures],
@@ -736,10 +768,9 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   // The night's rules run one at a time, lowest rule number first (rule 602.6): each is given the board as the rules before it left it (their steps, appearances, moves,
   // bites, deaths and risings), not the board the night started with, so two rules cannot plan onto one tile. The effects go onto one in-memory board in that order, which
   // is the same as applying the whole list once, so the batch below (History, ids, the BOARD_OPEN guards) is as it has always been.
-  const rows = await loadCreatures(env, game.id);
   const resting = new Map<number, boolean>(ctx.creatures.map((c: any) => [c.id, c.resting]));
   const board = createBoard({
-    n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures, granted: await loadOnceGrants(env, game.id), maxHearts: heartsStart(game), spells: book.spells,
+    n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures, granted, maxHearts: heartsStart(game), spells: book.spells,
     players: ctx.players.map((p: any) => ({ ...p })),
     creatures: rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, restsNight: c.rests_night, resting: !!resting.get(c.id), items: ctx.creatures.find((k: any) => k.id === c.id)?.items ?? {} })),
   });
