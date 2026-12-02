@@ -319,6 +319,9 @@ async function replayCheck(ctx: Ctx, raw: unknown): Promise<{ n: number; boardAt
   if (!Number.isInteger(n) || n < 1) return { n: 0, boardAt: null, problem: "Name the night to replay: a whole number, 1 or more.", status: 400 };
   if (game.status !== "playing") return { n, boardAt: null, problem: "This game is not playing.", status: 409 };
   if (!game.day || n >= game.day) return { n, boardAt: null, problem: `Night ${n} is not a past night (the game is on day ${game.day || 0}).`, status: 409 };
+  // The midnight run is the other writer of the board: while today's day is locked or processing, its night is writing, so the replay waits for the day to open.
+  const today: any = await ctx.env.DB.prepare("SELECT d.status FROM days d WHERE d.game_id = ? AND d.n = ?").bind(game.id, game.day).first();
+  if (game.phase !== "open" || today?.status !== "open") return { n, boardAt: null, problem: "The game is processing a night; replay after it opens.", status: 409 };
   const row: any = await ctx.env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
   if (!row) return { n, boardAt: null, problem: `There is no day ${n}.`, status: 404 };
   if (row.board_at) return { n, boardAt: row.board_at, problem: `Night ${n}'s board already ran.`, status: 409 };
@@ -334,12 +337,15 @@ async function newestEvent(env: Ctx["env"], gameId: string): Promise<number> {
   return Number(row?.m) || 0;
 }
 
-/** The batch's first statement: it fails, and so rolls back the whole batch, when a player's write (every one leaves a day-phase line in the same batch) came after `seen`.
- * `abs` of the smallest integer is the SQL error "integer overflow". @rule 107.6 */
+/** The batch's first statement: it fails, and so rolls back the whole batch, when ANY History line of the game came after `seen` (a player's write leaves one in its own batch, and
+ * so does a night's board: midnight's, or another replay's) or when today's day is no longer open (a midnight that began meanwhile). It runs before the replay's own lines are
+ * inserted (the batch is in order), so those cannot trip it. `abs` of the smallest integer is the SQL error "integer overflow". @rule 107.6 */
 const SEEN_CHANGED = /integer overflow/i;
 const unchanged = (env: Ctx["env"], gameId: string, seen: number) => env.DB.prepare(
-  "SELECT CASE WHEN EXISTS (SELECT 1 FROM events WHERE game_id = ? AND id > ? AND phase IS NOT 'night') THEN abs(-9223372036854775807 - 1) ELSE 1 END AS ok",
-).bind(gameId, seen);
+  `SELECT CASE WHEN EXISTS (SELECT 1 FROM events WHERE game_id = ? AND id > ?)
+                 OR NOT EXISTS (SELECT 1 FROM games g WHERE g.id = ? AND g.status = 'playing' AND g.phase = 'open' AND EXISTS (SELECT 1 FROM days d WHERE d.game_id = g.id AND d.n = g.day AND d.status = 'open'))
+               THEN abs(-9223372036854775807 - 1) ELSE 1 END AS ok`,
+).bind(gameId, seen, gameId);
 
 /** Reads only: whether night n's board can be replayed and how many statements it would apply (a rule that throws shows here, nothing is written). @rule 107.6, 602.3 */
 export const replayBoardDryRun = async (ctx: Ctx) => {
@@ -365,7 +371,8 @@ export const replayBoard = async (ctx: Ctx) => {
   if (check.problem) return json({ error: check.problem, applied: false, board_at: check.boardAt }, check.status);
   const n = check.n, nowMs = await clockNow(env), now = nowIso(nowMs);
   // The board is read now and written in one batch, while players may still be moving, giving and writing (the day is open). Every player write leaves a day-phase
-  // History line in its own batch, so the batch starts with a check that none came after this read; if one did, the whole batch rolls back (409), and the operator runs it again.
+  // History line in its own batch, and a night's board leaves night-phase ones, so the batch starts with a check that no line of any kind came after this read and that today's day
+  // is still open (a midnight that began meanwhile); if not, the whole batch rolls back (409), and the operator runs it again.
   // `seen_event` (the dry run's) pins the read to the board the operator was shown; without it, the newest line as of now.
   const seen = Number.isInteger(body?.seen_event) && body.seen_event >= 0 ? body.seen_event : await newestEvent(env, game.id);
   let stmts: any[] | null;

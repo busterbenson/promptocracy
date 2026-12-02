@@ -68,7 +68,15 @@ try {
   check("no day, a word, 0 and a fraction are 400", bad.every((r) => r.status === 400), J(bad.map((r) => r.status)));
   check("none of that wrote anything", J([day(1), day(2), shades(), hearts("Bo"), nightLines(1).length]) === before);
 
-  d1(state, `UPDATE games SET day = 4 WHERE id = '${gid}'`);   // the night is found missed three days on (no days row 3 or 4 is needed: nothing runs them)
+  // the night is found missed three days on: the game is on day 4, open (a copy of day 2's row)
+  d1(state, `INSERT INTO days (game_id, n, starts_at, ends_at, status) SELECT game_id, 4, starts_at, ends_at, 'open' FROM days WHERE game_id = '${gid}' AND n = 2; UPDATE games SET day = 4 WHERE id = '${gid}'`);
+  console.log("a day that is locked or processing: the midnight writer owns the board");
+  for (const st of ["locked", "processing"]) {
+    d1(state, `UPDATE days SET status = '${st}' WHERE game_id = '${gid}' AND n = 4`);
+    const r = await mod("POST", "replay-board", { day: 1 }), q = await mod("GET", "replay-board?day=1");
+    check(`day 4 ${st}: 409 "The game is processing a night; replay after it opens.", and the dry run says it cannot run; nothing written`, r.status === 409 && r.data.error === "The game is processing a night; replay after it opens." && q.data.can_run === false && q.data.problem === r.data.error && day(1).board_at === null && shades() === 0 && nightLines(1).length === 0, J([r, q.data]));
+  }
+  d1(state, `UPDATE days SET status = 'open' WHERE game_id = '${gid}' AND n = 4`);
   console.log("the dry run reads only");
   const dry = await mod("GET", "replay-board?day=1");
   const seenEvent = dry.data?.seen_event;
@@ -89,6 +97,11 @@ try {
   d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase) VALUES ('${gid}', 'moved', 'Ana moved.', '2026-03-09T07:00:09.000Z', 2, 'day')`);
   const raced = await mod("POST", "replay-board", { day: 1, seen_event: seenEvent });
   check("it is refused 409 \"The board changed while replaying; run it again.\" and nothing changed: board_at empty, Bo at 2, no Shade, no night History", raced.status === 409 && raced.data.error === "The board changed while replaying; run it again." && day(1).board_at === null && hearts("Bo") === 2 && shades() === 0 && nightLines(1).length === 0, J(raced));
+  // A night's board of another night (midnight's, or another replay) writes night-phase lines: those count too.
+  const dry1b = await mod("GET", "replay-board?day=1");
+  d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase, night_seq) VALUES ('${gid}', 'bit', 'Someone was bitten.', '2026-03-09T07:00:10.000Z', 3, 'night', 1)`);
+  const racedNight = await mod("POST", "replay-board", { day: 1, seen_event: dry1b.data.seen_event });
+  check("a night-phase line after the read (another night's board) is a 409 too, and nothing changed", racedNight.status === 409 && racedNight.data.error === "The board changed while replaying; run it again." && day(1).board_at === null && hearts("Bo") === 2 && shades() === 0 && nightLines(1).length === 0, J(racedNight));
   const dry2 = await mod("GET", "replay-board?day=1");
   check("the dry run shows the newer line (seen_event moves on), so running it again replays the board as it stands", dry2.data.seen_event > seenEvent, J([seenEvent, dry2.data.seen_event]));
 
@@ -105,7 +118,7 @@ try {
   check("a second call is 409 \"Night 1's board already ran.\" and changes nothing (one notice, one Shade, Bo still 3)", again.status === 409 && again.data.error === "Night 1's board already ran." && J([day(1), shades(), hearts("Bo"), nightLines(1).length]) === after, J(again));
   const cliAgain = spawnSync("node", ["scripts/replay-board.mjs", "warmed", "1", "--apply"], { cwd: ROOT, encoding: "utf8", env: { ...process.env, PROMPTOCRACY_API: A, PROMPTOCRACY_MODERATOR_TOKEN_WARMED: TOKEN } });
   check("the script's --apply on a night that already ran refuses itself (exit 1), writing nothing", cliAgain.status === 1 && /NOT run: Night 1's board already ran\./.test(cliAgain.stdout) && J([day(1), shades(), nightLines(1).length]) === J([day(1), 1, lines.length]), cliAgain.stdout + cliAgain.stderr);
-  d1(state, `UPDATE games SET day = 2 WHERE id = '${gid}'`);
+  d1(state, `UPDATE games SET day = 2 WHERE id = '${gid}'; DELETE FROM days WHERE game_id = '${gid}' AND n = 4`);
   await cron();
   check("the next midnight cron does not run night 1 again either", shades() === 1 && nightLines(1).filter((l) => l.kind === "healed").length === 1);
 } catch (e) {
