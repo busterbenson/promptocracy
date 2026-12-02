@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-242 of 795 functions outside `src/engine/` are unclaimed.
+242 of 797 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -39,18 +39,18 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 50: `tmpKey`
 - line 55: `artCutKey`
-- line 228: `plainReason`
-- line 387: `nanoRequest`
-- line 408: `scrub`
-- line 410: `fail`
-- line 412: `timedOut`
-- line 423: `n`
-- line 433: `crcTable`
-- line 434: `crc32`
-- line 435: `u32`
-- line 436: `chunk`
-- line 442: `stubPngWith`
-- line 462: `concat`
+- line 254: `plainReason`
+- line 413: `nanoRequest`
+- line 434: `scrub`
+- line 436: `fail`
+- line 438: `timedOut`
+- line 449: `n`
+- line 459: `crcTable`
+- line 460: `crc32`
+- line 461: `u32`
+- line 462: `chunk`
+- line 468: `stubPngWith`
+- line 488: `concat`
 
 ## src/lib/art.ts (5)
 

@@ -138,8 +138,35 @@ const TEMPER = Object.freeze({
 export const kindBlock = (kind) => (Object.hasOwn(KIND_BLOCKS, kind) ? kind : "feature");
 
 /**
+ * The size a structure's drawing prompt states (rule 801.2): only a footprint that is not square, as a plain size ("It is about 3 units wide by 2 units deep");
+ * a square one says nothing here (the picture is square, and a fixed sentence naming a square footprint drew a slab under an open thing: 12-02, a 2x2 Fountain
+ * came out as a square stone rim and failed its placement look). HOW a thing fills its footprint depends on what it is (a house stands its walls on the edges,
+ * a fountain does not become a paved square), which a fixed sentence cannot tell, so that is the prompt writer's job: FOOTPRINT_ASK, given to the
+ * catalog-art writer (writeAsk) and to Gremlin's art prompts, both of which read the entry's name and words.
+ * @rule 801.2
+ */
+export function footprintLine(s) {
+  if (!s || !Number.isInteger(s.w) || !Number.isInteger(s.h) || s.w === s.h) return "";
+  return `It is about ${s.w} units wide by ${s.h} units deep.`;
+}
+
+/**
+ * What a prompt writer is told about a structure that covers more than one tile each way (Buster 2026-12-02: "make sure that future drawings default to the
+ * right size and are properly sized on the multiple tiles"; the 4x4 House came out a wide, shallow cottage three times until a hand-written note said this).
+ * A building or other enclosed structure is as deep as it is wide (or in its footprint's proportions), walls standing on the footprint's edges; an open or
+ * freestanding thing is just the thing itself. The writer is told never to write "footprint", "tile" or "grid" (12-02: a prompt that said "filling its 2 by
+ * 2 footprint" drew a diamond outline under the Fountain). `size` {w, h} gives the proportions (the catalog-art writer); none gives the general rule (Gremlin, who sets the size himself). A 1x1 or one-tile-thick thing is told nothing.
+ * @rule 801.2
+ */
+export function footprintAsk(size = null) {
+  if (size && (!Number.isInteger(size.w) || !Number.isInteger(size.h) || Math.min(size.w, size.h) < 2)) return "";
+  const shape = size ? (size.w === size.h ? "as deep from front to back as it is wide" : `about ${size.w} parts wide to ${size.h} deep`) : "as deep from front to back as it is wide (or in the proportions of the ground it covers)";
+  return `${size ? "Because it covers more than one tile each way, the" : "For a structure that covers more than one tile each way, the"} sentence gives its shape in plain words: a building or other enclosed structure with walls is a compact block ${shape}, its walls rising straight up; an open or freestanding thing is just the thing itself, as broad as it is deep. Never write the words footprint, tile or grid, and never describe a slab, base, platform, outline or paved square under it.`;
+}
+
+/**
  * What the platform makes of Gremlin's words (3.3 of the plan): his words, the description of how they look (describeFor, when there is
- * one), the one block for the entry's kind, for a structure the footprint it fits, and the house style, in that order, as prose. He writes
+ * one), for a structure the footprint it fills (footprintLine), the one block for the entry's kind, and the house style, in that order, as prose. He writes
  * only what the thing is. (The guide's JSON form of the same parts was drawn side by side on 11-23 and passed no more often, so the
  * prompt is prose.)
  * @rule 801.2
@@ -149,9 +176,8 @@ export function stylePrompt(kind, attrs, words, details = "") {
   const k = kindBlock(kind);
   const s = k === "structure" && attrs && typeof attrs.size === "object" && attrs.size ? attrs.size : null;
   const temper = k === "creature" && attrs && Object.hasOwn(TEMPER, attrs.temper) ? ` ${TEMPER[attrs.temper]}` : "";
-  const footprint = s ? s.w === s.h ? "" : `It is about ${s.w} units wide by ${s.h} units deep.` : "";
   const d = shortDetails(details);
-  return [`${what}.`, d, KIND_BLOCKS[k] + temper, footprint, k === "tile" ? HOUSE_TILE : loosePalette(kind, what) ? HOUSE_LOOSE : HOUSE].filter(Boolean).join(" ").replace(/ {2,}/g, " ").trim() + " No people's likenesses.";
+  return [`${what}.`, d, footprintLine(s), KIND_BLOCKS[k] + temper, k === "tile" ? HOUSE_TILE : loosePalette(kind, what) ? HOUSE_LOOSE : HOUSE].filter(Boolean).join(" ").replace(/ {2,}/g, " ").trim() + " No people's likenesses.";
 }
 
 // ---- the description before drawing (rule 801.2) -----------------------------------------------------------------------------------

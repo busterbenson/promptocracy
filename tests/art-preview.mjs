@@ -7,7 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync, crc32 } from "node:zlib";
 import { renderPreviews, sizeOf } from "../scripts/art-preview.mjs";
-import { cutBytes } from "../src/lib/art-cut.js";
+import { cutBytes, decodeImage } from "../src/lib/art-cut.js";
 import { STRUCTURE_CLASS_TALL } from "../public/js/size-class.js";
 import { HW } from "../public/js/pieces.js";
 
@@ -56,6 +56,17 @@ check("the House is drawn the same next to every drawing (it is the reference), 
   // page in the browser measured a different width and showed a size the live board would not draw. 26 x 60 figure on a 160 px page, class tiny.
   const r = cutBytes(MOTE, "structure"), st = r.stance, expect = st.h * (2 * HW * STRUCTURE_CLASS_TALL.tiny) / (st.front - st.top), got = h("S6", "Mote");
   check("a drawing with a stored cut is previewed through THAT cut and stance (the same cutter, the same {cut, stance} the board is sent): the tiny Mote's picture is as tall as structureArt makes it from the stored stance", ["done", "edge"].includes(r.state) && got !== null && Math.abs(got - expect) < 0.15, J({ got, expect, state: r.state, st }));
+}
+{
+  // 12-02: `--stage DIR --redraw S1` previews the NEW House while the game's House reference is the OLD live one, and both have the id S1. The cut each was
+  // given used to be written to <id>.cut.png, so the reference's cut overwrote the new drawing's and the board showed the old House (the card thumbnails, served
+  // by hash, were the new one). The board must draw the cut of the picture being judged: the new House is teal, the live one magenta, and the board's figure is drawn
+  // from the cut alone (the card thumbnails use the whole picture), so a magenta pixel anywhere on the preview is the old House on the board.
+  const NEW = png(S, (x, y) => (x > 50 && x < 110 && y > 30 && y < 150 ? [20, 170, 160] : null)), OLD = png(S, (x, y) => (x > 30 && x < 130 && y > 60 && y < 150 ? [220, 30, 200] : null));
+  const r5 = renderPreviews({ items: [{ id: "S1", name: "House", kind: "structure", scale: "large", size: { w: 4, h: 4 }, file: put("S1-new.png", NEW) }], house: { id: "S1", name: "House", kind: "structure", size: { w: 4, h: 4 }, scale: "large", file: put("S1-old.png", OLD) }, out: join(dir, "out5"), slug: "game" });
+  const near = (f, [r, g, b]) => { const im = decodeImage(readFileSync(f)); let n = 0; for (let i = 0; i < im.data.length; i += 4) if (Math.abs(im.data[i] - r) < 16 && Math.abs(im.data[i + 1] - g) < 16 && Math.abs(im.data[i + 2] - b) < 16) n++; return n; };
+  const light = r5.S1.files.find((f) => f.endsWith("-1280-light.png")), counts = { teal: near(light, [20, 170, 160]), magenta: near(light, [220, 30, 200]) };
+  check("a redraw of the House itself is previewed on the board through the NEW drawing's cut, not the live House's (both are S1): no pixel of the old House anywhere on the preview", counts.teal > 2000 && counts.magenta === 0, J(counts));
 }
 check("the page numbers a player's piece beside it (the reference for a creature)", res.C2.lines.some((l) => /a player's piece is 37 units tall/.test(l)) && h("C2", "Cat") !== null, J(res.C2.lines));
 check("an item is shown at the catalog card's sizes only (it is not placed on the board), so it has no picture line but still gets its four files", res.I2.lines.every((l) => !/^Cloak:/.test(l)) && res.I2.files.length === 4);
