@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-213 of 716 functions outside `src/engine/` are unclaimed.
+215 of 722 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -17,6 +17,10 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 98: `run`
 - line 103: `route`
 - line 247: `fetch`
+
+## src/lib/art-check.ts (1)
+
+- line 82: `rewriteFor`
 
 ## src/lib/art-cut.js (1)
 
@@ -31,30 +35,31 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 29: `wanted`
 
-## src/lib/art.js (13)
+## src/lib/art.js (14)
 
 - line 50: `tmpKey`
 - line 55: `artCutKey`
-- line 313: `nanoRequest`
-- line 334: `scrub`
-- line 336: `fail`
-- line 338: `timedOut`
-- line 349: `n`
-- line 359: `crcTable`
-- line 360: `crc32`
-- line 361: `u32`
-- line 362: `chunk`
-- line 368: `stubPngWith`
-- line 388: `concat`
+- line 228: `plainReason`
+- line 373: `nanoRequest`
+- line 394: `scrub`
+- line 396: `fail`
+- line 398: `timedOut`
+- line 409: `n`
+- line 419: `crcTable`
+- line 420: `crc32`
+- line 421: `u32`
+- line 422: `chunk`
+- line 428: `stubPngWith`
+- line 448: `concat`
 
 ## src/lib/art.ts (6)
 
-- line 92: `queueNew`
-- line 119: `fail`
-- line 129: `make`
-- line 174: `redrawFailed`
-- line 201: `gateOf`
-- line 206: `kindOfEntry`
+- line 94: `queueNew`
+- line 121: `fail`
+- line 131: `make`
+- line 176: `redrawFailed`
+- line 203: `gateOf`
+- line 208: `kindOfEntry`
 
 ## src/lib/auth.ts (6)
 
@@ -242,33 +247,33 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/util.ts (27)
 
-- line 70: `validShape`
-- line 82: `mixHex`
-- line 84: `legacyInfo`
-- line 88: `colorInfo`
-- line 89: `isOfferedColor`
-- line 92: `colorOf`
-- line 98: `who`
-- line 107: `json`
-- line 117: `readJson`
-- line 126: `base64url`
-- line 132: `randomToken`
-- line 134: `sha256Hex`
-- line 141: `normCode`
-- line 143: `validEmail`
-- line 146: `normEmail`
-- line 150: `cleanName`
-- line 157: `esc`
-- line 162: `siteUrl`
-- line 172: `validSlug`
-- line 178: `plain`
-- line 179: `validRepo`
-- line 181: `validRulesPath`
-- line 183: `validRef`
-- line 186: `gameBase`
-- line 188: `seatsTaken`
-- line 195: `playersLine`
-- line 201: `seatLimit`
+- line 71: `validShape`
+- line 83: `mixHex`
+- line 85: `legacyInfo`
+- line 89: `colorInfo`
+- line 90: `isOfferedColor`
+- line 93: `colorOf`
+- line 99: `who`
+- line 108: `json`
+- line 118: `readJson`
+- line 127: `base64url`
+- line 133: `randomToken`
+- line 135: `sha256Hex`
+- line 142: `normCode`
+- line 144: `validEmail`
+- line 147: `normEmail`
+- line 151: `cleanName`
+- line 158: `esc`
+- line 163: `siteUrl`
+- line 173: `validSlug`
+- line 179: `plain`
+- line 180: `validRepo`
+- line 182: `validRulesPath`
+- line 184: `validRef`
+- line 187: `gameBase`
+- line 189: `seatsTaken`
+- line 196: `playersLine`
+- line 202: `seatLimit`
 
 ## src/lib/votes.js (1)
 
@@ -276,8 +281,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-art.ts (2)
 
-- line 39: `serve`
-- line 88: `done`
+- line 43: `serve`
+- line 92: `done`
 
 ## src/routes/api-ballot.ts (1)
 

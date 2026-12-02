@@ -13,6 +13,7 @@ import { parseBook } from "../lib/proposals.js";
 import { ENACTED_TONIGHT_SQL, nightDecidedBinds, nightPending } from "../lib/carry.js";
 import { Env, nowIso, who } from "../lib/util";
 import { createBoard, runNight } from "./board-night.js";
+import { healGain, maxHearts } from "./capabilities/heal.js";
 import { choosePlacements } from "./capabilities/placement.js";
 import { endGameStatements } from "../lib/end";
 import { grantStatements } from "../lib/items";
@@ -119,6 +120,29 @@ export async function loadLeftToday(env: Env, gameId: string, day: number | null
   if (day == null) return [];
   return ((await env.DB.prepare("SELECT x, y, z, player_id FROM tile_departures WHERE game_id = ? AND day = ? ORDER BY id").bind(gameId, day).all()).results as any[]).map((r) => ({ x: r.x, y: r.y, z: r.z, player: r.player_id }));
 }
+/**
+ * What every player did today, oldest first (capability `today`, ctx.today): gives of items to players (item_moves) and to creatures (creature_item_moves, with the creature's catalog entry,
+ * kept in `creatures` after it leaves the board), the grants a rule made after an action (item_moves with no once-id and no rule), and the tiles pieces left (tile_departures). Gives to
+ * players and to creatures are merged by time, then by id. Empty before day 1. @rule 504.2, 704.1
+ */
+export async function loadToday(env: Env, gameId: string, day: number | null) {
+  if (day == null) return { gives: [], pickups: [], moves: [] };
+  const [pg, cg, pk, mv] = await Promise.all([
+    env.DB.prepare("SELECT id, created_at, from_player_id, player_id, entry_id FROM item_moves WHERE game_id = ? AND kind = 'give' AND day = ? ORDER BY id").bind(gameId, day).all(),
+    env.DB.prepare("SELECT m.id, m.created_at, m.from_player_id, m.creature_id, m.entry_id, c.entry_id AS creature_entry FROM creature_item_moves m LEFT JOIN creatures c ON c.id = m.creature_id WHERE m.game_id = ? AND m.kind = 'give' AND m.day = ? ORDER BY m.id").bind(gameId, day).all(),
+    env.DB.prepare("SELECT player_id, entry_id FROM item_moves WHERE game_id = ? AND kind = 'grant' AND day = ? AND grant_id IS NULL AND rule IS NULL ORDER BY id").bind(gameId, day).all(),
+    env.DB.prepare("SELECT player_id, x, y, z FROM tile_departures WHERE game_id = ? AND day = ? ORDER BY id").bind(gameId, day).all(),
+  ]);
+  const gives = [
+    ...(pg.results as any[]).map((r) => ({ at: r.created_at as string, id: r.id as number, k: 0, giver: r.from_player_id as string, entry: r.entry_id as string, to: { player: r.player_id as string } })),
+    ...(cg.results as any[]).map((r) => ({ at: r.created_at as string, id: r.id as number, k: 1, giver: r.from_player_id as string, entry: r.entry_id as string, to: { creature: r.creature_id as number, entry: r.creature_entry as string } })),
+  ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.k - b.k || a.id - b.id)).map(({ giver, entry, to }) => ({ giver, entry, to }));
+  return {
+    gives,
+    pickups: (pk.results as any[]).map((r) => ({ player: r.player_id, entry: r.entry_id })),
+    moves: (mv.results as any[]).map((r) => ({ player: r.player_id, from: { x: r.x, y: r.y, z: r.z } })),
+  };
+}
 /** The modules ctx.mayBite asks (rule 602.5). @rule 602.5 */
 const biteRulesOf = (game: { slug: string }) => bundleFor(game).bundle.modules;
 // The acting player's turn today (rule 202.1: one turn a day each). `turn.moved` is whether they have moved in it; the
@@ -146,7 +170,7 @@ export function lightContext(game: any, today?: Today, me?: PlayerRow) {
 // The full context for a move or a spawn: the settings, every piece and every charted tile.
 /** @rule 501 */
 export async function boardContext(env: Env, game: any, today?: Today) {
-  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld] = await Promise.all([
+  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily] = await Promise.all([
     loadTiles(env, game.id),
     env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all(),
     loadCreatures(env, game.id),
@@ -155,9 +179,10 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     loadHeld(env, game.id),
     loadLeftToday(env, game.id, game.day || null),
     loadCreatureHeld(env, game.id),
+    loadToday(env, game.id, game.day || null),
   ]);
   return makeContext({
-    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday,
+    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday, today: daily,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: rngOf(env, game, "board"), biteRules: biteRulesOf(game),
   });
@@ -293,6 +318,35 @@ export function removeStatements(env: Env, game: any, st: { id: number; entry: s
   ];
 }
 
+/**
+ * A living player gets `gain` hearts back in an action's batch (rule 601.4; capability `heal`): one History line and the new total. The line is written first and is the guard: its text is NULL
+ * (a NOT NULL violation that rolls the whole batch back, as a move's guard does) unless the player still has exactly `from` hearts and is not dead, so a heal never lands on a board
+ * that changed under it. @rule 601.1
+ */
+export function healStatements(env: Env, game: any, playerId: string, gain: number, from: number, o: { now?: string } = {}) {
+  const now = o.now ?? nowIso();
+  return [
+    env.DB.prepare(
+      `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id)
+       SELECT p.game_id, 'healed', CASE WHEN p.hearts = ? AND p.dead_day IS NULL THEN p.display_name || ? ELSE NULL END, ?, ?, ${game.day ? "'day'" : "NULL"}, 'healed', json_object('hearts', ?, 'left', ?), p.id
+       FROM players p WHERE p.game_id = ? AND p.id = ?`,
+    ).bind(from, gain === 1 ? " got 1 heart back." : ` got ${gain} hearts back.`, now, game.day || null, gain, from + gain, game.id, playerId),
+    env.DB.prepare("UPDATE players SET hearts = ? WHERE game_id = ? AND id = ? AND hearts = ?").bind(from + gain, game.id, playerId, from),
+  ];
+}
+
+/** Points a rule gives a player in an action's batch (rule 401, 609.2): the score goes up and History says "+3: <reason>". The action's own guards hold it. @rule 401 */
+export function pointsStatements(env: Env, game: any, playerId: string, delta: number, reason: string, o: { now?: string } = {}) {
+  const now = o.now ?? nowIso();
+  return [
+    env.DB.prepare("UPDATE players SET score = score + ? WHERE game_id = ? AND id = ?").bind(delta, game.id, playerId),
+    env.DB.prepare(
+      `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id)
+       SELECT p.game_id, 'points', ?, ?, ?, ${game.day ? "'day'" : "NULL"}, 'points', json_object('delta', ?), p.id FROM players p WHERE p.game_id = ? AND p.id = ?`,
+    ).bind(`${delta > 0 ? "+" : ""}${delta}: ${reason}`, now, game.day || null, delta, game.id, playerId),
+  ];
+}
+
 // Runs the game's afterAction hooks and turns the effects into D1 statements for the action's own batch.
 /** @rule 504, 701.1, 704.1 */
 export function afterActionStatements(env: Env, game: any, ctx: any, actor: { ref: string }, action: any, now = nowIso()) {
@@ -300,7 +354,7 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   const tileEntries = new Set<string>(catalogOf(game).filter((e: any) => e.kind === "tile").map((e: any) => e.id));
   // What the action's own effects have already taken from a creature in this list (an eat) and its hearts after each hurt (rules 601.3, 704.1): the holdings and hearts the effects see are the ctx's plus the give
   // the same batch makes, less what an earlier effect in the list took, so two eats of one Flower, or a hurt past 0, are refused rather than dropped.
-  const ate = new Map<string, number>(), hearts = new Map<number, number | null>(), removedNow = new Set<number>();
+  const ate = new Map<string, number>(), hearts = new Map<number, number | null>(), removedNow = new Set<number>(), healed = new Map<string, number>();
   const creatureCatalog = catalogOf(game);
   for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
@@ -328,6 +382,21 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
         hearts.set(c.id, left);
         stmts.push(...hurtStatements(env, game, creature, Math.min(e.hearts, now0), left, { now }));
       }
+      continue;
+    }
+    if (e.type === "heal") {
+      // A living player gets hearts back (rule 601.4): the rule picked the player from ctx, so a player who is not in the game is the rule's bug. A heal that changes nothing (full hearts, not
+      // living) writes nothing; two heals in one action build on each other.
+      const p = (ctx.players ?? []).find((o: any) => o.ref === e.player);
+      if (!p) throw new RuleError(0, "afterAction", new Error(`heal names ${e.player}, who is not a player of the game`));
+      const from = healed.has(p.ref) ? healed.get(p.ref)! : p.hearts;
+      const gain = healGain(from, e.hearts, maxHearts(ctx.settings), p.state);
+      if (gain > 0) { healed.set(p.ref, from + gain); stmts.push(...healStatements(env, game, p.ref, gain, from, { now })); }
+      continue;
+    }
+    if (e.type === "points") {
+      if (!(ctx.players ?? []).some((o: any) => o.ref === e.player)) throw new RuleError(0, "afterAction", new Error(`points names ${e.player}, who is not a player of the game`));
+      stmts.push(...pointsStatements(env, game, e.player, e.delta, e.reason, { now }));
       continue;
     }
     if (e.type === "remove") {
@@ -619,7 +688,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const rows = await loadCreatures(env, game.id);
   const resting = new Map<number, boolean>(ctx.creatures.map((c: any) => [c.id, c.resting]));
   const board = createBoard({
-    n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures, granted: await loadOnceGrants(env, game.id),
+    n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures, granted: await loadOnceGrants(env, game.id), maxHearts: heartsStart(game),
     players: ctx.players.map((p: any) => ({ ...p })),
     creatures: rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, restsNight: c.rests_night, resting: !!resting.get(c.id), items: ctx.creatures.find((k: any) => k.id === c.id)?.items ?? {} })),
   });
@@ -678,6 +747,10 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
       ev("move_refused", `${pn(op.player)} could not be moved to ${tileOf(op.x, op.y, op.z)}: ${op.why}.`, "move_refused", { to: { x: op.x, y: op.y, z: op.z }, why: op.why }, names.has(op.player) ? op.player : null);
     } else if (op.op === "rest") {
       stmts.push(env.DB.prepare(`UPDATE creatures SET rests_night = ? WHERE game_id = ? AND id = ? AND ${open}`).bind(op.night, game.id, op.id, ...ob));
+    } else if (op.op === "heal") {
+      // A rule gave a living player hearts back at night (rule 601.4): only if their hearts are still what the board saw, and only while they are living.
+      stmts.push(env.DB.prepare(`UPDATE players SET hearts = ? WHERE game_id = ? AND id = ? AND hearts = ? AND dead_day IS NULL AND ${open}`).bind(op.left, game.id, op.player, op.from, ...ob));
+      ev("healed", `${pn(op.player)} got ${op.hearts === 1 ? "1 heart" : `${op.hearts} hearts`} back.`, "healed", { hearts: op.hearts, left: op.left }, op.player);
     } else if (op.op === "bite" && op.player) {
       stmts.push(env.DB.prepare(`UPDATE players SET hearts = ? WHERE game_id = ? AND id = ? AND ${open}`).bind(op.left, game.id, op.player, ...ob));
       ev("bit", `${pn(op.player)} was bitten and has ${op.left} of their hearts left.`, "bit", { hearts: op.hearts, left: op.left }, op.player);

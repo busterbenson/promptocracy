@@ -8,6 +8,7 @@
 import { attr } from "./api.js";
 import { makeContext } from "./hooks.js";
 import { placeOp, removeOp } from "./capabilities/structures.js";
+import { healGain } from "./capabilities/heal.js";
 
 /** @rule 602.2 */
 const here = (x, y, z) => (o) => o.x === x && o.y === y && o.z === z;
@@ -35,10 +36,10 @@ function moveOp(P, e, tiles, occupied) {
  * the rules before it did (602.6). Applying a list in several `apply` calls gives exactly what applying the joined list in one does: the same state is carried
  * through, a creature's refused step included. `init` is what `applyBoard` takes, less `effects`: `players`: [{ref, x, y, z, hearts, state, deadDay}], `creatures`: the live
  * ones [{id, entry, x, y, z, hearts, resting, restsNight}], `catalog`: [{id, kind, attrs}], `tiles`: has(x, y, z), `nextId`: the id the first appearing creature gets,
- * `structures`: the structures already on the board [{entry, x, y, z, w, h}] (optional), `granted`: the once-grants already given ["<once id>|<player ref>"] (optional).
+ * `structures`: the structures already on the board [{entry, x, y, z, w, h}] (optional), `granted`: the once-grants already given ["<once id>|<player ref>"] (optional), `maxHearts`: the most hearts a player can have, the game's hearts.start (optional, 3).
  * @rule 602.4, 603.1, 603.3
  */
-export function createBoard({ n, players, creatures, catalog, tiles, nextId, structures = [], granted = [] }) {
+export function createBoard({ n, players, creatures, catalog, tiles, nextId, structures = [], granted = [], maxHearts = 3 }) {
   const P = new Map(players.map((p) => [p.ref, { ...p, items: { ...(p.items ?? {}) } }]));
   const once = new Set(granted);   // "<once id>|<player ref>": the once-grants already given, in earlier nights and tonight (rule 704.1)
   const C = creatures.map((c) => ({ ...c }));
@@ -78,6 +79,15 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           if (e.once !== undefined) { const k = `${e.once}|${p.ref}`; if (once.has(k)) break; once.add(k); }
           p.items[entry.id] = (p.items[entry.id] ?? 0) + e.count;
           ops.push({ op: "grant", player: p.ref, entry: entry.id, count: e.count, once: e.once ?? null, rule: e.rule ?? null });
+          break;
+        }
+        case "heal": {
+          // A rule gives a living player hearts back (rules 601.1, 601.4): never above maxHearts, never for a player who is not living (a revive is 603.4's). A heal that changes nothing
+          // makes no op and no History line. The player's hearts change on the in-memory player, so the NEXT night rule sees them (602.6).
+          const p = P.get(e.player);
+          if (!p) throw new Error(`heal: no player ${e.player}`);
+          const gain = healGain(p.hearts, e.hearts, maxHearts, p.state);
+          if (gain > 0) { ops.push({ op: "heal", player: p.ref, hearts: gain, from: p.hearts, left: p.hearts + gain }); p.hearts += gain; }
           break;
         }
         case "place": {

@@ -43,10 +43,18 @@ try {
   // Eli's W3: one entry whose drawing is on its way (a draw that started in the future, so it stays pending for the whole run) and one whose last draw failed
   const w3 = ok(await eli.post(T, {}), "eli open 3").data.ticket;
   ok(await eli.post(`${T}/${w3}/edit`, { title: "A moth and a newt", brief: "Two small creatures.", makes: [{ kind: "entry", name: "Moth", catalogKind: "creature", attrs: { hearts: 1 }, art: { prompt: "a pale moth" } }, { kind: "entry", name: "Newt", catalogKind: "creature", attrs: { hearts: 2 }, art: { prompt: "a spotted newt" } }] }), "eli edit 3");
-  d1(state, `INSERT INTO art_draws (game_id, ticket_id, entry_name, prompt, state, started_at) VALUES ('${gid}', '${tid(w3)}', 'Moth', 'a pale moth', 'pending', '${new Date(Date.now() + 3600e3).toISOString()}'), ('${gid}', '${tid(w3)}', 'Newt', 'a spotted newt', 'failed', '2026-11-10T00:00:00.000Z')`);
+  d1(state, `INSERT INTO art_draws (game_id, ticket_id, entry_name, prompt, state, reason, started_at) VALUES ('${gid}', '${tid(w3)}', 'Moth', 'a pale moth', 'pending', NULL, '${new Date(Date.now() + 3600e3).toISOString()}'), ('${gid}', '${tid(w3)}', 'Newt', 'a spotted newt', 'failed', '3030: Your output has been flagged. Please choose another prompt / input image combination', '2026-11-10T00:00:00.000Z')`);
+  // Eli's W4: another frog he redraws freely in the note flow (rule 801.11), in the card and in the chat window's slip
+  const w4 = ok(await eli.post(T, {}), "eli open 4").data.ticket;
+  ok(await eli.post(CH, { ticket: w4, body: "SYNTH-ART a frog please" }), "frog turn 4");
+  if (!await until(() => d1(state, `SELECT 1 AS x FROM art_refs WHERE ticket_id = '${tid(w4)}'`).length)) throw new Error("the second frog's drawing never landed");
   const cookie = [...eli.jar].find(([k]) => k === "s|/catalogued")[1];
-  const r = await promisify(execFile)(PYTHON, [ROOT + "/tests/browser-art.py", srv.base, shots || "-", cookie, w1, w2, w3, h0, h1], { timeout: 280000, maxBuffer: 1 << 24 });
+  const r = await promisify(execFile)(PYTHON, [ROOT + "/tests/browser-art.py", srv.base, shots || "-", cookie, w1, w2, w3, h0, h1, w4], { timeout: 280000, maxBuffer: 1 << 24 });
   process.stdout.write(r.stdout);
+  const p4 = JSON.parse(d1(state, `SELECT makes FROM tickets WHERE id = '${tid(w4)}'`)[0].makes)[0].art.prompt;
+  const nd = d1(state, `SELECT COUNT(*) AS n FROM art_draws WHERE ticket_id = '${tid(w4)}'`)[0].n;
+  console.log(`  ${/^side view, mouth shut: /.test(p4) && nd >= 5 ? "ok   " : "FAIL "} the note flow's redraws made new drawings from the stored rewrite (the entry's prompt is now '${p4.slice(0, 60)}...', ${nd} draws on W4)`);
+  if (!(/^side view, mouth shut: /.test(p4) && nd >= 5)) failed = true;
 } catch (e) {
   failed = true;
   if (e.stdout) process.stdout.write(e.stdout);

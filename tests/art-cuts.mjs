@@ -56,7 +56,7 @@ try {
     return n;
   };
   const get = (c, path) => { const cookie = c.cookieFor(path); return fetch(A + path, { headers: cookie ? { cookie } : {}, signal: AbortSignal.timeout(20000) }); };
-  const redraw = (c, n, entry) => c.post(`${T}/W${n}/art`, { entry, action: "redraw" });
+  const redraw = (c, n, entry) => c.post(`${T}/W${n}/art`, { entry, action: "redraw", note: "a little different" });
 
   console.log("migration 0031");
   const refused = (sql) => { try { d1(state, sql); return false; } catch { return true; } };

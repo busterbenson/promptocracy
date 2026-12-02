@@ -5,14 +5,18 @@
 //                                              Draft; the rest is `public, immutable` (a key names exactly one picture).
 //   GET  /<slug>/art/<sha256>/cut              the same drawing with its white page taken off (rule 801.2): the stored cut-out, same access and caching rules
 //   POST /<slug>/api/tickets/<W3>/art          {entry, action: "save" | "default" | "redraw", hash?}: your draft's drawings. Save keeps one; default
-//                                              picks which saved one the entry shows; redraw asks again, and counts as one of Gremlin's messages.
+//                                              picks which saved one the entry shows; redraw takes {note}: what to change (rule 801.11). One small model call
+//                                              rewrites the entry's art prompt from the prompt, why the last drawing failed and the note, the new prompt is the
+//                                              entry's, and it is drawn. It counts as one of Gremlin's messages. No note, no redraw.
 import { CUT_VERSION } from "../../public/js/cutout.js";
 import { getPlayer } from "../lib/auth";
-import { HASH, artCutKey, artKey, draftPrivate, tmpCutKey, tmpKey } from "../lib/art.js";
-import { draw, entriesOf, overBudget, release, reserve, save, setDefault } from "../lib/art";
+import { HASH, MAX_NOTE, artCutKey, artKey, draftPrivate, tmpCutKey, tmpKey } from "../lib/art.js";
+import { draw, entriesOf, lastReason, overBudget, release, reserve, save, setDefault } from "../lib/art";
+import { rewriteFor } from "../lib/art-check";
 import { PLAYER_MESSAGE_SQL, usedToday } from "../lib/chat.js";
 import { clockNow, isLocked, loadToday, lockMessage, settingsOf, timeZoneOf } from "../lib/day";
-import { localDate, lockOpenBinds } from "../lib/day-gate.js";
+import { dayOpenBinds, localDate, lockOpenBinds } from "../lib/day-gate.js";
+import { EDIT_GUARD } from "../lib/tickets.js";
 import { refusalBody } from "../lib/turn";
 import { Ctx, json, nowIso, readJson } from "../lib/util";
 import { catalogFor } from "./api-catalog";
@@ -69,7 +73,7 @@ export const cut = async (ctx: Ctx) => {
 };
 
 // POST /<slug>/api/tickets/<W3>/art
-/** @rule 801.2, 106.7 */
+/** @rule 801.2, 801.11, 106.7 */
 export const act = async (ctx: Ctx) => {
   const { env } = ctx;
   const player = await getPlayer(env, ctx.request, ctx.data.game!);
@@ -94,22 +98,43 @@ export const act = async (ctx: Ctx) => {
     return done(r.status, r.body);
   }
 
-  // Redraw: the entry's last prompt again, a new picture. It is one of the player's messages to Gremlin (rule 106.7): the day's cap and the
-  // lock are the chat's own, in the same SQL statement as the chat's.
+  // Redraw (rule 801.11): the player says what to change, and there is no redraw without it. One small model call writes the entry's new art prompt from its
+  // current one, why its last drawing failed and the note; the new prompt is the entry's and is drawn. It is one of the player's messages to Gremlin
+  // (rule 106.7): the day's cap and the lock are the chat's own, in the same SQL statement as the chat's.
+  const note = String(body?.note ?? "").replace(/\s+/g, " ").trim();
+  if (!note) return json({ error: "Say what to change." }, 400);
+  if (note.length > MAX_NOTE) return json({ error: `Keep it to ${MAX_NOTE} characters.` }, 400);
   const tz = timeZoneOf(game), date = localDate(tz, nowMs), cap: number = settingsOf(game)["gremlin.messages_per_day"];
   const last: any = e.prompt ? null : await env.DB.prepare("SELECT prompt FROM art_refs WHERE ticket_id = ? AND lower(entry_name) = lower(?) AND prompt != '' ORDER BY id DESC LIMIT 1").bind(t.id, e.name).first();
   const prompt = e.prompt || String(last?.prompt ?? "");
   if (!prompt) return json({ error: `There is nothing to draw ${e.name} from yet. Tell Gremlin what it looks like.` }, 409);
   if (await overBudget(env, game, tz, nowMs)) return json({ error: "Gremlin is out of budget this month, so nothing more is drawn until the 1st." }, 503);
+  const used = await usedToday(env.DB, game.id, player.id, "gremlin", date);
+  if (used >= cap) return json({ error: `${used} of ${cap} messages today. Gremlin is back at midnight.` }, 429);   // no model call for a redraw the cap would refuse
+  const why = await lastReason(env, t.id, e.name, nowMs);   // read before the reservation: that is the entry's newest draw from here on
   const drawId = await reserve(env, game, t, e.name, prompt, nowMs);
   if (!drawId) return json({ error: `${e.name} is already being drawn.` }, 409);
-  const ins = await env.DB.prepare(PLAYER_MESSAGE_SQL).bind(game.id, player.id, "gremlin", date, game.day || null, `Redraw ${e.name}.`.slice(0, 200), t.id, nowIso(nowMs), game.id, player.id, "gremlin", date, cap, game.id, ...lockOpenBinds(nowMs)).run();
+  const rw = await rewriteFor(env, game, tz, player.id, { kind: e.kind, name: e.name, prompt, why, note });
+  if (!rw.ok) { await release(env, drawId); return json({ error: `Gremlin could not rewrite the description just now. Nothing was drawn and no message was used. ${e.name} is as it was.` }, 502); }
+  const at = await clockNow(env);   // the rewrite took seconds: the message and the write use the clock NOW
+  const ins = await env.DB.prepare(PLAYER_MESSAGE_SQL).bind(game.id, player.id, "gremlin", date, game.day || null, `Redraw ${e.name}.`.slice(0, 200), t.id, nowIso(at), game.id, player.id, "gremlin", date, cap, game.id, ...lockOpenBinds(at)).run();
   if (!((ins as any)?.meta?.changes > 0)) {
     await release(env, drawId);
-    const again = await loadToday(env, game, nowMs, player.id);
-    if (again.game.status === "playing" && again.day && isLocked(again.game, again.day, nowMs)) return json(refusalBody({ status: 423, error: lockMessage(again.day.n), processing_day: again.day.n }), 423);
+    const again = await loadToday(env, game, at, player.id);
+    if (again.game.status === "playing" && again.day && isLocked(again.game, again.day, at)) return json(refusalBody({ status: 423, error: lockMessage(again.day.n), processing_day: again.day.n }), 423);
     return json({ error: `${await usedToday(env.DB, game.id, player.id, "gremlin", date)} of ${cap} messages today. Gremlin is back at midnight.` }, 429);
   }
-  ctx.waitUntil(draw(env, { game, player, ticket: t, name: e.name, prompt, kind: e.kind, attrs: e.attrs, tz, drawId, mode: "redraw" }));
-  return done(200, { ok: true, redrawing: true });
+  // The new prompt becomes the entry's own, in the ticket's makes, only if the ticket is still exactly as this request read it and still the player's open draft
+  // (a Gremlin turn that wrote it meanwhile wins, and the message is given back): never a write over somebody else's.
+  const makes = JSON.parse(t.makes || "[]"), at0 = makes.findIndex((m: any) => m && m.kind === "entry" && String(m.name).toLowerCase() === e.name.toLowerCase());
+  makes[at0] = { ...makes[at0], art: { ...(makes[at0].art && typeof makes[at0].art === "object" ? makes[at0].art : {}), prompt: rw.prompt } };
+  const wrote: any = await env.DB.prepare(`UPDATE tickets SET makes = ?, updated_at = ? WHERE ${EDIT_GUARD} AND makes = ?`).bind(JSON.stringify(makes), nowIso(at), t.id, player.id, ...dayOpenBinds(game.day, at, player.id), t.makes).run();
+  if (!(wrote?.meta?.changes > 0)) {
+    await release(env, drawId);
+    await env.DB.prepare("DELETE FROM chat_messages WHERE id = ?").bind(Number((ins as any).meta.last_row_id)).run();
+    return json({ error: "The ticket changed while Gremlin was rewriting. Try the redraw again." }, 409);
+  }
+  await env.DB.prepare("UPDATE art_draws SET prompt = ? WHERE id = ?").bind(rw.prompt, drawId).run();
+  ctx.waitUntil(draw(env, { game, player, ticket: t, name: e.name, prompt: rw.prompt, kind: e.kind, attrs: e.attrs, tz, drawId, mode: "redraw" }));
+  return done(200, { ok: true, redrawing: true, prompt: rw.prompt });
 };

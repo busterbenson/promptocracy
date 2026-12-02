@@ -854,6 +854,7 @@ import { createNotes } from "/js/notes.js";
     }, "era");
   });
   document.addEventListener("input", e => { if (WS) WS.input(e.target); });
+  document.addEventListener("keydown", e => { const f = e.target; if (e.key === "Enter" && WS && f.dataset && f.dataset.rd !== undefined && f.closest("#mroot")) { e.preventDefault(); const go = f.closest(".rdnote").querySelector('[data-act="redraw"]'); if (go && !go.disabled) WS.click(go); } });   // Enter in the redraw's note sends it (the Workshop card; the chat window has its own)
   $("pzone").addEventListener("input", e => PROP && PROP.input(e.target));
   $("pzone").addEventListener("change", e => PROP && PROP.input(e.target));
   document.addEventListener("keydown", e => { if (e.key === "Escape" && PROP) PROP.closeMenu(); });

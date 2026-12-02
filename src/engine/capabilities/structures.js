@@ -15,7 +15,8 @@ export function structureAt(ctx, x, y, z = 0) {
 /**
  * A structure goes onto the board: its entry must be a structure with a size (704.1), and every tile of its footprint must be charted, have no piece or creature on it
  * and be under no other structure. Anything else THROWS, as `appear` does. Returns the op the host writes. `occupied(x, y, z)` says whether a piece or creature stands there;
- * `S` is the structures already on the board. @rule 701.5
+ * `S` is the structures already on the board. With `e.under` (the rule's own choice, for this one placement) a piece or creature MAY stand on the tile: allowed only for a 1x1 structure, and never over
+ * another structure; the board draws the piece in front of it. @rule 701.5
  */
 export function placeOp(e, catalog, tiles, occupied, S) {
   const entry = catalog.find((x) => x.id === e.entry);
@@ -24,10 +25,11 @@ export function placeOp(e, catalog, tiles, occupied, S) {
   const size = entry.attrs?.size;
   if (!size || !Number.isInteger(size.w) || !Number.isInteger(size.h) || size.w < 1 || size.h < 1) throw new Error(`place: ${e.entry} has no size`);
   const { x, y, z } = e.tile;
+  if (e.under && (size.w !== 1 || size.h !== 1)) throw new Error(`place: ${e.entry} is ${size.w} by ${size.h}; only a 1 by 1 structure may be placed under a piece`);
   for (let dx = 0; dx < size.w; dx++) for (let dy = 0; dy < size.h; dy++) {
     const tx = x + dx, ty = y + dy;
     if (!tiles.has(tx, ty, z)) throw new Error(`place: ${tx},${ty},${z} is not charted`);
-    if (occupied(tx, ty, z)) throw new Error(`place: ${tx},${ty},${z} is occupied`);
+    if (!e.under && occupied(tx, ty, z)) throw new Error(`place: ${tx},${ty},${z} is occupied`);
     if (S.some((o) => covers(o, tx, ty, z))) throw new Error(`place: ${tx},${ty},${z} is under another structure`);
   }
   return { op: "place", entry: entry.id, x, y, z, w: size.w, h: size.h };
@@ -48,7 +50,7 @@ export function removeOp(e, S) {
 
 export default {
   name: "structures",
-  sentence: "Structures are on the board: ctx.structures lists each one (id, entry, x, y, z and its size w by h tiles from its lowest corner), structureAt(ctx, x, y, z) finds the structure on a tile, the place effect puts a structure entry onto the board (every tile of its footprint charted and clear of pieces, creatures and other structures), the remove effect (after an action or at night, its target {structure: id} from ctx.structures) takes a structure off the board for good, and later night rules no longer see it, and a player is in a structure when standing on any tile of it (701.5, 704.1).",
+  sentence: "Structures are on the board: ctx.structures lists each one (id, entry, x, y, z and its size w by h tiles from its lowest corner), structureAt(ctx, x, y, z) finds the structure on a tile, the place effect puts a structure entry onto the board (every tile of its footprint charted and clear of pieces, creatures and other structures; place(entry, tile, {under: true}) lets a 1 by 1 structure go onto a tile a piece or creature stands on, drawn behind it, never onto another structure), the remove effect (after an action or at night, its target {structure: id} from ctx.structures) takes a structure off the board for good, and later night rules no longer see it, and a player is in a structure when standing on any tile of it (701.5, 704.1).",
   storage: { migration: "0028_structures.sql", table: "structures" },
   hooks: {},
   effects: {
@@ -63,9 +65,9 @@ export default {
     place: {
       night: true,
       /** @rule 701.5 */
-      validate: (e) => (typeof e.entry === "string" && e.entry && e.entry.length <= 40 && e.tile && validCoord(e.tile.x, e.tile.y, e.tile.z ?? 0) ? null : "place needs a structure entry and a tile (its lowest x and y)"),
+      validate: (e) => (typeof e.entry === "string" && e.entry && e.entry.length <= 40 && e.tile && validCoord(e.tile.x, e.tile.y, e.tile.z ?? 0) ? (e.under === undefined || e.under === true ? null : "place's under must be true when given") : "place needs a structure entry and a tile (its lowest x and y)"),
       /** @rule 701.5 */
-      make: (entry, tile) => ({ type: "place", entry, tile: { x: tile.x, y: tile.y, z: tile.z ?? 0 } }),
+      make: (entry, tile, opts = {}) => ({ type: "place", entry, tile: { x: tile.x, y: tile.y, z: tile.z ?? 0 }, ...(opts.under ? { under: true } : {}) }),
     },
   },
   /** @rule 701.5 */
