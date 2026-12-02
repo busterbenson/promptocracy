@@ -9,6 +9,7 @@ import { TRACED, ROLES, FIXED, CANVAS, HEIGHT, FIT, HALF_WIDTH, MID } from "./pi
 import { alphaMask, cutPage, opaqueBottom } from "./cutout.js";
 import { floorEllipse } from "./floor-ellipse.js";
 import { ART_ADDR, storedCut } from "./art-addr.js";
+import { SIZE_CLASSES, sizeClassOf, CREATURE_CLASS_TALL, STRUCTURE_CLASS_TALL, CLASS_MAX_ASPECT } from "./size-class.js";
 
 export const HW = 28, HH = HW * Math.sin(42 * Math.PI / 180), DEPTH = 9;   // a tile: half width, half height, slab depth
 
@@ -105,6 +106,8 @@ function stanceOf(o) {
   const sc = storedCut(o);
   return sc ? { st: sc.stance, href: sc.href, stored: true } : { st: STANCE.get(o.art), href: cutHref(o.art), stored: false };
 }
+// The size classes (public/js/size-class.js): the entry's `art.scale`, sent by /api/board as `scale`.
+export { SIZE_CLASSES, sizeClassOf, CREATURE_CLASS_TALL, STRUCTURE_CLASS_TALL, CLASS_MAX_ASPECT };
 export function creatureArtSVG(c, { part = "" } = {}) {
   if (!c || typeof c.art !== "string" || !ART_ADDR.test(c.art)) return null;
   const k = HH / HW, { st, href } = stanceOf(c);
@@ -117,21 +120,34 @@ export function creatureArtSVG(c, { part = "" } = {}) {
   }
   // Cut: the floor ellipse's centre on the tile's centre, like a player's piece (FOOT_DROP 0), sized so that ellipse is about as
   // wide as a sitting piece's (CREATURE_RX) and the figure no taller than CREATURE_TALL.
-  const u = Math.min(CREATURE_RX / st.rx, CREATURE_TALL / (st.front - st.top)), rx = st.rx * u;
+  const u = creatureScale(c, st), rx = st.rx * u;
   const e = (w, fill) => `<ellipse cx="0" cy="0" rx="${(rx * w).toFixed(2)}" ry="${(rx * w * k).toFixed(2)}" fill="url(#${fill})"/>`;
   const under = `<g clip-path="url(#tt)">${e(SHADOW.soft, "gAO")}${e(SHADOW.core, "gContact")}</g>`;
   const over = `<image class="cart-img" data-art="${c.art}" href="${href}" x="${(-st.cx * u).toFixed(2)}" y="${(-st.cy * u).toFixed(2)}" width="${(st.w * u).toFixed(2)}" height="${(st.h * u).toFixed(2)}" preserveAspectRatio="none"/>`;
   return part === "shadow" ? under : part === "art" ? over : under + over;
 }
+/** Where the top of a creature's cut drawing is, relative to its tile's centre (negative = above it), or null while it has no cut drawing: the fitted view takes it in. */
+export function creatureArtTop(c) {
+  const st = c && stanceOf(c).st;
+  return st ? -st.cy * creatureScale(c, st) : null;
+}
 /** Where a resting creature's z goes: by its figure's top right once its drawing is cut, else where it always was. */
 export function creatureZ(c) {
   const st = c && stanceOf(c).st;
   if (!st) return { x: 12, y: -26 };
-  const u = Math.min(CREATURE_RX / st.rx, CREATURE_TALL / (st.front - st.top));
+  const u = creatureScale(c, st);
   return { x: Math.min(st.rx * u + 2, 14), y: -(st.cy - st.top) * u - 1 };
 }
 // A creature drawing's floor ellipse half width on the board: a sitting piece's (the frog's is about 15); and its tallest figure, a little over a piece's.
 export const CREATURE_RX = 14, CREATURE_TALL = HEIGHT * 1.2;
+/** How much a creature's cut picture is scaled (board units per picture pixel): by its floor ellipse and a tallest figure as it always was, or, when its entry has a
+ *  size class, so that the figure from its top to its front foot is exactly the class's height (never wider than CLASS_MAX_ASPECT times that). */
+export function creatureScale(c, st) {
+  const cls = sizeClassOf(c && c.scale);
+  if (!cls) return Math.min(CREATURE_RX / st.rx, CREATURE_TALL / (st.front - st.top));
+  const tall = HEIGHT * CREATURE_CLASS_TALL[cls];
+  return Math.min(tall / (st.front - st.top), tall * CLASS_MAX_ASPECT / st.w);
+}
 
 // A structure's drawing standing on its footprint (rule 701.5), drawn at the structure's front corner: as wide as the footprint, its
 // base on that corner, like a piece on its tile. null when the structure has no drawing to draw.
@@ -160,11 +176,19 @@ export const STRUCTURE_FILL = 0.92;
 // filling the footprint with THAT blew a 1x1 Flower up to about 7 footprints wide over half the board (Buster, 2026-12-02). The House (1.04 wide,
 // 1.09 tall) and the Chest (0.99, 0.99) are under both caps, so they draw as before.
 export const STRUCTURE_MAX_WIDE = 1.2, STRUCTURE_MAX_TALL = 1.5;
+/** How much a structure's cut picture is scaled: by its floor ellipse and the two caps as above, or, when its entry has a size class, so that the figure from its top
+ *  to its front edge is exactly the class's height in footprint widths (never wider than CLASS_MAX_ASPECT times that). */
+export function structureScale(o, st, wide) {
+  const cls = sizeClassOf(o && o.scale);
+  if (!cls) return Math.min(wide * STRUCTURE_FILL / (2 * st.rx), wide * STRUCTURE_MAX_WIDE / st.w, wide * STRUCTURE_MAX_TALL / (st.front - st.top));
+  const tall = wide * STRUCTURE_CLASS_TALL[cls];
+  return Math.min(tall / (st.front - st.top), tall * CLASS_MAX_ASPECT / st.w);
+}
 export function structureArt(o) {
   if (!o || typeof o.art !== "string" || !ART_ADDR.test(o.art)) return null;
   const wide = (o.w + o.h) * HW, { st } = stanceOf(o);
   if (!st) return { x: -wide / 2, y: -wide * 2 + 1, w: wide, h: wide * 2, fit: "xMidYMax meet" };
-  const u = Math.min(wide * STRUCTURE_FILL / (2 * st.rx), wide * STRUCTURE_MAX_WIDE / st.w, wide * STRUCTURE_MAX_TALL / (st.front - st.top)),
+  const u = structureScale(o, st, wide),
     cx = (o.w - o.h) / 2 * HW, cy = -(o.w + o.h) / 2 * HH;   // the footprint's centre
   return { x: cx - st.cx * u, y: cy - st.cy * u, w: st.w * u, h: st.h * u, fit: "none" };
 }

@@ -5,6 +5,7 @@ import { HASH } from "../lib/art.js";
 import { cutsFor } from "../lib/art-cuts";
 import { DIAGONAL_MOVES, SHARED_TILES } from "../lib/board-rules.js";
 import { tileLabel } from "../lib/geometry.js";
+import { sizeClassOf } from "../../public/js/size-class.js";
 import { Ctx, colorOf, json } from "../lib/util";
 
 // The address of an entry's default drawing (the one the workshop shows: the picked default, else the first saved), or null.
@@ -14,6 +15,9 @@ const tileArt = (slug: string, e: any): string | null => {
   const key = saved.some((d) => d.key === e?.art?.default) ? e.art.default : saved[0]?.key;
   return typeof key === "string" && HASH.test(key) ? `/${slug}/art/${key}` : null;
 };
+
+/** The size class of an entry's drawing (public/js/size-class.js), or null: the board sizes a drawing by it. @rule 701.1 */
+const scaleOf = (e: any): string | null => sizeClassOf(e?.art?.scale);
 
 /** A drawing's stored cut-out (rule 801.2): where to get it and the floor ellipse it stands by, in its own pixels; null when it has none (the page then cuts the drawing itself). */
 const cutOf = (cuts: Map<string, any>, addr: string | null) => {
@@ -69,6 +73,7 @@ export const get = async ({ env, data }: Ctx) => {
       id: c.id, entry: c.entry_id, name: entries.get(c.entry_id)?.name ?? c.entry_id, kind: entries.get(c.entry_id)?.kind ?? "creature", hearts: c.hearts,
       temper: entries.get(c.entry_id)?.attrs?.temper ?? null, appeared_day: c.appeared_day ?? null,   // the catalog's temper (602.1) and the day it appeared (602.3), for its card
       max_hearts: entries.get(c.entry_id)?.attrs?.hearts ?? null,   // its catalog hearts (601): the full scale its card draws
+      scale: scaleOf(entries.get(drawn[c.id] ?? c.entry_id)),
       art: tileArt(g.slug, entries.get(drawn[c.id] ?? c.entry_id)), // the default drawing of the entry a rule answered, else its own entry's (701.1); null when it has none
       cut: cutOf(cuts, addrOf(drawn[c.id] ?? c.entry_id)),
       items: itemsOf(c.id), resting: g.day > 0 && c.rests_night === g.day, at: { x: c.x, y: c.y, z: c.z, label: tileLabel(c.x, c.y, c.z) },
@@ -76,7 +81,7 @@ export const get = async ({ env, data }: Ctx) => {
     // The structures on the board (701.5): `at` is the lowest corner of the footprint, w tiles along x and h along y.
     structures: structures.map((o) => ({
       id: o.id, entry: o.entry_id, name: entries.get(o.entry_id)?.name ?? o.entry_id, kind: "structure", w: o.w, h: o.h, building: (entries.get(o.entry_id)?.attrs as any)?.building === true,   // a 1x1 hut is a building when its entry says so; more than one tile always is (public/js/inside.js)
-       art: tileArt(g.slug, entries.get(o.entry_id)), cut: cutOf(cuts, addrOf(o.entry_id)),
+       art: tileArt(g.slug, entries.get(o.entry_id)), scale: scaleOf(entries.get(o.entry_id)), cut: cutOf(cuts, addrOf(o.entry_id)),
       at: { x: o.x, y: o.y, z: o.z, label: tileLabel(o.x, o.y, o.z) },
     })),
   });

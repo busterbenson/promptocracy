@@ -89,6 +89,7 @@ try {
   const house = b.structures[0];
   check("api/board lists the structure: name, size, corner, label, its drawing's address; no ids of players", b.structures.length === 1 && house.name === "House" && house.w === 2 && house.h === 2 && house.kind === "structure" && house.art === `/housed/art/${HOUSE}` && !!house.at.label && !JSON.stringify(b).includes(ana0.id), J(b.structures));
   const pc = (bd) => bd.creatures.find((c) => c.entry === "C2");
+  check("api/board carries each drawing's size class as `scale`: the House (art.scale medium in the catalog) says medium; Pancake, whose entry has none, says null (the board then sizes her as it always did)", house.scale === "medium" && pc(b).scale === null && b.creatures.every((c) => c.scale === null), J([house.scale, b.creatures.map((c) => c.scale)]));
   check("Pancake awake shows her own drawing", pc(b).art === `/housed/art/${AWAKE}` && b.creatures.find((c) => c.entry === "C1") !== undefined ? true : pc(b).art === `/housed/art/${AWAKE}`);
   const day = d1(state, `SELECT day FROM games WHERE id = '${gid}'`)[0].day;
   d1(state, `UPDATE creatures SET rests_night = ${day} WHERE game_id = '${gid}' AND entry_id = 'C2'`);

@@ -289,6 +289,20 @@ export function checkQuestion(kind, words) {
   }[k] ?? `This picture was drawn for: "${what}". Would someone seeing it cold, with no caption, name that exact thing or a plain synonym of it, including the material, colour or kind the words give it (judge what it is and what it is made of), ${k === "structure" ? "one thing on its own (a plant or tree counts), not a character," : "an inanimate object on its own,"} with no arms or legs anywhere on it, and no face, eyes or mouth anywhere on it unless those words themselves ask for a face (a face or head they ask for does not make it a character or stop it being an object)?`;
   return `${ask} Is it also free of legible writing (no words, letters or numbers anywhere on it), unless those words themselves ask for writing? Say yes only if every part of that is clearly true; if anything is doubtful or missing, say no. Reply as JSON: {"answer": "yes" or "no", "reason": "a short phrase"}.`;
 }
+/**
+ * The second look at a structure's, an item's or a feature's drawing: is it ALONE, as the board will place it (art gates, Buster 2026-12-02: "How can you make
+ * sure that item drawings are drawn correctly and placed correctly on tiles before you deploy them?"). The board cuts the white page off a drawing and stands it on a
+ * tile of its own, so a drawing that brings its own base, plinth, tile, patch of ground, table, floor or backdrop (a Golden Flower on its own little tile, a Cloak on a
+ * table, a Rainbow on a base) arrives on the board standing on a second tile. checkQuestion does not ask it; this does, as its own question so the recorded answers to
+ * checkQuestion (tests/fixtures/art-check-*.json, whose hashes are the question's) stay what they were given to. A creature's and a tile's drawing are not asked it
+ * (null): a creature stands on its own feet, a tile is ground. Both looks must be a clear yes. A thing whose words NAME the base or the surface (a flower in a pot, a
+ * tablecloth on a table, a cake on a plate) may show it. Returns the question, or null for a kind that is not asked. @rule 801.2
+ */
+export function placementQuestion(kind, words) {
+  const k = kindBlock(kind);
+  if (k !== "structure" && k !== "item" && k !== "feature") return null;
+  return `This picture was drawn for: "${asked(words)}" and will be cut out and set on a game board by itself, on a tile of its own. Is it ALONE on the white page: standing on no base, plinth, pedestal, slab, tile or patch of ground (no soil, grass or mound under it), resting on no table, shelf, floor or other surface, with no backdrop, scenery or second object behind or around it, unless those words themselves name that base, surface or thing as part of it (a flower in a pot, a cake on a plate)? A shadow directly under it is fine. Say yes only if every part of that is clearly true; if anything is doubtful or missing, say no. Reply as JSON: {"answer": "yes" or "no", "reason": "a short phrase"}.`;
+}
 /** The shape of the check's answer, for the API's structured output. */
 export const CHECK_SCHEMA = { type: "object", additionalProperties: false, required: ["answer", "reason"], properties: { answer: { type: "string", enum: ["yes", "no"] }, reason: { type: "string" } } };
 /** Reads the check's answer: {verdict: "pass" only for a clear yes, else "fail", reason}. Anything that is not a clear yes is a fail. @rule 801.2 */

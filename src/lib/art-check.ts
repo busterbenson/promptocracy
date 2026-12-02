@@ -2,7 +2,7 @@
 // are the pure parts in src/lib/art.js; this is the one place a model is shown a picture. It uses the agents' API (src/lib/agent.ts:
 // the key only in a header, a hard timeout, no prompt or picture logged) and the cheapest model that reads images.
 // A check that errors, times out or is refused is "unchecked" and never a pass. Its cost is counted in the month's budget like any call.
-import { CHECK_MODEL, CHECK_SCHEMA, DESCRIBE_MODEL, MAX_PROMPT, REWRITE_MODEL, REWRITE_TIMEOUT_MS, checkQuestion, describeAsk, readRewrite, readVerdict, rewriteAsk, shortDetails } from "./art.js";
+import { CHECK_MODEL, CHECK_SCHEMA, DESCRIBE_MODEL, MAX_PROMPT, REWRITE_MODEL, REWRITE_TIMEOUT_MS, checkQuestion, describeAsk, placementQuestion, readRewrite, readVerdict, rewriteAsk, shortDetails } from "./art.js";
 import { callModel, logCall } from "./agent";
 import { Env } from "./util";
 
@@ -12,18 +12,30 @@ export type Look = { verdict: "pass" | "fail" | "unchecked"; reason: string };
 const toBase64 = (b: Uint8Array) => { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 
 /**
- * Shows one drawing to the model with its kind's question. ART_CHECK_STUB (the tests
+ * Shows one drawing to the model with its kind's question, and a structure's, item's or feature's second one (is it alone: placementQuestion). ART_CHECK_STUB (the tests
  * only; never set in production) stands in for the model: pass, fail or unchecked; "model" makes the real call (the tests point MODEL_BASE_URL at a recorded stub).
  * Never throws. @rule 801.2
  */
 export async function lookAt(env: Env, game: { id: string }, tz: string, playerId: string | null, kind: string | null, words: string, made: { bytes: Uint8Array; type: string }, timeoutMs: number): Promise<Look> {
-  const t0 = Date.now();
   const stub = env.ART_CHECK_STUB;
   if (stub && stub !== "model") {
     const v = stub;
     return v === "pass" || v === "fail" || v === "unchecked" ? { verdict: v, reason: v === "pass" ? "" : `stub ${v}` } : { verdict: "unchecked", reason: "stub" };
   }
   if (!env.MODEL_API_KEY) return { verdict: "unchecked", reason: "not checked: no key" };
+  // Two looks at once for a structure, an item or a feature (what it is; whether it stands alone, placementQuestion), one for the rest. Each is a clear yes or a fail;
+  // a look that could not be made is unchecked; the drawing fails if either fails, passes only if every look passes, and is unchecked otherwise.
+  const questions = [checkQuestion(kind, words), placementQuestion(kind, words)].filter((q): q is string => !!q);
+  const looks = await Promise.all(questions.map((q, i) => ask(env, game, tz, playerId, q, i === 0 ? "art_check" : "art_check_placement", made, timeoutMs)));
+  const failed = looks.find((l) => l.verdict === "fail");
+  if (failed) return { verdict: "fail", reason: failed.q === 1 ? `placement: ${failed.reason || "not alone"}`.slice(0, 100) : failed.reason };
+  const unchecked = looks.find((l) => l.verdict === "unchecked");
+  return unchecked ? { verdict: "unchecked", reason: unchecked.reason } : { verdict: "pass", reason: "" };
+}
+
+/** One vision call: the picture and one question; the answer read as a look. Never throws. @rule 801.2 */
+async function ask(env: Env, game: { id: string }, tz: string, playerId: string | null, question: string, purpose: string, made: { bytes: Uint8Array; type: string }, timeoutMs: number): Promise<Look & { q: number }> {
+  const t0 = Date.now(), q = purpose === "art_check" ? 0 : 1;
   let r;
   try {
     r = await callModel(env, {
@@ -31,18 +43,18 @@ export async function lookAt(env: Env, game: { id: string }, tz: string, playerI
       system: "You look at one picture and answer one question about it. You are strict: you answer yes only when it is clearly so.",
       messages: [{ role: "user", content: [
         { type: "image", source: { type: "base64", media_type: made.type, data: toBase64(made.bytes) } },
-        { type: "text", text: checkQuestion(kind, words) },
+        { type: "text", text: question },
       ] }],
     });
   } catch { r = null; }
   if (!r || !r.ok) {
     const reason = r && !r.ok ? r.reason : "error";
-    await logCall(env, game, tz, Date.now(), { player_id: playerId, agent: "gremlin", purpose: "art_check", model: CHECK_MODEL, outcome: "failed", ms: Date.now() - t0, reason, usage: r && !r.ok ? r.usage : undefined });
-    return { verdict: "unchecked", reason: `not checked: ${reason}`.slice(0, 100) };
+    await logCall(env, game, tz, Date.now(), { player_id: playerId, agent: "gremlin", purpose, model: CHECK_MODEL, outcome: "failed", ms: Date.now() - t0, reason, usage: r && !r.ok ? r.usage : undefined });
+    return { verdict: "unchecked", reason: `not checked: ${reason}`.slice(0, 100), q };
   }
   const v = readVerdict(r.text);
-  await logCall(env, game, tz, Date.now(), { player_id: playerId, agent: "gremlin", purpose: "art_check", model: CHECK_MODEL, outcome: "ok", ms: r.ms, usage: r.usage });
-  return { verdict: v.verdict as "pass" | "fail", reason: v.verdict === "pass" ? "" : v.reason };
+  await logCall(env, game, tz, Date.now(), { player_id: playerId, agent: "gremlin", purpose, model: CHECK_MODEL, outcome: "ok", ms: r.ms, usage: r.usage });
+  return { verdict: v.verdict as "pass" | "fail", reason: v.verdict === "pass" ? "" : v.reason, q };
 }
 
 /**
