@@ -69,6 +69,12 @@ jobs:
 
       - run: npm ci
 
+      - name: Playwright for python3
+        # the image ships the browsers (PLAYWRIGHT_BROWSERS_PATH) but this python3 cannot import playwright; the pin matches the image tag
+        run: |
+          python3 -m pip install --quiet playwright==1.58.0 || python3 -m pip install --quiet --break-system-packages playwright==1.58.0
+          python3 -c "import playwright, sys; print('playwright importable from', sys.executable)"
+
       - name: Plan and run this shard
         run: |
           # the container runs as root over a workspace the runner user owns: without this git refuses ("dubious ownership") and no PR change is seen
