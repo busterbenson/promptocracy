@@ -342,7 +342,7 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
     const keep = log0 ? log0.scrollTop : 0;   // read before anything is replaced: a node taken out of the page reads 0 (a player who had scrolled up was thrown to the top by every answer)
     const ta0 = col.querySelector("#chatText");
     const focus = ta0 && document.activeElement === ta0 ? [ta0.selectionStart, ta0.selectionEnd] : null;
-    const rd0 = col.querySelector("input[data-rd]"), rdFocus = rd0 && document.activeElement === rd0 ? [rd0.dataset.rd, rd0.selectionStart, rd0.selectionEnd] : null;   // the redraw's note keeps the caret through a redraw of the window
+    const rd0 = document.activeElement, rdFocus = rd0 && col.contains(rd0) && rd0.matches && rd0.matches("input[data-rd]") ? [rd0.dataset.rd, rd0.selectionStart, rd0.selectionEnd] : null;   // the redraw note being typed in (any of them, when several are open) keeps focus and caret through a redraw of the window
     const ready = S.state ? S.state.ready : true;
     const t = document.createElement("template");
     t.innerHTML = `<section class="chat" data-agent="${esc(agent.key)}" aria-label="${esc(agent.name)}">
@@ -365,7 +365,7 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
     }
     const ta = col.querySelector("#chatText");
     if (ta) { autosize(ta); if (focus) { ta.focus(); try { ta.setSelectionRange(focus[0], focus[1]); } catch {} } }
-    if (rdFocus) { const f = col.querySelector("input[data-rd]"); if (f && f.dataset.rd === rdFocus[0]) { f.focus(); try { f.setSelectionRange(rdFocus[1], rdFocus[2]); } catch {} } }
+    if (rdFocus) { const f = [...col.querySelectorAll("input[data-rd]")].find((x) => x.dataset.rd === rdFocus[0]); if (f) { f.focus(); try { f.setSelectionRange(rdFocus[1], rdFocus[2]); } catch {} } }
     const tks = col.querySelector(".ch-row .its"), on = tks && tks.querySelector('[aria-pressed="true"]');
     if (on && (on.offsetLeft < tks.scrollLeft || on.offsetLeft + on.offsetWidth > tks.scrollLeft + tks.clientWidth)) tks.scrollLeft = on.offsetLeft;   // the selected pill is never scrolled out of the row
     drawFab(); drawBar();
