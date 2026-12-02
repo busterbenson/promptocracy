@@ -212,6 +212,7 @@ async function route(request: Request, env: Env, execCtx: ExecutionContext): Pro
   if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "catalog-art-classify") return run({ post: apiModerator.catalogClassifyRoute }, method, ctx);
   if (sub === "api" && segs.length === 5 && segs[2] === "moderator" && segs[3] === "catalog-art" && /^[ICTSF][1-9]\d{0,3}$/.test(segs[4])) { ctx.params.id = segs[4]; return run({ get: apiModerator.catalogArtPictureRoute }, method, ctx); }
   if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "carry") return run({ get: apiModerator.carryDryRun, post: apiModerator.carry }, method, ctx);
+  if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "replay-board") return run({ get: apiModerator.replayBoardDryRun, post: apiModerator.replayBoard }, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "notice") return run({ post: apiModerator.notice }, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "moderator" && segs[3] === "grant-items") return run({ get: apiModerator.grantItemsPlan, post: apiModerator.grantItems }, method, ctx);
   if (sub === "api" && segs.length === 6 && segs[2] === "moderator" && segs[3] === "escalations" && /^\d{1,9}$/.test(segs[4]) && (segs[5] === "answer" || segs[5] === "delivered" || segs[5] === "ruled")) {

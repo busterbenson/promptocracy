@@ -29,7 +29,7 @@ export const CORE = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-stat
   "tests/capabilities.mjs", "tests/rule-check.mjs", "tests/draft-check.mjs", "tests/draft-shape.mjs", "tests/draft-turn.mjs", "tests/rule-numbers.mjs",
   "tests/rule-numbers-worker.mjs", "tests/gremlin-rules.mjs", "tests/local-d1.mjs", "tests/e2e.mjs", "tests/board.mjs"];
 export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-isolation.mjs", "tests/night-hold.mjs", "tests/death.mjs", "tests/move.mjs", "tests/structures.mjs", "tests/tiles.mjs", "tests/departures.mjs",
-  "tests/start.mjs", "tests/proposals.mjs", "tests/proposals-per-day.mjs", "tests/votes.mjs", "tests/moderator.mjs", "tests/builder.mjs", "tests/carry.mjs",
+  "tests/start.mjs", "tests/proposals.mjs", "tests/proposals-per-day.mjs", "tests/votes.mjs", "tests/moderator.mjs", "tests/builder.mjs", "tests/carry.mjs", "tests/replay-board.mjs",
   "tests/actions.mjs", "tests/chat.mjs", "tests/gremlin.mjs", "tests/gremlin-general.mjs", "tests/threads.mjs", "tests/entries.mjs", "tests/open-work.mjs",
   "tests/workshop.mjs", "tests/ticket-hold.mjs", "tests/notes.mjs", "tests/post-note.mjs", "tests/yours.mjs", "tests/history.mjs", "tests/eras.mjs",
   "tests/catalog.mjs", "tests/item-grants.mjs", "tests/spellbook.mjs", "tests/spellbook-server.mjs", "tests/spellbook-migration.mjs", "tests/catalog-art-scale-migration.mjs", "tests/resize-structure.mjs", "tests/give-item.mjs", "tests/creature-items.mjs", "tests/structure-remove.mjs", "tests/heal-today-under.mjs",

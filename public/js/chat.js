@@ -58,7 +58,7 @@ const byDraftThenNewest = (a, b) => (b.state === "Draft") - (a.state === "Draft"
 const LEFT_SHOWN = 10;   // "N left" appears in the last ten messages of the day
 
 export function createChat({ api, root, me, slug, agent = AGENTS.gremlin, rpill, wpill, onTicket, onProposals, onSlip, onNew, canNew, started = () => true }) {
-  const S = { slipSeq: 0, pickSeq: 0, msgs: [], next: null, state: null, tickets: [], proposals: [], pin: null, ticket: null, scope: undefined, seq: 0, rule: null, redraft: null, intent: null, live: null, slips: {}, lockErr: {}, artErr: {}, rd: {}, slip: null, busy: false, draft: "", err: "", sheet: false, open: true, loaded: false, loading: false, tab: "", note: "" };
+  const S = { slipSeq: 0, pickSeq: 0, awaySeq: 0, msgs: [], next: null, state: null, tickets: [], proposals: [], pin: null, ticket: null, scope: undefined, seq: 0, rule: null, redraft: null, intent: null, live: null, slips: {}, lockErr: {}, artErr: {}, rd: {}, slip: null, busy: false, draft: "", err: "", sheet: false, open: true, loaded: false, loading: false, tab: "", note: "" };
   const col = root.querySelector("#chatcol"), fab = root.querySelector("#chatfab");
   const mine = () => true;
   /** The strip's two lists as the server last sent them: your tickets and proposals not yet voted on. @rule 103.1, 801.6 */
@@ -446,7 +446,9 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
     // the composer's focus folds the strip away on a phone, so a sheet opened just to look (the pill, the bar) leaves the box alone and the strip is there until the player taps it
     const ta = col && col.querySelector("#chatText"); if (ta && (desktop() || typing)) ta.focus();
   }
-  function minimize() { S.open = false; S.sheet = false; remember(false); place(); }
+  /** Close (the sheet) or Minimize (the column): the player put the window away. A pick still loading (attach) must not open it again over that. @rule 106.3 */
+  function putAway() { S.awaySeq++; S.sheet = false; }
+  function minimize() { S.open = false; putAway(); remember(false); place(); }
 
   // ---- loading and sending --------------------------------------------------------------------------------------------------------
   /** Your history with him, and the window's state. @rule 106.7 */
@@ -566,7 +568,7 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
     if (el === fab) { open(false); return; }
     const a = el.dataset.c;
     if (a === "min") minimize();
-    else if (a === "close") { S.sheet = false; place(); }
+    else if (a === "close") { putAway(); place(); }
     else if (a === "send") await hold(el, send);
     else if (a === "pick") { if (!S.busy && el.dataset.n && el.dataset.n !== S.ticket) await attach(el.dataset.n); }
     else if (a === "pickp") { if (!S.busy && el.dataset.id) await pickProposal(el.dataset.id); }
@@ -613,7 +615,7 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
     if (!mine()) return;
     if (e.target.id === "chatText" && e.key === "Enter" && !e.shiftKey && desktop()) { e.preventDefault(); send(); }
     if (e.target.dataset && e.target.dataset.rd !== undefined && e.key === "Enter") { e.preventDefault(); const go = e.target.closest(".rdnote").querySelector('[data-c="redraw"]'); if (go && !go.disabled) go.click(); }
-    if (e.key === "Escape" && S.sheet) { S.sheet = false; place(); }
+    if (e.key === "Escape" && S.sheet) { putAway(); place(); }
   });
   // The phone's keyboard shrinks the visual viewport, not the layout one: keep the sheet on the visible bottom so its header stays in view and the composer above the keys.
   const vv = window.visualViewport;
@@ -703,7 +705,7 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
   }
   /** A ticket is what the next messages are about (and the window opens on it). @rule 801.2 */
   async function attach(n, o = {}) {
-    const pick = ++S.pickSeq;
+    const pick = ++S.pickSeq, away = S.awaySeq;   // `away`: whether the player puts the window away while the reads are out
     S.ticket = n || null; S.pin = null;
     S.switching = true;   // send() waits: the box's ticket changes now, the slip and conversation on screen only when the reads land
     S.slipSeq++;   // an in-flight ticket read from before this pick is not this ticket's
@@ -714,7 +716,7 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
       if (switched) await showScope(S.ticket);   // the window shows this ticket's conversation (rule 801.6)
       if (pick !== S.pickSeq) return;
       S.switching = false;
-      if (o.open) open(); else draw(switched);
+      if (o.open && away === S.awaySeq) open(); else draw(switched);   // a Close tapped while this was loading stays closed (it re-opened the sheet under the player's finger)
     } finally {
       if (pick === S.pickSeq) S.switching = false;
     }
