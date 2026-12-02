@@ -41,7 +41,7 @@ export const BROWSER = ["tests/chrome.mjs", "tests/chat-browser.mjs", "tests/str
   "tests/enter-browser.mjs", "tests/inside-browser.mjs", "tests/eras-browser.mjs", "tests/workshop-browser.mjs", "tests/propose-bar-browser.mjs",
   "tests/creature-card-browser.mjs", "tests/notes-browser.mjs", "tests/yours-browser.mjs", "tests/history-browser.mjs", "tests/lockin-browser.mjs",
   "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/spellbook-browser.mjs", "tests/creature-items-browser.mjs",
-  "tests/ticket-hold-browser.mjs", "tests/notifications-browser.mjs", "tests/art-browser.mjs", "tests/cut-views-browser.mjs", "tests/art-preview.mjs", "tests/stale-tab.mjs"];
+  "tests/ticket-hold-browser.mjs", "tests/square-card-browser.mjs", "tests/notifications-browser.mjs", "tests/art-browser.mjs", "tests/cut-views-browser.mjs", "tests/art-preview.mjs", "tests/stale-tab.mjs"];
 // The PR tier is a critical SUBSET, kept small on purpose (Buster, 2026-12-02: "the key is speed of iteration, not running as many tests as we
 // can"): CORE, the suites the changed files map to, and SMOKE_COUNT smoke browser suites (the top of BROWSER). Everything else runs on main and daily.
 export const SMOKE_COUNT = 2;
@@ -50,8 +50,8 @@ export const isBrowser = (s) => BROWSER.includes(s) || /-browser\.mjs$/.test(s);
 // Changed path -> the browser suites to run on a PR that touches it. First regex of each row that matches adds its suites (rows add up).
 const B = (...n) => n.map((x) => `tests/${x}.mjs`);
 export const PATH_MAP = [
-  [/^public\/board\.html$/, B("chrome", "structures-browser", "tiles-browser", "enter-browser", "death-browser")],
-  [/^public\/js\/board\.js$/, B("chrome", "tiles-browser", "structures-browser", "death-browser", "creature-card-browser")],
+  [/^public\/board\.html$/, B("chrome", "structures-browser", "tiles-browser", "enter-browser", "death-browser", "square-card-browser")],
+  [/^public\/js\/board\.js$/, B("chrome", "tiles-browser", "structures-browser", "death-browser", "creature-card-browser", "square-card-browser")],
   [/^public\/js\/(chat|busy)\.js$/, B("chat-browser", "chat-scroll-browser", "threads-browser")],
   [/^public\/js\/inside\.js$/, B("inside-browser", "enter-browser")],
   [/^public\/js\/notes\.js$/, B("notes-browser")],
@@ -62,7 +62,7 @@ export const PATH_MAP = [
   [/^public\/js\/(propose|ballot)\.js$/, B("propose-bar-browser", "lockin-browser")],
   [/^public\/js\/(cutout|art-addr|floor-ellipse)\.js$/, B("art-browser", "cut-views-browser")],
   [/^(public\/js\/size-class\.js|scripts\/art-preview(\.mjs|\.py|\/.*))$/, B("art-preview", "structures-browser")],
-  [/^public\/js\/(people|pieces|pieces-data|cards)\.js$/, B("creature-card-browser", "give-item-browser", "creature-items-browser", "structures-browser")],
+  [/^public\/js\/(people|pieces|pieces-data|cards)\.js$/, B("creature-card-browser", "give-item-browser", "creature-items-browser", "structures-browser", "square-card-browser")],
   [/^public\/js\/commission\.js$/, B("check-browser")],
   [/^public\/js\/(rulebook|rulings)\.js$/, B("eras-browser", "history-browser", "rule-history-browser")],
   [/rule-history|rules-history/, B("rule-history-browser")],
