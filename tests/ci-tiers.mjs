@@ -27,7 +27,7 @@ for (const t of Object.keys(TIERS)) {
 // The real durations file is data that changes in its own PR (a slower measurement, a new suite at the 60 s default): it must never turn a PR red,
 // so what it implies is reported, not asserted. Demotion is how a too-slow tier stays inside its limit.
 for (const t of ["main", "daily"]) { const d = plan(t, { chain, durations }).demoted; if (d.length) console.log(`  note  ${t} tier demotes ${d.length} suite(s) at the current durations: ${d.map((x) => x.suite).join(", ")}`); }
-check("the tier table's budgets leave the wall limit's margin, and the shard deadline leaves room for the container pull and the upload", Object.values(TIERS).every((t) => t.budgetS <= t.timeoutMin * 60 - 60 && t.budgetS - DEADLINE_MARGIN_S + 90 <= t.timeoutMin * 60));
+check("the tier table's budgets leave the wall limit's margin, and the shard deadline leaves two minutes before the job timeout for the kill, the result upload and teardown", Object.values(TIERS).every((t) => t.budgetS <= t.timeoutMin * 60 - 60 && t.budgetS - DEADLINE_MARGIN_S + 120 <= t.timeoutMin * 60));
 
 // 2. the packer: longest first into the lightest bin, deterministic
 const bins = lpt(["a", "b", "c", "d"], 2, (s) => ({ a: 10, b: 9, c: 5, d: 4 })[s]);

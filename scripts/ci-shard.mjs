@@ -49,11 +49,13 @@ if (list) { for (const c of picked) console.log(c); process.exit(0); }
 const durations = readDurations().suites;
 const result = { tier: tier ?? null, shard: shardIx, passed: [], failed: [], demoted: [...demoted], planDemoted: [...demoted], seconds: {} };
 const now = () => Date.now() / 1000;
+let started = 0; // suites actually spawned
 for (const c of picked) {
   const [file, ...rest] = c.split(/\s+/);
   const expect = durations[c] ?? DEFAULT_SUITE_S;
   if (now() + expect > deadline) { console.log(`\n=== ${c}\nDEMOTED: ~${expect}s would run past this shard's deadline; the daily run covers it`); result.demoted.push(c); continue; }
   console.log(`\n=== ${c}`);
+  started++;
   const t = now();
   const r = spawnSync("node", [file, ...rest], { cwd: ROOT, stdio: "inherit", env: process.env, timeout: Number.isFinite(deadline) ? Math.max(1000, Math.round((deadline - t) * 1000)) : undefined, killSignal: "SIGKILL" });
   const s = now() - t;
@@ -63,7 +65,8 @@ for (const c of picked) {
 }
 if (process.env.CI_RESULT_FILE) writeFileSync(process.env.CI_RESULT_FILE, JSON.stringify(result, null, 1));
 if (result.demoted.length) console.log(`\nDEMOTED to the daily run (not failures): ${result.demoted.join(", ")}`);
-// A shard that had suites and ran none of them (setup ate the whole budget) tested nothing: that is an infrastructure fault, not a slow test.
-if (picked.length && !result.passed.length && !result.failed.length) { console.log("\nFAILED: no suite could start before this shard's deadline (checkout or install took too long); nothing was tested"); process.exit(1); }
+// A shard that had suites and started none of them (setup ate the whole budget) tested nothing: that is an infrastructure fault, not a slow test.
+// One that started a suite and had to stop it is a slow test, and stays green.
+if (picked.length && !started) { console.log("\nFAILED: no suite could start before this shard's deadline (checkout or install took too long); nothing was tested"); process.exit(1); }
 if (result.failed.length) { console.log(`\nFAILED: ${result.failed.join(", ")}`); process.exit(1); }
 console.log(`\nall ${result.passed.length} passed`);

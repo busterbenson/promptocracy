@@ -53,7 +53,8 @@ jobs:
       TIER: ${{ github.event_name == 'pull_request' && 'pr' || 'main' }}
     steps:
       - name: Start the clock
-        run: echo "CI_T0=$(date +%s)" >> "$GITHUB_ENV"
+        # the shard deadline counts from the run's start, not from this step: the container pull and init happen before the first step
+        run: echo "CI_T0=$(date -d '${{ github.run_started_at }}' +%s 2>/dev/null || date +%s)" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v4
         with:
