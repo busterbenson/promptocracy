@@ -150,7 +150,7 @@ export function plan(tier, { chain = readChain(), durations = readDurations(), c
 // non-browser suites and the smoke browsers, which is a smaller PR run and never a red one.
 export function changedFiles(ref, root = ROOT) {
   try { return execFileSync("git", ["diff", "--name-only", ref, "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).split("\n").filter(Boolean); }
-  catch (e) { console.log(`::warning::could not list the changed files against ${ref} (${String(e.message).split("\n")[0]}); no browser suite is mapped, only the smoke ones run`); return []; }
+  catch (e) { console.log(`::warning::could not list the changed files against ${ref} (${String(e.stderr || e.message).trim().split("\n")[0]}); no browser suite is mapped, only the smoke ones run`); return []; }
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {

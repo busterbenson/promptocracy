@@ -53,8 +53,9 @@ jobs:
       TIER: ${{ github.event_name == 'pull_request' && 'pr' || 'main' }}
     steps:
       - name: Start the clock
-        # the shard deadline counts from the run's start, not from this step: the container pull and init happen before the first step
-        run: echo "CI_T0=$(date -d '${{ github.run_started_at }}' +%s 2>/dev/null || date +%s)" >> "$GITHUB_ENV"
+        # The shard deadline counts from here. The job clock started earlier (the container pull and init: 23 s on 2026-12-02); the deadline
+        # sits 120 s inside the job timeout (tests/ci-tiers.mjs pins that), which covers it.
+        run: echo "CI_T0=$(date +%s)" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v4
         with:
@@ -70,6 +71,8 @@ jobs:
 
       - name: Plan and run this shard
         run: |
+          # the container runs as root over a workspace the runner user owns: without this git refuses ("dubious ownership") and no PR change is seen
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
           changed=""
           if [ "$TIER" = pr ]; then changed="--changed-from HEAD^1"; fi
           node scripts/ci-shard.mjs --tier "$TIER" --shard "${{ matrix.shard }}" --t0 "$CI_T0" $changed
