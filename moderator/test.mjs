@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
-import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
+import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, runModel, MODEL_RETRIES, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
 import { checkRulebook, interpretedTags } from "../src/engine/rulesmd.js";
 import { applyClasses, catalogArtPass, classifyPass, entryToSend, lackingArt, lackingScale, promptOf, reportOf } from "./catalog-art.mjs";
 import { MAX_OPERATOR_NOTE } from "../src/lib/catalog-art.js";
@@ -173,7 +173,7 @@ async function night({ scenario, state, opts = {} }) {
   const w = await fakeWorker(state);
   const deploys = [], cases = [], sleeps = [];
   const stateDir = opts.stateDir ?? join(repo.base, "state"), notifyDir = join(repo.base, "notify");
-  const run = () => runOnce({ slug: "g", libraryDir: opts.libraryDir ?? join(TMP, "no-library"), api: w.api, token: TOKEN, repoUrl: repo.bare, stateDir, notifyDir, claude: claude.cmd, catalogArt: opts.catalogArt ?? false, catalogArtMax: opts.catalogArtMax, catalogArtMinLeftMs: opts.catalogArtMinLeftMs, deploy: async (d) => { if (opts.deployFails) throw new Error("the deploy trigger answered 503"); deploys.push(d); }, openAuditPr: async (c) => cases.push(c), audit: opts.audit ?? true, dryRun: opts.dryRun, watch: opts.watch, sleep: async (ms) => { sleeps.push(ms); opts.tick?.(ms); }, now: opts.now });
+  const run = () => runOnce({ preClaim: opts.preClaim, model: opts.model, slug: "g", libraryDir: opts.libraryDir ?? join(TMP, "no-library"), api: w.api, token: TOKEN, repoUrl: repo.bare, stateDir, notifyDir, claude: claude.cmd, catalogArt: opts.catalogArt ?? false, catalogArtMax: opts.catalogArtMax, catalogArtMinLeftMs: opts.catalogArtMinLeftMs, deploy: async (d) => { if (opts.deployFails) throw new Error("the deploy trigger answered 503"); deploys.push(d); }, openAuditPr: async (c) => cases.push(c), audit: opts.audit ?? true, dryRun: opts.dryRun, watch: opts.watch, sleep: async (ms) => { sleeps.push(ms); opts.tick?.(ms); }, now: opts.now });
   const r = opts.twice ? await Promise.all([run(), run()]) : await run();
   await w.stop();
   const notes = existsSync(notifyDir) ? readdirSync(notifyDir) : [];
@@ -610,6 +610,72 @@ console.log("the night's fixes, miss classes and cases");
   check("a failed night (the repo can't be cloned) writes a notification file and reports failed", t.r.status === "failed" && t.notes.some((f) => /night-failed/.test(f)), J(t.r));
 }
 
+});
+
+section("the supervisor's hooks in the night: a moderator error is tried again, the check before the claim", async () => {
+console.log("supervisor hooks");
+{
+  // applyOne THROWS once (the model could not be started): the moderator's trouble, not the proposal's. It is tried again and lands; the next proposal is untouched.
+  let calls = 0;
+  const flaky = async (a) => { if (++calls === 1) throw new Error("spawn EAGAIN"); return runModel(a); };
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 }, 5: { action: "win", to: 50 } } }, state: { job: job([P(3, "401"), P(5, "402.2")]) }, opts: { model: flaky, audit: false } });
+  const o = t.claims[0]?.outcomes ?? [], retries = nightLines(t, "retry");
+  check("retry: an apply that THROWS is tried again and the proposal is applied the same night", t.r.status === "claimed" && o.find((x) => x.number === 3)?.applied === true && /gets 15 points/.test(g(["show", "main:RULES.md"], t.repo.bare)), J([t.r, o]));
+  check("retry: the night log has one retry line for it, with the error, and no model_error", retries.length === 1 && retries[0].number === 3 && retries[0].try === 1 && /spawn EAGAIN/.test(retries[0].why) && nightLines(t, "model_error").length === 0, J([retries, nightLines(t, "model_error")]));
+  check("retry: the proposal after it applies as usual, and the model ran three times (two for P3, one for P5)", o.find((x) => x.number === 5)?.applied === true && calls === 3, J([o, calls]));
+}
+{
+  // The model cannot run for P3, however often it is asked (applyOne RETURNS the error): MODEL_RETRIES more tries, then it is not applied tonight, and P5 still lands.
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15, failFirst: 99 }, 5: { action: "win", to: 50 } } }, state: { job: job([P(3, "401"), P(5, "402.2")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes ?? [], o3 = o.find((x) => x.number === 3);
+  check("retry: a model that never runs is asked MODEL_RETRIES + 1 times, no more", t.claude.calls().filter((c) => c.number === 3).length === MODEL_RETRIES + 1 && nightLines(t, "retry").length === MODEL_RETRIES, J([t.claude.calls().map((c) => c.number), nightLines(t, "retry")]));
+  check("retry: then it is not applied, as the moderator's trouble, with one model_error line; the other proposal is applied", o3 && !o3.applied && /the moderator could not run/.test(o3.reason) && nightLines(t, "model_error").length === 1 && o.find((x) => x.number === 5)?.applied === true && log(t.repo.bare)[0] !== "day 0", J(o));
+}
+{
+  // The model fails once for P3 and then runs: one retry, applied.
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15, failFirst: 1 } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
+  check("retry: a model that could not run once is asked again and the proposal is applied", t.claims[0]?.outcomes[0]?.applied === true && nightLines(t, "retry").length === 1 && nightLines(t, "model_error").length === 0, J([t.claims[0]?.outcomes, nightLines(t, "retry")]));
+}
+{
+  // No time for another try: with less than RETRY_MIN_LEFT_MS before the claim's margin, a failed apply is not tried again (the claim must not be late).
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15, failFirst: 99 } } }, state: { job: job([P(3, "401")], { deadline_at: new Date(Date.now() + 8 * 60_000).toISOString() }) }, opts: { audit: false } });
+  check("retry: not with under five minutes left before the claim's margin", t.claude.calls().filter((c) => c.number === 3).length === 1 && nightLines(t, "retry").length === 0 && t.claims[0]?.outcomes[0]?.applied === false, J([t.claude.calls().length, nightLines(t, "retry"), t.claims[0]?.outcomes]));
+}
+{
+  // The check before the claim (opts.preClaim; the supervisor's preClaimWith in the real run): it runs after tonight's applies, on the moderator's own clone, and a fix
+  // it commits is UNDER the claim's head: pushed, claimed and tagged with the night's own commits.
+  const seen = [];
+  const preClaim = async ({ dir, day, left, log: nlog }) => {
+    seen.push({ day, left: left(), rules: readFileSync(join(dir, "RULES.md"), "utf8"), hasLog: typeof nlog === "function" });
+    writeFileSync(join(dir, "rules", "401.ts"), readFileSync(join(dir, "rules", "401.ts"), "utf8") + "\n// a night fix\n");
+    g(["add", "-A"], dir); g(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "Night fix (before night 1): rule 401"], dir);
+    return { ok: true, fixes: [{ rule: 401, what: "Rule 401 was corrected." }], left: [] };
+  };
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 } } }, state: { job: job([P(3, "401")]) }, opts: { preClaim, audit: false } });
+  const subjects = g(["log", "--format=%s", "main"], t.repo.bare).trim().split("\n"), pc = nightLines(t, "pre_claim");
+  check("pre-claim: it is called once, after the night's applies (it sees tonight's rules), with the day and the time left", seen.length === 1 && seen[0].day === 1 && seen[0].left > 0 && seen[0].hasLog && /gets 15 points/.test(seen[0].rules), J(seen.map((x) => ({ ...x, rules: x.rules.length }))));
+  const fixSha = g(["log", "--format=%H", "--grep=Night fix", "main"], t.repo.bare).trim();
+  check("pre-claim: its fix is a commit above the night's apply and under the claim's head, which is what is claimed, pushed and tagged", t.r.status === "claimed" && /^[0-9a-f]{40}$/.test(fixSha) && /gets 15 points/.test(g(["show", `${fixSha}^:RULES.md`], t.repo.bare)) && g(["rev-list", t.claims[0].sha], t.repo.bare).includes(fixSha) && g(["rev-parse", "day-1^{commit}"], t.repo.bare).trim() === t.claims[0].sha && g(["rev-parse", "main"], t.repo.bare).trim() === t.claims[0].sha && /a night fix/.test(g(["show", "day-1:rules/401.ts"], t.repo.bare)), J([t.r, subjects, t.claims[0]]));
+  check("pre-claim: the night log says what it did", pc.length === 1 && pc[0].ok === true && pc[0].fixes === 1 && pc[0].left === 0, J(pc));
+}
+{
+  // It never fails the night: a check that THROWS (with a half-made edit in the clone) is logged, the edit is thrown away, and the claim goes on.
+  const preClaim = async ({ dir }) => { writeFileSync(join(dir, "rules", "401.ts"), "broken("); throw new Error("the simulation could not start"); };
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 } } }, state: { job: job([P(3, "401")]) }, opts: { preClaim, audit: false } });
+  check("pre-claim: one that throws is logged, leaves nothing behind, and the night is claimed all the same", t.r.status === "claimed" && t.claims[0]?.outcomes[0]?.applied === true && nightLines(t, "pre_claim_error").some((e) => /could not start/.test(e.error)) && !/broken\(/.test(g(["show", "main:rules/401.ts"], t.repo.bare)), J([t.r, nightLines(t, "pre_claim_error")]));
+}
+{
+  // A night with nothing applied whose check fixed a rule still pushes the fix and claims on it.
+  const preClaim = async ({ dir }) => { writeFileSync(join(dir, "rules", "401.ts"), readFileSync(join(dir, "rules", "401.ts"), "utf8") + "\n// a night fix\n"); g(["add", "-A"], dir); g(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "Night fix (before night 1): rule 401"], dir); return { ok: true, fixes: [{ rule: 401, what: "x" }], left: [] }; };
+  const t = await night({ scenario: { apply: { 3: { action: "nonsense" } } }, state: { job: job([P(3, "401")]) }, opts: { preClaim, audit: false } });
+  check("pre-claim: a fix on a night that applied nothing is still pushed, and the claim names it", t.r.status === "claimed" && /a night fix/.test(g(["show", "main:rules/401.ts"], t.repo.bare)) && g(["rev-parse", "main"], t.repo.bare).trim() === t.claims[0]?.sha, J([t.r, t.claims[0]]));
+}
+{
+  // A dry run makes no check before the claim (it must change nothing).
+  let n = 0;
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 } } }, state: { job: job([P(3, "401")]) }, opts: { preClaim: async () => { n++; return { ok: true, fixes: [], left: [] }; }, dryRun: true, audit: false } });
+  check("pre-claim: not on a dry run", n === 0 && t.r.status === "dry-run", J([n, t.r]));
+}
 });
 
 section("idle runs stop before the clone", async () => {

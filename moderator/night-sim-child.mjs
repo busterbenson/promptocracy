@@ -1,0 +1,90 @@
+// The night simulation's inside half. It runs GAME CODE, so moderator/night-sim.mjs starts it sandboxed (Node's permission model, a scrubbed environment)
+// from a staged copy of the engine inside a copy of the game's folder: node_modules/promptocracy/scripts/night-sim-child.mjs.
+//   node night-sim-child.mjs <game dir> <state file> <seeds> [seed prefix]
+// Prints ONE JSON line: {seeds, rules: {<n>: {fails: [{seed, kind, error}], failSeeds: [..], effects: {<type>: count}, sig: {<seed>: hash}}}, clean: [seeds], empty, fatal?}.
+// A rule whose night hook throws, or returns an effect the night or the board refuses, is recorded, taken out of that seed and the seed is run again, so one seed
+// names every failing rule, not only the first (rule 602.6: the rest of the night runs as if that rule had done nothing).
+import { createHash } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const eng = (f) => import(pathToFileURL(join(HERE, "..", "src", f)).href);
+const [gameDir, stateFile, seedsArg, prefix = "sim"] = process.argv.slice(2);
+const out = { seeds: Number(seedsArg) || 50, rules: {}, clean: [], nightRules: [] };
+const say = () => { console.log(JSON.stringify(out)); };
+
+try {
+  const hooks = await eng("engine/hooks.js"), bn = await eng("engine/board-night.js"), catLib = await eng("lib/catalog.js"), settingsLib = await eng("lib/settings.js");
+  const state = JSON.parse(readFileSync(stateFile, "utf8"));
+  const files = readdirSync(join(gameDir, "rules")).filter((f) => /^\d+\.ts$/.test(f)).sort((a, b) => parseInt(a) - parseInt(b));
+  const modules = [], exported = [];
+  for (const f of files) {
+    const ns = await import(pathToFileURL(join(gameDir, "rules", f)).href);
+    modules.push(ns.default);
+    if (ns.attributes !== undefined || ns.required !== undefined) exported.push(JSON.parse(JSON.stringify({ rule: Number(f.slice(0, -3)), attributes: ns.attributes, required: ns.required })));
+  }
+  const built = catLib.buildRegistry(exported);
+  if ("errors" in built) throw new Error(`the catalog's attributes failed: ${built.errors.join("; ")}`);
+  let raw = [];
+  try { raw = JSON.parse(readFileSync(join(gameDir, "catalog.json"), "utf8")); } catch { /* a game with no catalog has no entries */ }
+  const read = catLib.readCatalog(raw, built);
+  if ("errors" in read) throw new Error(`catalog.json: ${read.errors.join("; ")}`);
+  const catalog = read.entries.map((e) => ({ ...e, requester: state.requesters?.[e.madeBy] ?? null }));
+  const settings = settingsLib.getSettings(JSON.parse(readFileSync(join(gameDir, "settings.json"), "utf8")));
+  out.nightRules = modules.filter((m) => typeof m?.night === "function").map((m) => m.rule);
+  for (const n of out.nightRules) out.rules[n] = { fails: [], failSeeds: [], effects: {}, sig: {} };
+  const sigOf = (list) => createHash("sha1").update(JSON.stringify(list)).digest("hex").slice(0, 10);
+  out.empty = sigOf([]);   // what "the rule did nothing" looks like in `sig`
+  const day = state.day ?? 1;
+
+  for (let s = 0; s < out.seeds; s++) {
+    const skipped = new Set();
+    for (let round = 0; round <= out.nightRules.length; round++) {
+      const rules = hooks.assembleRules(modules.map((m) => { if (!skipped.has(m.rule)) return m; const { night: _n, ...rest } = m; return rest; }));
+      const tiles = hooks.makeTiles(state.tiles);
+      const base = { day, now: state.now ?? "2026-01-01T08:00:00.000Z", settings, catalog, tiles, rng: hooks.seededRng(`${prefix}-${s}`), biteRules: modules, eraEnded: state.eraEnded ?? null,
+        leftToday: state.leftToday ?? [], today: state.today ?? undefined, firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {} };
+      const players = () => state.players.map((p) => ({ ...p, items: { ...(p.items ?? {}) } }));
+      const nextId = state.nextCreatureId ?? 100000;
+      const ctx = hooks.makeContext({ ...base, spells: state.spells ?? [], players: players(), creatures: state.creatures, structures: state.structures, nextCreatureId: nextId });
+      // n is the night being simulated, the same number the context carries: nightBoardStatements gives both the day that is ending (the game's day moves on only
+      // when the next day opens), so a death or a spell of this night is dated as the real night dates it.
+      const board = bn.createBoard({ n: day, tiles, catalog, nextId, structures: state.structures, granted: state.granted ?? [], maxHearts: settings["hearts.start"] ?? 3, spells: state.spells ?? [],
+        players: players(), creatures: state.creatures.map((c) => ({ restsNight: null, ...c })) });
+      const seen = new Map();
+      let current = null;
+      try {
+        rules.night(ctx, { applied: state.applied ?? [] }, (effects, rule) => {
+          current = rule;
+          try { board.apply(effects); } catch (e) { e.refusedBy = rule; throw e; }
+          seen.set(rule, effects.map(({ rule: _r, ...e }) => e));
+          return hooks.makeContext({ ...base, ...board.snapshot() });
+        });
+        board.result();
+        // A clean pass for the rules still in: their effects on this seed are what the fix guard compares.
+        for (const n of out.nightRules) {
+          if (skipped.has(n)) continue;
+          const list = seen.get(n) ?? [];
+          out.rules[n].sig[s] = sigOf(list);
+          for (const e of list) out.rules[n].effects[e.type] = (out.rules[n].effects[e.type] ?? 0) + 1;
+        }
+        if (!skipped.size) out.clean.push(s);
+        break;
+      } catch (e) {
+        // Whose failure: a RuleError names its rule (the hook threw, or the night refused an effect it returned); a board refusal is the rule being applied.
+        const rule = e?.refusedBy ?? (e?.name === "RuleError" && e.hook === "night" ? e.rule : null);
+        if (rule === null || skipped.has(rule) || !out.rules[rule]) throw new Error(`seed ${s}: the night failed outside a rule's night hook: ${String(e?.message || e).slice(0, 300)}${current ? ` (after rule ${current})` : ""}`);
+        const kind = e?.refusedBy ? "refused_by_board" : /can't be used at night|can't be returned by/.test(String(e?.cause?.message ?? "")) ? "refused_effect" : "threw";
+        const r = out.rules[rule];
+        r.failSeeds.push(s);
+        if (r.fails.length < 5) r.fails.push({ seed: s, kind, error: String(e?.message || e).slice(0, 400) });
+        skipped.add(rule);
+      }
+    }
+  }
+} catch (e) {
+  out.fatal = String(e?.stack || e?.message || e).slice(0, 1500);
+}
+say();

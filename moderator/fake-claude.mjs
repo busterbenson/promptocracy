@@ -24,6 +24,11 @@ if (audit) {
 }
 const step0 = data.ticket ? scenario.build?.[data.ticket] : scenario.apply?.[data.number];
 const step = lastRung && step0?.last ? { ...step0, ...step0.last } : step0;   // `last`: what the model does when told it is the last attempt (the dormant rung)
+// `failFirst: N` on a proposal's step: its first N calls die before doing anything (the CLI could not run: a usage limit, a crash), for the night's retry.
+if (step?.failFirst && !data.ticket) {
+  const mine = readFileSync(join(here, "fake-claude.calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => c.number === data.number && !c.audit && !c.ticket).length;
+  if (mine <= step.failFirst) { process.stderr.write("the model could not be reached"); process.exit(1); }
+}
 const cwd = process.cwd();
 const edit = (f, from, to) => { const p = join(cwd, f); writeFileSync(p, readFileSync(p, "utf8").split(from).join(to)); };
 const result = (r) => writeFileSync(join(cwd, "MODERATOR-RESULT.json"), JSON.stringify(r));

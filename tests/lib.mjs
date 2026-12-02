@@ -168,10 +168,10 @@ export async function startServer(state, port, bindings = []) {
   if (!existsSync(WRANGLER)) throw new Error("Run `npm install` first.");
   // --test-scheduled: GET /__scheduled runs the Worker's cron (the midnight run) once, so tests can fire it.
   const args = ["dev", "--config", localConfig(), "--port", String(port), "--persist-to", state, "--ip", "127.0.0.1", "--test-scheduled"];
-  // wrangler.toml [vars] holds the PRODUCTION MAIL_FROM and SITE_URL. Local runs blank both
-  // (email goes to the outbox, links use the local origin) unless a test sets its own.
+  // wrangler.toml [vars] holds the PRODUCTION MAIL_FROM, SITE_URL and NIGHT_HOLD_MINUTES. Local runs blank them
+  // (email goes to the outbox, links use the local origin, a failing night rule is skipped at once) unless a test sets its own.
   const given = new Set(bindings.map((b) => b.split("=")[0]));
-  for (const k of ["MAIL_FROM", "SITE_URL"]) if (!given.has(k)) args.push("--var", `${k}:`);
+  for (const k of ["MAIL_FROM", "SITE_URL", "NIGHT_HOLD_MINUTES"]) if (!given.has(k)) args.push("--var", `${k}:`);
   // RNG_SEED pins every random choice a rule makes (src/engine/hooks.js rngFor: a night's spawns, placements and steps, a join's tile). A test passes its own "RNG_SEED=<text>" binding;
   // RNG_SEED=<text> in the environment wins over it, so a draw that collided in CI can be replayed (or a test tried against other draws): RNG_SEED=s9 node tests/move.mjs.
   if (process.env.RNG_SEED) bindings = [...bindings.filter((b) => !b.startsWith("RNG_SEED=")), `RNG_SEED=${process.env.RNG_SEED}`];

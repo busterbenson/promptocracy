@@ -1,6 +1,6 @@
 {
   "engine": 1,
   "games": {
-    "rickshaw-1": { "repo": "busterbenson/promptocracy-rickshaw" }
+    "rickshaw-1": { "repo": "busterbenson/promptocracy-rickshaw", "supervisor": { "publish": true, "restart": true, "carry": true } }
   }
 }

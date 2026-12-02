@@ -102,7 +102,11 @@ export const pending = async (ctx: Ctx) => {
       .bind(game.id, ...processed.map((d) => d.n)).all()).results as any[];
     for (const d of processed) d.board_problems = lines.filter((l) => l.day === d.n).map((l) => l.text);
   }
-  return json({ game: { slug: game.slug, repo: game.repo, status: game.status, day: game.day, rules_day: game.rules_day }, now: nowIso(nowMs), job, not_applied: notApplied, processed, rulings_owed: Number(owed?.n) || 0 });
+  // The night in progress, whatever it holds (a quiet night has no job): its status and the error its last tick kept, so the supervisor (moderator/supervisor.mjs) sees
+  // a board that is failing while it is still being retried, not the morning after.
+  const locked: any = game.day ? await env.DB.prepare("SELECT n, status, last_error, board_at FROM days WHERE game_id = ? AND n = ? AND status IN ('locked', 'processing', 'deploying')").bind(game.id, game.day).first() : null;
+  const night = locked ? { day: locked.n, status: locked.status, last_error: locked.last_error ?? null, board_at: locked.board_at ?? null } : null;
+  return json({ game: { slug: game.slug, repo: game.repo, status: game.status, day: game.day, rules_day: game.rules_day }, now: nowIso(nowMs), job, night, not_applied: notApplied, processed, rulings_owed: Number(owed?.n) || 0 });
 };
 
 // GET /api/moderator/agents[?day=N]: the night's read of the agents (rules 106.3, 106.7): what the model calls did that day, what the game has

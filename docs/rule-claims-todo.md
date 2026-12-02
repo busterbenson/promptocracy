@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-243 of 801 functions outside `src/engine/` are unclaimed.
+243 of 802 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -284,33 +284,33 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/util.ts (27)
 
-- line 72: `validShape`
-- line 84: `mixHex`
-- line 86: `legacyInfo`
-- line 90: `colorInfo`
-- line 91: `isOfferedColor`
-- line 94: `colorOf`
-- line 100: `who`
-- line 109: `json`
-- line 119: `readJson`
-- line 128: `base64url`
-- line 134: `randomToken`
-- line 136: `sha256Hex`
-- line 143: `normCode`
-- line 145: `validEmail`
-- line 148: `normEmail`
-- line 152: `cleanName`
-- line 159: `esc`
-- line 164: `siteUrl`
-- line 174: `validSlug`
-- line 180: `plain`
-- line 181: `validRepo`
-- line 183: `validRulesPath`
-- line 185: `validRef`
-- line 188: `gameBase`
-- line 190: `seatsTaken`
-- line 197: `playersLine`
-- line 203: `seatLimit`
+- line 73: `validShape`
+- line 85: `mixHex`
+- line 87: `legacyInfo`
+- line 91: `colorInfo`
+- line 92: `isOfferedColor`
+- line 95: `colorOf`
+- line 101: `who`
+- line 110: `json`
+- line 120: `readJson`
+- line 129: `base64url`
+- line 135: `randomToken`
+- line 137: `sha256Hex`
+- line 144: `normCode`
+- line 146: `validEmail`
+- line 149: `normEmail`
+- line 153: `cleanName`
+- line 160: `esc`
+- line 165: `siteUrl`
+- line 175: `validSlug`
+- line 181: `plain`
+- line 182: `validRepo`
+- line 184: `validRulesPath`
+- line 186: `validRef`
+- line 189: `gameBase`
+- line 191: `seatsTaken`
+- line 198: `playersLine`
+- line 204: `seatLimit`
 
 ## src/lib/votes.js (1)
 
@@ -365,8 +365,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 ## src/routes/api-moderator.ts (3)
 
 - line 71: `unauthorized`
-- line 351: `unchanged`
-- line 560: `num`
+- line 355: `unchanged`
+- line 564: `num`
 
 ## src/routes/api-notes.ts (1)
 

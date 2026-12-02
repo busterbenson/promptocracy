@@ -10,6 +10,7 @@ export type Env = {
   DEV_MODE?: string;
   // The tests' pin on every random choice a rule makes (src/engine/hooks.js rngFor): a seed, or "fixed:0.5". Honoured only under DEV_MODE; unset in production.
   RNG_SEED?: string;
+  NIGHT_HOLD_MINUTES?: string;   // how long after the day's end a failed night rule holds the board for a fix before it is skipped (src/lib/day.ts nightBoard); unset or 0 = skip at once
   MAIL_FROM?: string;
   SITE_URL?: string;
   // The deploy's id (wrangler.toml [version_metadata]); BUILD_ID overrides it (the tests). src/lib/build.js.
