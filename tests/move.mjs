@@ -72,6 +72,30 @@ try {
   await cron();
   check("the first player was shoved east (1,3 to 2,3) and the second was put on the tile it left (1,3), not on (0,3) the night's first board would have given",
     at(first).x === 2 && at(first).y === 3 && at(second).x === 1 && at(second).y === 3 && events("piece_moved").length >= 3, JSON.stringify([at(first), at(second), events("piece_moved").slice(-2)]));
+
+  console.log("night 6: a Ghost's piece is moved too (W14, D2); a dead player's still is not");
+  // 605 (Shove) moves the first player east. The first player is a Ghost now (dead on day 3, risen), standing where it fell.
+  d1(state, `UPDATE players SET hearts = 0, dead_day = 3, ghost_day = 5 WHERE game_id = '${gid}' AND display_name = '${first}'`);
+  clearCreatures();
+  place(first, 0, 0); place(second, -3, -3);
+  const movedBefore = events("piece_moved").length, refusedBefore = events("move_refused").length;
+  setClock("2026-03-14T07:00:05.000Z");
+  await cron();
+  check("the Ghost was shoved east (0,0 to 1,0) and History has the line; nothing was refused as not living", at(first).x === 1 && at(first).y === 0 && events("piece_moved").length === movedBefore + 1 && events("move_refused").length === refusedBefore,
+    JSON.stringify([at(first), events("piece_moved").slice(-2), events("move_refused").slice(-1)]));
+
+  console.log("night 7: the night's rules are given the day's departures (ctx.leftToday), so a rule can act on who moved today");
+  // 506 (Footprints) moves each player who left a tile that day 1 north. Ana's departure is written the way a move writes it (tile_departures, the day's number).
+  const day = d1(state, `SELECT day FROM games WHERE id = '${gid}'`)[0].day;
+  d1(state, `UPDATE players SET hearts = 3, dead_day = NULL, ghost_day = NULL WHERE game_id = '${gid}'`);
+  clearCreatures();
+  place(first, -2, -2); place(second, 2, -2);
+  const pid = d1(state, `SELECT id FROM players WHERE game_id = '${gid}' AND display_name = '${second}'`)[0].id;
+  d1(state, `INSERT INTO tile_departures (game_id, day, player_id, x, y, z, created_at) VALUES ('${gid}', ${day}, '${pid}', 2, -3, 0, '2026-03-14T08:00:00.000Z')`);
+  setClock("2026-03-15T07:00:05.000Z");
+  await cron();
+  check("the player with a departure that day was moved 1 north by 506 (2,-2 to 2,-1); the one without was only shoved by 605", at(second).x === 2 && at(second).y === -1 && at(first).x === -1 && at(first).y === -2,
+    JSON.stringify([day, at(first), at(second)]));
 } catch (e) {
   fail++;
   console.log("  FAIL  harness error:", e?.stack || e);
