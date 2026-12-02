@@ -48,7 +48,9 @@ export async function run({ slug, api, token, repoUrl, apply = false, only = nul
   try {
     const dir = join(work, "game");
     git(["clone", "-q", "--branch", "main", "--", repoUrl, dir], work);
-    const r = await catalogArtPass({ dir, call: (entry, force) => call("catalog-art", "POST", { entry, ...(force ? { force: true } : {}) }, CALL_TIMEOUT_MS), git, check: (d) => checkGame(d, "catalog art"), dryRun: !apply, max: 50, minLeftMs: 0, only, redraw, stage: !!stage });
+    // --redraw in two steps, like any drawing: with --stage the Worker draws those entries again (force) and keeps the new picture; without --stage
+    // the Worker is asked plainly and answers with the picture it holds, so --apply publishes exactly what was looked at, never a third roll.
+    const r = await catalogArtPass({ dir, call: (entry, again) => call("catalog-art", "POST", { entry, ...(again && stage ? { force: true } : {}) }, CALL_TIMEOUT_MS), git, check: (d) => checkGame(d, "catalog art"), dryRun: !apply, max: 50, minLeftMs: 0, only, redraw, stage: !!stage });
     if (apply && stage) {
       // the pictures, to look at: the Worker serves each stored one to the bearer token only
       mkdirSync(stage, { recursive: true });
@@ -103,7 +105,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const apply = args.includes("--apply"), si = args.indexOf("--stage"), stage = si >= 0 ? resolve(String(args[si + 1] ?? "")) : null, oi = args.indexOf("--only"), only = oi >= 0 ? String(args[oi + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null, ri = args.indexOf("--redraw"), redraw = ri >= 0 ? String(args[ri + 1] ?? "").split(",").map((s) => s.trim()).filter(Boolean) : null;
   if (si >= 0 && (!apply || !args[si + 1] || args[si + 1].startsWith("--"))) { console.error("--stage needs --apply and a folder, like --apply --stage ./pictures"); process.exit(2); }
   if (oi >= 0 && !only?.length) { console.error("--only needs entry ids, like I2,S3"); process.exit(2); }
-  if (ri >= 0 && (!redraw?.length || !apply)) { console.error("--redraw needs --apply and entry ids, like --apply --redraw I2,S5 (they are drawn again although they have a drawing)"); process.exit(2); }
+  if (ri >= 0 && (!redraw?.length || !apply)) { console.error("--redraw needs --apply and entry ids: --apply --stage DIR --redraw I2,S5 draws them again to look at; then --apply --redraw I2,S5 publishes exactly those staged drawings"); process.exit(2); }
   const stateDir = process.env.MODERATOR_STATE_DIR || join(homedir(), "chalantbot", "logs", "promptocracy-moderator");
   try {
     const r = await run({ slug, api: process.env.PROMPTOCRACY_API || "https://promptocracy.us", token, repoUrl, apply, only, redraw, stage, stateDir });
