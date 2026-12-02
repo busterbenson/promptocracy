@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+// The night, simulated (rules 602.6, 107.4): a game's rules as they stand in a folder, run through the platform's own night engine (createBoard, the rules' night hooks
+// in rule order) against a board, once per seed. It answers, BEFORE the night: would any rule throw or return an effect the night refuses, on any draw? And after it:
+// did each rule's night hook do anything on the live board? It writes nothing anywhere: the board is a document (the "night state"), the game folder is copied, and the
+// game's code runs sandboxed like the bundler's own check (scripts/bundle-games.mjs runSandboxed). The audit of 2026-12-02 (night 8's board never ran) did this by hand.
+//
+//   node moderator/night-sim.mjs --game <folder> --state <file.json> | --slug <slug> [--api https://promptocracy.us] [--seeds 200] [--json]
+//
+// The night state: {day, players: [{ref, color, score, x, y, z, hearts, state, deadDay, items: {entry: count}}], creatures: [{id, entry, x, y, z, hearts, resting, items}],
+// structures: [{id, entry, x, y, z, w, h}], tiles: [{x, y, z, entry}], requesters: {"W4": ref}, eraEnded, leftToday, today, spells, firstFinders, itemNames, granted,
+// nextCreatureId, applied, approx: [what this state leaves out]}. `stateFromPublic` builds it from the site's public pages (plain GETs): the board is exact; what only
+// the database holds (who left which tile today, today's gives, spells, first finders, once-grants already given) is empty and named in `approx`.
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { runSandboxed, stageEngine } from "../scripts/bundle-games.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, "..");
+
+/** What a public-pages state cannot know. @rule 107.4 */
+export const PUBLIC_APPROX = Object.freeze(["leftToday (who left which tile today)", "today (today's gives, pickups and moves)", "spells", "firstFinders", "itemNames", "granted (once-grants already given)", "applied (tonight's enacted proposals)", "built entries placed tonight"]);
+
+/** The night state from the site's public pages. Read-only: three GETs. @rule 107.4 */
+export async function stateFromPublic({ api = "https://promptocracy.us", slug, fetchImpl = fetch }) {
+  const get = async (p) => {
+    const r = await fetchImpl(`${api.replace(/\/+$/, "")}/${slug}/api/${p}`, { signal: AbortSignal.timeout(20_000) });
+    if (r.status !== 200) throw new Error(`${p} answered ${r.status}`);
+    return r.json();
+  };
+  const [board, game, tickets] = await Promise.all([get("board"), get("game"), get("tickets").catch(() => ({ tickets: [] }))]);
+  return stateFromPages({ board, game, tickets });
+}
+
+/** The same, from the three pages already read. @rule 107.4 */
+export function stateFromPages({ board, game, tickets = { tickets: [] } }) {
+  const held = Object.fromEntries((game.players ?? []).map((p) => [p.name, Object.fromEntries((p.items ?? []).map((i) => [i.entry, i.count]))]));
+  const nameOf = (by) => (by && typeof by === "object" ? by.name ?? null : by ?? null);
+  return {
+    source: "public", approx: [...PUBLIC_APPROX], day: Number(game.game?.day ?? board.game?.day) || 1,
+    players: (board.pieces ?? []).map((p) => ({ ref: p.name, color: p.color?.key ?? null, score: p.score ?? 0, x: p.at.x, y: p.at.y, z: p.at.z, hearts: p.hearts, state: p.state, deadDay: p.dead_day ?? null, items: held[p.name] ?? {} })),
+    creatures: (board.creatures ?? []).map((c) => ({ id: c.id, entry: c.entry, x: c.at.x, y: c.at.y, z: c.at.z, hearts: c.hearts, resting: !!c.resting, items: Object.fromEntries((c.items ?? []).map((i) => [i.entry, i.count])) })),
+    structures: (board.structures ?? []).map((s) => ({ id: s.id, entry: s.entry, x: s.at.x, y: s.at.y, z: s.at.z, w: s.w, h: s.h })),
+    tiles: (board.tiles ?? []).map((t) => ({ x: t.x, y: t.y, z: t.z, entry: t.entry ?? null })),
+    requesters: Object.fromEntries((tickets.tickets ?? []).filter((t) => t.number && nameOf(t.by)).map((t) => [`W${t.number}`, nameOf(t.by)])),
+    eraEnded: null, leftToday: [], spells: [], firstFinders: {}, itemNames: {}, granted: [], applied: [],
+    nextCreatureId: Math.max(0, ...(board.creatures ?? []).map((c) => Number(c.id) || 0)) + 1000,
+  };
+}
+
+/**
+ * Runs the night `seeds` times on `state` with the rules in `gameDir`. Returns the child's report (see night-sim-child.mjs) plus `failing`: [{rule, seeds, kind, error}],
+ * worst first. A game that cannot even load (a module that throws on import, a catalog the registry refuses) is `{fatal}`. @rule 107.4, 602.6
+ */
+export function simNight({ gameDir, state, seeds = 200, prefix = "sim", timeoutMs = 240_000 }) {
+  const copy = realpathSync(mkdtempSync(join(tmpdir(), "night-sim-")));   // the permission model compares real paths (macOS /var is /private/var)
+  try {
+    for (const name of readdirSync(gameDir)) if (name !== ".git" && name !== "node_modules") cpSync(join(gameDir, name), join(copy, name), { recursive: true });
+    const staged = stageEngine(copy);
+    cpSync(join(ROOT, "src", "engine", "board-night.js"), join(staged, "src", "engine", "board-night.js"));
+    cpSync(join(HERE, "night-sim-child.mjs"), join(staged, "scripts", "night-sim-child.mjs"));
+    mkdirSync(join(copy, ".sim"), { recursive: true });
+    const stateFile = join(copy, ".sim", "state.json");
+    writeFileSync(stateFile, JSON.stringify(state));
+    const r = runSandboxed([join(staged, "scripts", "night-sim-child.mjs"), copy, stateFile, String(seeds), prefix], copy, "night-sim", { timeout: timeoutMs });
+    let rep;
+    try { rep = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { return { fatal: `the simulation did not run: ${r.out.slice(-1200)}`, failing: [], rules: {}, clean: [], seeds }; }
+    rep.failing = Object.entries(rep.rules ?? {}).filter(([, v]) => v.failSeeds.length).map(([n, v]) => ({ rule: Number(n), seeds: v.failSeeds.length, kind: v.fails[0]?.kind ?? "threw", error: v.fails[0]?.error ?? "" }))
+      .sort((a, b) => b.seeds - a.seeds || a.rule - b.rule);
+    return rep;
+  } finally {
+    if (copy.startsWith(realpathSync(tmpdir()))) rmSync(copy, { recursive: true, force: true });
+  }
+}
+
+/** One line per failing rule, for a log or a report. @rule 107.4 */
+export function simSummary(rep) {
+  if (rep.fatal) return `the game does not load: ${rep.fatal.split("\n")[0].slice(0, 300)}`;
+  if (!rep.failing.length) return `${rep.seeds} seeds, ${rep.nightRules.length} night rules, none failed`;
+  return rep.failing.map((f) => `rule ${f.rule} fails in ${f.seeds} of ${rep.seeds} seeds (${f.kind}): ${f.error}`).join("\n");
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const args = process.argv.slice(2);
+  const opt = (k, d = null) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
+  const gameDir = opt("--game");
+  if (!gameDir || (!opt("--state") && !opt("--slug"))) { console.error("usage: night-sim.mjs --game <folder> (--state <file.json> | --slug <slug> [--api URL]) [--seeds 200] [--json]"); process.exit(2); }
+  const state = opt("--state") ? JSON.parse(readFileSync(opt("--state"), "utf8")) : await stateFromPublic({ api: opt("--api", "https://promptocracy.us"), slug: opt("--slug") });
+  if (opt("--save-state")) writeFileSync(opt("--save-state"), JSON.stringify(state));
+  const rep = simNight({ gameDir, state, seeds: Number(opt("--seeds", 200)) });
+  if (args.includes("--json")) console.log(JSON.stringify({ ...rep, rules: Object.fromEntries(Object.entries(rep.rules ?? {}).map(([n, v]) => [n, { fails: v.fails, failSeeds: v.failSeeds.length, effects: v.effects }])) }, null, 1));
+  else console.log(simSummary(rep));
+  process.exit(rep.fatal || rep.failing.length ? 1 : 0);
+}

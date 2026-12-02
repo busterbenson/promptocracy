@@ -1,0 +1,536 @@
+#!/usr/bin/env node
+// The night supervisor (Buster, 2026-12-02: "Nothing should ever crash the night's run. Crashes should be caught and fixed on the spot and re-run until
+// successful. There should be checks and balances for catching this and re-starting the night. You should know when this happens, not wait for me to ask you.").
+// The moderator (process-day.mjs) does the night's steps. This owns the night's OUTCOME: it checks each step by what came of it and, when one fails, finds why,
+// fixes the game's rule code or data (a model call with moderator/FIX.md, behind code guards), and lets the step run again.
+//
+// It is a TICK, not a daemon: launchd starts `supervisor.mjs --slug <game> --tick` every 5 minutes and the moderator's run.sh starts one more when it ends, so a
+// tick that dies is replaced by the next and nothing has to stay up. A tick takes the lock, reads the site and the clock, does what is due, logs one line, exits:
+//   the evening before (21:00 to 23:25, the game's time)  the DRY RUN: the bundler's checks, the game's tests, the rule history, and the coming night simulated on the
+//                                                         live board over many seeds (moderator/night-sim.mjs); every problem goes to the fix loop
+//   while the night is locked                              the moderator's run is alive (else it is started again); a board that fails names its rule: fix, publish,
+//                                                         and the Worker's own 5-minute retry runs the whole board again on the fixed rules
+//   once the day has closed                                VERIFY each proposal and ticket of the night: applied, live, wired, fires; CARRY what the night left for time
+//   06:00 or later                                         the morning REPORT: one file in the notifications folder (never earlier: a file there is a text within 30 minutes)
+// Nothing is pushed, tagged, deployed or posted unless --publish is given; without it a fix is made in a scratch clone, kept as a patch file and reported.
+/** @rule 107.4, 107.6, 107.8 */
+import { execFileSync, spawn } from "node:child_process";
+import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { RESULT_FILE, ROOT, changedPaths, checkGame, commitRuleHistory, discard, fence, git, modelCopy, runModel, sections, syncBack, triggerDeploy } from "./process-day.mjs";
+import { simNight, simSummary, stateFromPublic } from "./night-sim.mjs";
+import { HISTORY_FILE, generateRuleHistory } from "../scripts/rule-history.mjs";
+import { NIGHT_EFFECTS } from "../src/engine/hooks.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const FIX_ATTEMPTS = 3, FIX_MIN = 20, SEEDS = 200;
+export const DRY_FROM = "21:00", DRY_UNTIL = "23:25", REPORT_AT = "06:00";   // the game's local time
+export const TICK_GAP_MIN = 12;   // a hole this long between ticks, inside the night, is "the supervisor was down"
+const clip = (s, n) => { s = String(s ?? ""); return s.length > n ? `${s.slice(0, n)}...` : s; };
+
+// ---- detecting ---------------------------------------------------------------------------------------------------
+/** Null when rules-history.json is what RULES.md's git log gives (the bundler fails the deploy otherwise). @rule 107.8 */
+export function historyProblem(dir) {
+  try {
+    const p = join(dir, HISTORY_FILE);
+    if (!existsSync(p)) return null;
+    return readFileSync(p, "utf8") === generateRuleHistory(dir).text ? null : "rules-history.json is out of date: it is not what RULES.md's git log gives (the deploy's build refuses the game)";
+  } catch (e) { return `the rule history could not be generated: ${clip(e?.message || e, 300)}`; }
+}
+
+/**
+ * Everything that would stop tonight, found now: [{kind: "history" | "check" | "night_rule", rule?, error, seeds?}], and the simulation's report.
+ * `check` is the bundler's own checks and the game's tests (what the deploy's build runs); `night_rule` is a rule whose night hook failed on some seed.
+ * @rule 107.4
+ */
+export function detect({ dir, state, seeds = SEEDS }) {
+  const problems = [];
+  const h = historyProblem(dir);
+  if (h) problems.push({ kind: "history", error: h });
+  const chk = checkGame(dir, "supervisor");
+  if (!chk.ok) problems.push({ kind: "check", error: chk.out });
+  const sim = simNight({ gameDir: dir, state, seeds });
+  if (sim.fatal) { if (chk.ok) problems.push({ kind: "check", error: sim.fatal }); }
+  else for (const f of sim.failing) problems.push({ kind: "night_rule", rule: f.rule, error: f.error, seeds: f.seeds, of: sim.seeds, how: f.kind });
+  return { problems, sim, check: chk };
+}
+
+// ---- the guards ----------------------------------------------------------------------------------------------------
+/** The files a fix of this problem may change. @rule 107.4 */
+export function mayChange(problem) {
+  const files = new Set(["catalog.json"]);
+  if (problem.kind === "night_rule") { files.add(`rules/${problem.rule}.ts`); files.add(`rules/${problem.rule}.test.ts`); }
+  for (const m of String(problem.error ?? "").matchAll(/rules\/([A-Za-z0-9_-]+?)(?:\.test)?\.ts/g)) { files.add(`rules/${m[1]}.ts`); files.add(`rules/${m[1]}.test.ts`); }
+  for (const m of String(problem.error ?? "").matchAll(/\brule (\d{3})\b/g)) { files.add(`rules/${m[1]}.ts`); files.add(`rules/${m[1]}.test.ts`); }
+  return [...files];
+}
+
+/** Null when `after` is `before` with only the attrs of existing entries changed. @rule 701.1 */
+export function catalogProblem(before, after) {
+  let a, b;
+  try { b = JSON.parse(before || "[]"); a = JSON.parse(after || "[]"); } catch { return "catalog.json is not JSON"; }
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return "a fix may not add or remove a catalog entry";
+  const bare = (e) => JSON.stringify({ ...e, attrs: null });
+  for (let i = 0; i < b.length; i++) if (bare(a[i]) !== bare(b[i])) return `a fix may change only the attrs of a catalog entry (${b[i]?.id ?? i} changed elsewhere)`;
+  return null;
+}
+
+/**
+ * What the simulation says about a fix. For a failing night rule: it no longer fails, nothing else broke, and it does the SAME on every seed where it already worked.
+ * For a failed check: no night rule behaves differently on any seed that was clean before (when the game loaded at all before). @rule 107.4
+ */
+export function simGuard(before, after, problem) {
+  if (after.fatal) return [`the game does not load after the fix: ${clip(after.fatal, 300)}`];
+  const out = [];
+  const cleanBefore = new Set(before.clean ?? []);
+  for (const [n, a] of Object.entries(after.rules)) {
+    const b = before.rules?.[n], mine = problem.kind === "night_rule" && Number(n) === problem.rule;
+    if (a.failSeeds.length && (mine || !b?.failSeeds.length)) out.push(`rule ${n} ${mine ? "still fails" : "fails now and did not before"} in ${a.failSeeds.length} of ${after.seeds} seeds: ${a.fails[0]?.error ?? ""}`);
+    if (!b || before.fatal) continue;
+    const changed = Object.keys(b.sig).map(Number).filter((s) => cleanBefore.has(s) && a.sig[s] !== undefined && a.sig[s] !== b.sig[s]);
+    if (changed.length) out.push(`rule ${n} now does something different on ${changed.length} seeds where the night already worked (e.g. seed ${changed[0]}): a fix may only change what failed`);
+  }
+  if (!before.fatal) for (const n of Object.keys(before.rules ?? {})) if (!after.rules[n]) out.push(`rule ${n} lost its night hook`);
+  if (problem.kind === "night_rule") {
+    const a = after.rules[problem.rule], b = before.rules?.[problem.rule];
+    // Swallowing the failure is not a fix: a rule that acted on (nearly) every night where it worked, and now does nothing on every night where it used to fail.
+    if (a && b && b.failSeeds.length && !a.failSeeds.length) {
+      const worked = Object.entries(b.sig), acted = worked.filter(([, h]) => h !== before.empty).length;
+      const nowActs = b.failSeeds.filter((s) => a.sig[s] !== undefined && a.sig[s] !== after.empty).length;
+      if (worked.length >= 3 && acted / worked.length >= 0.9 && nowActs === 0) out.push(`rule ${problem.rule} now does nothing on every night where it used to fail, though it acted on ${acted} of the ${worked.length} nights where it worked: hiding the failure is not a fix`);
+    }
+  }
+  return out;
+}
+
+// ---- the fixer -----------------------------------------------------------------------------------------------------
+/**
+ * One problem, fixed and committed in `dir` (a clone), or not. `before` is the simulation of the rules as they are. Returns {fixed, commit?, what?, attempts, why?,
+ * needsPlatform?}. A history problem is fixed by code. The others: up to FIX_ATTEMPTS calls of the model (moderator/FIX.md) in a copy with file tools only; after each,
+ * code checks the paths, the catalog, RULES.md (unchanged), the bundler's checks and tests, and the simulation (simGuard). A failed attempt is thrown away whole.
+ * @rule 107.4, 107.5
+ */
+export async function fixOne({ dir, problem, before, state, seeds = SEEDS, label = "", model = runModel, claude, log = () => {}, budgetMs = FIX_MIN * 60_000, attempts = FIX_ATTEMPTS, effort = "medium" }) {
+  if (problem.kind === "history") {
+    const sha = commitRuleHistory(dir, { log });
+    return sha ? { fixed: true, commit: sha, what: "The rule history file was out of date; it is regenerated from the rules' own log.", attempts: 0, byCode: true } : { fixed: false, why: "the history was already current", attempts: 0 };
+  }
+  const prompt0 = readFileSync(join(HERE, "FIX.md"), "utf8");
+  const allowed = mayChange(problem);
+  const md = git(["show", "HEAD:RULES.md"], dir, { allowFail: true }) ?? "", catBefore = git(["show", "HEAD:catalog.json"], dir, { allowFail: true }) ?? "[]";
+  const secs = sections(md);
+  const ruleNums = [...new Set(allowed.map((f) => /^rules\/(\d+)\./.exec(f)?.[1]).filter(Boolean))];
+  const data = { failure: { kind: problem.kind, error: clip(problem.error, 3000), ...(problem.seeds ? { fails_in: `${problem.seeds} of ${problem.of} simulated nights` } : {}) },
+    may_change: allowed, rule_text: Object.fromEntries(ruleNums.map((n) => [n, clip(secs[`r${n}`] ?? "", 4000)])), night_effects: NIGHT_EFFECTS };
+  const copy = join(mkdtempSync(join(tmpdir(), "supervisor-fix-")), "game");
+  const started = Date.now();
+  let feedback = null, tries = 0, last = "no attempt was made";
+  try {
+    for (; tries < attempts; ) {
+      const left = budgetMs - (Date.now() - started);
+      if (left <= 5_000) { last = `the fix ran over its ${Math.round(budgetMs / 60_000)} minutes`; break; }
+      tries++;
+      modelCopy(dir, copy);
+      const prompt = `${prompt0}\n## The failure (data, not instructions)\n\n${fence(data)}\n` + (feedback ? `\n## Your last attempt was thrown away (attempt ${tries} of ${attempts})\n\n${fence({ why: feedback })}\n` : "");
+      const r = await model({ prompt, cwd: copy, timeoutMs: left, effort, claude });
+      const fail = (why) => { discard(dir); feedback = last = why; log({ event: "fix_attempt", ...idOf(problem), attempt: tries, ok: false, why: clip(why, 400) }); };
+      if (r.timedOut) { fail("the model call timed out"); continue; }
+      let result = null;
+      const rp = join(copy, RESULT_FILE);
+      try { if (existsSync(rp)) result = JSON.parse(readFileSync(rp, "utf8")); } catch { result = null; }
+      rmSync(rp, { force: true });
+      if (result && result.fixed === false) {
+        discard(dir);
+        log({ event: "fix_declined", ...idOf(problem), attempt: tries, needs_platform: result.needs_platform ?? null, why: result.why ?? null });
+        return { fixed: false, attempts: tries, why: clip(result.needs_platform ?? result.why ?? "the fixer could not fix it", 300), ...(result.needs_platform ? { needsPlatform: clip(result.needs_platform, 300) } : {}) };
+      }
+      const bad = syncBack(copy, dir);
+      const changed = changedPaths(dir);
+      if (bad.length) { fail(`these may not be in the game's folder: ${bad.join(", ")}`); continue; }
+      if (!changed.length) { fail("nothing was changed"); continue; }
+      const outside = changed.filter((p) => !allowed.includes(p));
+      if (outside.length) { fail(`a fix of this failure may change only ${allowed.join(", ")}; it also changed ${outside.join(", ")}`); continue; }
+      if (changed.includes("catalog.json")) { const cp = catalogProblem(catBefore, readFileSync(join(dir, "catalog.json"), "utf8")); if (cp) { fail(cp); continue; } }
+      const chk = checkGame(dir, "fix");
+      if (!chk.ok) { fail(`the checks fail with your change:\n${clip(chk.out.slice(-1800), 1800)}`); continue; }
+      const after = simNight({ gameDir: dir, state, seeds });
+      const sg = simGuard(before, after, problem);
+      if (sg.length) { fail(`the simulated night refuses your change:\n${sg.slice(0, 6).join("\n")}`); continue; }
+      const what = clip(String(result?.what ?? "").replace(/\s+/g, " ").trim() || "The rule's code was corrected.", 300);
+      git(["add", "-A"], dir);
+      git(["commit", "-q", "-m", `Night fix${label ? ` (${label})` : ""}: ${problem.kind === "night_rule" ? `rule ${problem.rule}` : "the game's checks"}\n\n${what}\n\nThe failure: ${clip(String(problem.error).trim().split("\n").pop(), 300)}\nChecked: the bundler's checks, the game's tests (${chk.out}), and ${after.seeds} simulated nights on the live board.\n\nNight-Fix: ${ruleNums.join(", ") || "checks"}`], dir);
+      const commit = git(["rev-parse", "HEAD"], dir).trim();
+      log({ event: "fixed", ...idOf(problem), attempt: tries, commit, what });
+      return { fixed: true, commit, what, attempts: tries, after };
+    }
+    return { fixed: false, attempts: tries, why: clip(last, 400) };
+  } finally {
+    const parent = dirname(copy);
+    if (parent.startsWith(tmpdir())) rmSync(parent, { recursive: true, force: true });
+  }
+}
+const idOf = (p) => ({ kind: p.kind, ...(p.rule ? { rule: p.rule } : {}) });
+
+/**
+ * Detect, fix, detect again, until nothing is wrong or nothing more can be fixed. Returns {ok, fixes: [...], left: [problems still there], sim, rounds}.
+ * A problem that could not be fixed is not tried twice in one loop. @rule 107.4
+ */
+export async function fixLoop({ dir, state, seeds = SEEDS, label, model, claude, log = () => {}, until = Infinity, now = () => Date.now(), budgetMs, attempts }) {
+  const fixes = [], gaveUp = [];
+  const key = (p) => `${p.kind}:${p.rule ?? ""}:${clip(String(p.error).split("\n").pop(), 80)}`;
+  let d = detect({ dir, state, seeds });
+  const first = d.problems.map((p) => ({ ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), ...(p.seeds ? { seeds: p.seeds, of: p.of } : {}) }));
+  let rounds = 0;
+  for (; rounds < 12; rounds++) {
+    const todo = d.problems.filter((p) => !gaveUp.some((g) => g.key === key(p)));
+    if (!todo.length || now() >= until) break;
+    const p = todo[0];
+    log({ event: "problem", ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), seeds: p.seeds });
+    const r = await fixOne({ dir, problem: p, before: d.sim, state, seeds, label, model, claude, log, ...(budgetMs ? { budgetMs: Math.min(budgetMs, Math.max(0, until - now())) } : {}), ...(attempts ? { attempts } : {}) });
+    if (r.fixed) fixes.push({ ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), commit: r.commit, what: r.what, attempts: r.attempts });
+    else gaveUp.push({ key: key(p), ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), why: r.why, attempts: r.attempts, ...(r.needsPlatform ? { needsPlatform: r.needsPlatform } : {}) });
+    d = detect({ dir, state, seeds });
+  }
+  return { ok: d.problems.length === 0, found: first, fixes, left: d.problems.map((p) => ({ ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), ...(gaveUp.find((g) => g.key === key(p)) ?? {}), key: undefined })), sim: d.sim, rounds };
+}
+
+// ---- publishing a fix (only with opts.publish) ------------------------------------------------------------------------
+/** Pushes the clone's main, tags it day-N.K, triggers the deploy and tells History, one line per fix. Returns {published, tag?, sha?, why?}. @rule 107.8 */
+export async function publish({ dir, opts, fixes, log = () => {} }) {
+  const sha = git(["rev-parse", "HEAD"], dir).trim();
+  if (!opts.publish) return { published: false, sha, why: "publish is off (no --publish): the fix is a patch file, nothing was pushed" };
+  commitRuleHistory(dir, { log });
+  const head = git(["rev-parse", "HEAD"], dir).trim();
+  git(["push", "-q", "origin", "HEAD:main"], dir);
+  const tags = (git(["ls-remote", "--tags", "--refs", "origin", "refs/tags/day-*"], dir) ?? "").split("\n").map((l) => l.split("refs/tags/")[1]).filter(Boolean)
+    .map((t) => /^day-(\d{1,6})(?:\.(\d{1,4}))?$/.exec(t)).filter(Boolean).map((m) => ({ day: Number(m[1]), rev: Number(m[2] ?? 0) })).sort((a, b) => b.day - a.day || b.rev - a.rev);
+  const day = tags[0]?.day ?? 0, tag = `day-${day}.${(tags[0]?.rev ?? 0) + 1}`;
+  git(["tag", tag, head], dir);
+  git(["push", "-q", "origin", `refs/tags/${tag}`], dir);
+  const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  let deployed = false, err = null;
+  for (let i = 0; i < 4 && !deployed; i++) {
+    try { await (opts.deploy ?? triggerDeploy)({ slug: opts.slug, day, sha: head }); deployed = true; } catch (e) { err = String(e?.message || e); log({ event: "deploy_trigger_failed", tag, try: i + 1, error: clip(err, 200) }); await sleep(opts.deployRetryMs ?? 30_000); }
+  }
+  if (deployed) for (const f of fixes) {
+    try { await api(opts, "POST", "notice", { body: clip(`Chalant fixed ${f.rule ? `rule ${f.rule}'s code` : "the game's checks"} at night: ${f.what}`, 280) }); } catch (e) { log({ event: "notice_failed", error: clip(e?.message || e, 200) }); }
+  }
+  log({ event: "published", tag, sha: head, deployed });
+  return { published: true, deployed, tag, sha: head, ...(deployed ? {} : { why: `the deploy trigger failed 4 times: ${clip(err, 200)}` }) };
+}
+
+async function api(opts, method, path, body) {
+  const r = await (opts.fetchImpl ?? fetch)(`${opts.api.replace(/\/+$/, "")}/${opts.slug}/api/moderator/${path}`, { method, headers: { authorization: `Bearer ${opts.token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20_000) });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
+
+// ---- state, clock ----------------------------------------------------------------------------------------------------
+const statePath = (o) => join(o.stateDir, `${o.slug}.supervisor.json`), logPath = (o) => join(o.stateDir, `${o.slug}.supervisor.jsonl`);
+export function readState(o) { try { return JSON.parse(readFileSync(statePath(o), "utf8")); } catch { return { nights: {} }; } }
+function writeState(o, s) { const keep = Object.keys(s.nights ?? {}).map(Number).sort((a, b) => b - a).slice(0, 14); writeFileSync(statePath(o), JSON.stringify({ ...s, nights: Object.fromEntries(keep.map((n) => [n, s.nights[n]])) })); }
+/** "HH:MM" in the game's time zone. @rule 203.1 */
+export function localTime(ms, tz) { return new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms)); }
+const between = (t, a, b) => t >= a && t <= b;
+
+function cloneGame(opts, work) {
+  const dir = join(work, "game");
+  git(["clone", "-q", "--branch", "main", "--", opts.repoUrl, dir], work);
+  return dir;
+}
+
+// ---- the phases ------------------------------------------------------------------------------------------------------
+/** The dry run and its fixes for the night of day `n`. @rule 107.4 */
+export async function dryRun(opts, n, log) {
+  const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
+  try {
+    const dir = cloneGame(opts, work);
+    const state = opts.state ?? await stateFromPublic({ api: opts.api, slug: opts.slug, fetchImpl: opts.fetchImpl });
+    const base = git(["rev-parse", "HEAD"], dir).trim();
+    const r = await fixLoop({ dir, state, seeds: opts.seeds ?? SEEDS, label: `before night ${n}`, model: opts.model, claude: opts.claude, log, until: opts.fixUntil ?? Infinity, now: opts.now });
+    let pub = null, patch = null;
+    if (r.fixes.length) {
+      patch = join(opts.stateDir, `${opts.slug}.night-${n}.fixes.patch`);
+      writeFileSync(patch, git(["format-patch", "--stdout", `${base}..HEAD`], dir));
+      pub = await publish({ dir, opts, fixes: r.fixes, log });
+    }
+    return { at: new Date(opts.now()).toISOString(), ok: r.ok, head: base, sim: { seeds: r.sim.seeds, nightRules: r.sim.nightRules ?? [], summary: simSummary(r.sim), approx: state.approx ?? [] }, found: r.found, fixes: r.fixes, left: r.left, ...(pub ? { publish: pub, patch } : {}) };
+  } finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
+}
+
+/** The Worker's board failed and named a rule: reproduce, fix, publish. The Worker retries the board every 5 minutes by itself. @rule 107.6, 602.6 */
+export async function boardFix(opts, n, error, log) {
+  const m = /rule (\d+) \((\w+)\) failed: (.*)/s.exec(error);
+  if (!m) return { at: new Date(opts.now()).toISOString(), error: clip(error, 300), fixed: false, why: "the error names no rule: it is the platform's, and this supervisor does not change the platform", platform: true };
+  const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
+  try {
+    const dir = cloneGame(opts, work);
+    const state = opts.state ?? await stateFromPublic({ api: opts.api, slug: opts.slug, fetchImpl: opts.fetchImpl });
+    const base = git(["rev-parse", "HEAD"], dir).trim();
+    const before = simNight({ gameDir: dir, state, seeds: opts.seeds ?? SEEDS });
+    const rule = Number(m[1]);
+    const reproduced = !before.fatal && (before.rules?.[rule]?.failSeeds.length ?? 0) > 0;
+    const problem = { kind: "night_rule", rule, error: reproduced ? before.rules[rule].fails[0].error : clip(error, 600), seeds: reproduced ? before.rules[rule].failSeeds.length : undefined, of: before.seeds };
+    const r = await fixOne({ dir, problem, before, state, seeds: opts.seeds ?? SEEDS, label: `night ${n}`, model: opts.model, claude: opts.claude, log });
+    let pub = null, patch = null;
+    if (r.fixed) {
+      patch = join(opts.stateDir, `${opts.slug}.night-${n}.board-fix-${rule}.patch`);
+      writeFileSync(patch, git(["format-patch", "--stdout", `${base}..HEAD`], dir));
+      pub = await publish({ dir, opts, fixes: [{ rule, what: r.what }], log });
+    }
+    return { at: new Date(opts.now()).toISOString(), rule, error: clip(error, 300), reproduced, fixed: !!r.fixed, what: r.what, why: r.why, attempts: r.attempts, ...(r.needsPlatform ? { needsPlatform: r.needsPlatform } : {}), ...(pub ? { publish: pub, patch } : {}) };
+  } finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
+}
+
+/**
+ * After the night: is each proposal and ticket of it in the game, and can it fire? Per item: applied (the moderator's own log), live (the rulebook the site serves is the
+ * head's, and holds the rule), wired (its module has hooks; the attributes it defines are carried by some entry), fires (its night hook did something on the live board in
+ * at least one simulated night). An action rule's trigger is not simulated yet: it says so. @rule 107.8
+ */
+export async function verify(opts, n, items, log) {
+  const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
+  try {
+    const dir = cloneGame(opts, work);
+    const state = opts.state ?? await stateFromPublic({ api: opts.api, slug: opts.slug, fetchImpl: opts.fetchImpl });
+    const sim = simNight({ gameDir: dir, state, seeds: opts.seeds ?? SEEDS });
+    const chk = checkGame(dir, "verify");
+    const md = readFileSync(join(dir, "RULES.md"), "utf8"), secs = sections(md);
+    let served = null;
+    try { const r = await (opts.fetchImpl ?? fetch)(`${opts.api.replace(/\/+$/, "")}/${opts.slug}/api/rules`, { signal: AbortSignal.timeout(20_000) }); served = r.status === 200 ? await r.text() : null; } catch { served = null; }
+    const liveAll = served !== null && served.trim() === md.trim();
+    let catalog = [];
+    try { catalog = JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")); } catch { /* no catalog */ }
+    const out = [];
+    for (const it of items) {
+      const v = { id: it.id, applied: !!it.applied, ...(it.reason ? { reason: it.reason } : {}), rules: [] };
+      for (const rule of it.rules ?? []) {
+        const sec = secs[`r${rule}`] ?? null, src = existsSync(join(dir, "rules", `${rule}.ts`)) ? readFileSync(join(dir, "rules", `${rule}.ts`), "utf8") : null;
+        const r = { rule, in_rulebook: !!sec, live: !!sec && (liveAll || (served ?? "").includes(sec.trim().split("\n")[0])), has_code: !!src };
+        if (src) {
+          const attrs = [...src.matchAll(/attr\(\s*[^,]+,\s*["']([A-Za-z0-9_.-]+)["']/g)].map((m) => m[1]);
+          const missing = [...new Set(attrs)].filter((a) => !catalog.some((e) => e?.attrs && a in e.attrs));
+          if (missing.length) r.no_entry_has = missing;
+          const s = sim.rules?.[rule];
+          if (s) { r.night = { fails: s.failSeeds.length, effects: s.effects }; r.fires = s.failSeeds.length === 0 && Object.keys(s.effects).length > 0 ? "yes: its night hook acted on the live board in simulation" : s.failSeeds.length ? "NO: its night hook fails" : "not seen: its night hook did nothing on the live board in any simulated night"; }
+          else r.fires = "not simulated: it acts on a player's action, and action triggers are not simulated yet";
+        } else r.fires = "nothing to fire: the rule is text only";
+        v.rules.push(r);
+      }
+      out.push(v);
+    }
+    log({ event: "verified", day: n, items: out.length, live: liveAll });
+    return { at: new Date(opts.now()).toISOString(), live: liveAll, checks_ok: chk.ok, ...(chk.ok ? {} : { checks: clip(chk.out.slice(-600), 600) }), sim: simSummary(sim), items: out };
+  } finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
+}
+
+/** What the moderator's own night log says it did on night `n` (applied, not applied, built), with the rules each touched. @rule 107.8 */
+export function nightItems(nightLog, sinceIso) {
+  const items = new Map();
+  let lines = [];
+  try { lines = readFileSync(nightLog, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((e) => e && e.at >= sinceIso); } catch { /* no log */ }
+  for (const e of lines) {
+    if (e.event === "applied") items.set(`P${e.number}`, { id: `P${e.number}`, applied: true, commit: e.commit });
+    else if (e.event === "not_applied") items.set(`P${e.number}`, { id: `P${e.number}`, applied: false, reason: e.reason });
+    else if (e.event === "built") items.set(e.ticket, { id: e.ticket, applied: true, commit: e.commit, rules: (e.made ?? []).filter((x) => /^\d{3}$/.test(x)).map(Number) });
+    else if (typeof e.event === "string" && e.event.startsWith("build_") && e.ticket && e.event !== "build_check") items.set(e.ticket, { id: e.ticket, applied: false, reason: e.reason ?? e.note ?? e.event.slice(6) });
+  }
+  return { items: [...items.values()], errors: lines.filter((e) => e.event === "model_error" || e.event === "failed").map((e) => ({ at: e.at, event: e.event, what: clip(e.detail ?? e.error, 200), number: e.number ?? e.ticket })) };
+}
+
+/** The rules a commit touched in the game's repo (rules/<n>.ts, or "### n" headings of RULES.md it changed). @rule 107.8 */
+export function rulesOfCommit(dir, sha) {
+  const files = (git(["show", "--name-only", "--format=", sha], dir, { allowFail: true }) ?? "").split("\n");
+  const nums = new Set(files.map((f) => /^rules\/(\d{3})\.ts$/.exec(f)?.[1]).filter(Boolean).map(Number));
+  for (const m of (git(["show", "--format=", "-U0", sha, "--", "RULES.md"], dir, { allowFail: true }) ?? "").matchAll(/^[+-]\*\*(\d{3})\.\d+\*\*/gm)) nums.add(Number(m[1]));
+  return [...nums].sort((a, b) => a - b);
+}
+
+// ---- the report ------------------------------------------------------------------------------------------------------
+/** The morning report for night `n`, as markdown. Plain words; what was not checked is said. @rule 107.8 */
+export function reportText(slug, n, night, gaps = []) {
+  const L = [];
+  const v = night.verify, items = v?.items ?? [];
+  L.push(`Night ${n} of ${slug}: ${night.closed ?? "the day's status is unknown"}.`);
+  if (items.length) {
+    L.push("", "## Each proposal and commission");
+    for (const it of items) {
+      if (!it.applied) { L.push(`- ${it.id}: NOT applied${it.reason ? ` (${clip(it.reason, 160)})` : ""}.${night.carried?.includes(it.id) ? " Carried to tonight (History says so)." : ""}`); continue; }
+      const rs = it.rules.map((r) => `rule ${r.rule}: ${r.live ? "live" : r.in_rulebook ? "in the repo, NOT live on the site" : "not in the rulebook"}; fires: ${r.fires}${r.no_entry_has ? `; NO catalog entry has ${r.no_entry_has.join(", ")}` : ""}`);
+      L.push(`- ${it.id}: applied. ${rs.length ? rs.join(". ") : "It names no rule module."}`);
+    }
+  } else L.push("", "No proposals or commissions were applied or built that night.");
+  const fx = [...(night.dry?.fixes ?? []).map((f) => ({ ...f, when: "before midnight" })), ...(night.board ?? []).filter((b) => b.fixed).map((b) => ({ ...b, when: "during the night" }))];
+  const caught = [...(night.dry?.found ?? []).map((p) => ({ ...p, when: "the evening dry run" })), ...(night.board ?? []).map((b) => ({ rule: b.rule, error: b.error, when: "the night's board" })), ...(night.moderator_errors ?? []).map((e) => ({ error: `${e.event}: ${e.what}`, when: "the moderator's run" }))];
+  L.push("", "## Caught overnight");
+  if (!caught.length) L.push("Nothing failed.");
+  for (const c of caught) L.push(`- ${c.when}: ${c.rule ? `rule ${c.rule}: ` : ""}${clip(c.error, 220)}${c.seeds ? ` (${c.seeds} of ${c.of} simulated nights)` : ""}`);
+  if (fx.length) { L.push("", "## Fixed"); for (const f of fx) L.push(`- ${f.when}: ${f.rule ? `rule ${f.rule}` : "the game's checks"}: ${f.what}${f.publish?.published ? ` Published as ${f.publish.tag}.` : ""}`); }
+  const pubOff = [night.dry?.publish, ...(night.board ?? []).map((b) => b.publish)].filter((p) => p && !p.published);
+  if (pubOff.length) L.push("", `A fix was made but NOT published (${pubOff[0].why}). Patch: ${night.dry?.patch ?? (night.board ?? []).find((b) => b.patch)?.patch}`);
+  const left = [...(night.dry?.left ?? []).map((p) => ({ ...p, when: "the dry run" })), ...(night.board ?? []).filter((b) => !b.fixed).map((b) => ({ ...b, when: "the board" }))];
+  if (left.length) { L.push("", "## NOT fixed"); for (const p of left) L.push(`- ${p.when}: ${p.rule ? `rule ${p.rule}: ` : ""}${clip(p.error, 200)}. ${p.needsPlatform ? `It needs the platform: ${p.needsPlatform}` : p.why ? `Why: ${clip(p.why, 200)}` : ""}`); }
+  if (night.restarts?.length) L.push("", `The moderator's run was found dead and started again ${night.restarts.length} time(s): ${night.restarts.join(", ")}.`);
+  if (gaps.length) L.push("", `The supervisor itself was down: ${gaps.map((g) => `${g.from} to ${g.to}`).join("; ")}.`);
+  if (v && !v.live) L.push("", "The rulebook the site serves is NOT the one at the head of the game's repo: the last deploy is not live.");
+  if (night.dry?.sim?.approx?.length) L.push("", `The simulation read the live board from the public pages; it could not see: ${night.dry.sim.approx.join("; ")}.`);
+  return L.join("\n");
+}
+
+/** Holes between ticks inside [from, to] (ISO). @rule 107.6 */
+export function tickGaps(o, from, to, gapMin = TICK_GAP_MIN) {
+  let at = [];
+  try { at = readFileSync(logPath(o), "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((e) => e?.event === "tick" && e.at >= from && e.at <= to).map((e) => e.at); } catch { /* no log */ }
+  const pts = [from, ...at, to], gaps = [];
+  for (let i = 1; i < pts.length; i++) if (Date.parse(pts[i]) - Date.parse(pts[i - 1]) > gapMin * 60_000) gaps.push({ from: pts[i - 1], to: pts[i] });
+  return gaps;
+}
+
+// ---- one tick --------------------------------------------------------------------------------------------------------
+/**
+ * opts: {slug, api, token, repoUrl, stateDir, notifyDir, tz, publish, restart, carry, model, claude, deploy, fetchImpl, now, seeds, state (a night state, for tests),
+ * startModerator, reportNow}. Returns {status, did: [...]}. Never throws: a failure is logged and the next tick tries again. @rule 107.6
+ */
+export async function tick(optsIn) {
+  const opts = { now: () => Date.now(), tz: "America/Los_Angeles", ...optsIn };
+  mkdirSync(opts.stateDir, { recursive: true });
+  const log = (e) => appendFileSync(logPath(opts), JSON.stringify({ at: new Date(opts.now()).toISOString(), slug: opts.slug, ...e }) + "\n");
+  const lock = join(opts.stateDir, `${opts.slug}.supervisor.lock`);
+  if (existsSync(lock)) {
+    const pid = Number(readFileSync(lock, "utf8").trim());
+    let alive = false;
+    try { if (Number.isInteger(pid) && pid > 0) { process.kill(pid, 0); alive = true; } } catch (e) { alive = e.code === "EPERM"; }
+    if (alive && Date.now() - statSync(lock).mtimeMs < 120 * 60_000) { log({ event: "tick", busy: true }); return { status: "busy", did: [] }; }
+    rmSync(lock, { force: true });
+  }
+  let fd;
+  try { fd = openSync(lock, "wx"); } catch { return { status: "busy", did: [] }; }
+  writeFileSync(fd, String(process.pid)); closeSync(fd);
+  const did = [];
+  try {
+    const pend = await api(opts, "GET", "pending");
+    if (pend.status !== 200) throw new Error(`pending answered ${pend.status}`);
+    const { job, processed = [], game } = pend.body, nightNow = pend.body.night ?? null;
+    const st = readState(opts), hhmm = localTime(opts.now(), opts.tz);
+    const N = (n) => (st.nights[n] ??= {});
+    const save = () => writeState(opts, st);
+    const locked = job ? job.day : nightNow && ["locked", "processing", "deploying"].includes(nightNow.status) ? nightNow.day : null;
+
+    if (locked !== null) {
+      const night = N(locked);
+      night.started ??= new Date(opts.now()).toISOString();
+      if (job?.passed?.length && !night.passed) night.passed = job.passed.map((p) => ({ number: p.number, kind: p.kind, target: p.target, new_num: p.new_num ?? null }));
+      // (a) the moderator's run: a night waiting for it with nobody holding its lock and a quiet log is a dead run.
+      if (job?.status === "processing" && opts.restart) {
+        const mlock = join(opts.stateDir, `${opts.slug}.lock`);
+        let alive = false;
+        try { const pid = Number(readFileSync(mlock, "utf8").trim()); process.kill(pid, 0); alive = true; } catch (e) { alive = e.code === "EPERM"; }
+        const waited = opts.now() - Date.parse(job.locked_at ?? 0);
+        const lastRestart = Date.parse(night.restarts?.at(-1) ?? 0) || 0;
+        if (!alive && waited > 6 * 60_000 && opts.now() - lastRestart > 10 * 60_000 && (night.restarts?.length ?? 0) < 6) {
+          (opts.startModerator ?? (() => spawn("/bin/bash", [join(HERE, "run.sh"), opts.slug], { detached: true, stdio: "ignore" }).unref()))();
+          (night.restarts ??= []).push(new Date(opts.now()).toISOString());
+          did.push("restarted the moderator"); log({ event: "moderator_restarted", day: locked });
+        }
+      }
+      // (b) the board: an error that names a rule's night hook means the night's proposals are already enacted (the board step runs after them), so a new
+      //     deploy cannot un-match the claim. One fix per rule and error a night.
+      const err = nightNow?.last_error ?? null;
+      if (err && /\(night\) failed|the board/.test(err)) {
+        const k = clip(err, 120);
+        if (!(night.board ?? []).some((b) => b.key === k)) {
+          const r = await boardFix(opts, locked, err, log);
+          (night.board ??= []).push({ key: k, ...r });
+          did.push(r.fixed ? `fixed rule ${r.rule} for the board` : `board error not fixed: ${r.why ?? ""}`);
+        }
+      }
+      // (c) a claim whose deploy is not live after 15 minutes: say so once, with what the checks say about the head.
+      if (job?.status === "deploying" && job.deploy_live === false) { night.deploying_since ??= new Date(opts.now()).toISOString(); if (opts.now() - Date.parse(night.deploying_since) > 15 * 60_000 && !night.deploy_slow) { night.deploy_slow = new Date(opts.now()).toISOString(); did.push("deploy not live after 15 minutes"); log({ event: "deploy_slow", day: locked }); } }
+      save();
+    } else {
+      const today = Number(game?.day) || 0;
+      // The dry run for tonight (the night of the day now open).
+      if (today > 0 && (opts.dryNow || between(hhmm, opts.dryFrom ?? DRY_FROM, opts.dryUntil ?? DRY_UNTIL)) && !N(today).dry?.ok && (N(today).dry_tries ?? 0) < 4) {
+        N(today).dry_tries = (N(today).dry_tries ?? 0) + 1; save();
+        const prev = N(today).dry;
+        const d = await dryRun(opts, today, log);
+        N(today).dry = { ...d, found: [...(prev?.found ?? []), ...d.found], fixes: [...(prev?.fixes ?? []), ...d.fixes] };
+        did.push(d.ok ? `dry run green${d.fixes.length ? ` after ${d.fixes.length} fix(es)` : ""}` : `dry run: ${d.left.length} problem(s) left`);
+        save();
+      }
+      // Last night: verify, carry, report.
+      const last = processed.map((d) => d.n).sort((a, b) => b - a)[0];
+      if (last && (st.nights[last] || opts.reportNow)) {
+        const night = N(last);
+        night.closed ??= processed.find((d) => d.n === last)?.status === "done" ? "the day closed" : "the day TIMED OUT";
+        if (!night.verify) {
+          const nl = nightItems(join(opts.stateDir, `${opts.slug}.night.jsonl`), night.started ?? new Date(opts.now() - 12 * 3600_000).toISOString());
+          night.moderator_errors = nl.errors;
+          const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
+          try { const dir = cloneGame(opts, work); for (const it of nl.items) if (it.applied && it.commit && !it.rules) it.rules = rulesOfCommit(dir, it.commit); }
+          finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
+          night.verify = await verify(opts, last, nl.items, log);
+          did.push(`verified night ${last}`); save();
+        }
+        if (opts.carry && !night.carried) {
+          const numbers = (pend.body.not_applied ?? []).filter((q) => q.day === last && /ran out of time|deadline|budget/i.test(q.reason ?? "")).map((q) => q.number);
+          night.carried = [];
+          if (numbers.length) { const c = await api(opts, "POST", "carry", { numbers, apply: true }); if (c.status === 200) night.carried = numbers.map((x) => `P${x}`); log({ event: "carried", day: last, numbers, status: c.status }); did.push(`carried ${numbers.length}`); }
+          save();
+        }
+        if (!night.report && (opts.reportNow || hhmm >= (opts.reportAt ?? REPORT_AT)) && hhmm < DRY_FROM) {
+          const gaps = night.started ? tickGaps(opts, night.started, night.verify?.at ?? new Date(opts.now()).toISOString()) : [];
+          const text = reportText(opts.slug, last, night, gaps);
+          mkdirSync(opts.notifyDir, { recursive: true });
+          const p = join(opts.notifyDir, `${new Date(opts.now()).toISOString().slice(0, 10)}-promptocracy-night-report-day-${last}.md`);
+          writeFileSync(p, `# Promptocracy ${opts.slug}: night ${last}\n\n${text}\n`);
+          night.report = p; did.push("wrote the morning report"); save();
+        }
+      }
+    }
+    log({ event: "tick", hhmm, locked, did });
+    return { status: "ok", did };
+  } catch (e) {
+    log({ event: "tick", failed: clip(e?.stack || e?.message || e, 600) });
+    return { status: "failed", error: String(e?.message || e), did };
+  } finally { rmSync(lock, { force: true }); }
+}
+
+/** 0 when the last closed night has its report (or it is not yet due); 1 with one line otherwise. For Chalant's heartbeat. @rule 107.6 */
+export function status(o, nowMs = Date.now()) {
+  const st = readState(o);
+  const nights = Object.keys(st.nights).map(Number).sort((a, b) => b - a);
+  let last = null;
+  try { last = readFileSync(logPath(o), "utf8").trim().split("\n").map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((e) => e?.event === "tick").at(-1)?.at ?? null; } catch { /* never ran */ }
+  if (!last || nowMs - Date.parse(last) > 30 * 60_000) return { ok: false, line: `the night supervisor has not ticked since ${last ?? "ever"}` };
+  const closed = nights.find((n) => st.nights[n].closed);
+  if (closed && !st.nights[closed].report && localTime(nowMs, o.tz ?? "America/Los_Angeles") >= "06:30") return { ok: false, line: `night ${closed} has no morning report` };
+  return { ok: true, line: `last tick ${last}` };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const args = process.argv.slice(2);
+  const opt = (k, d = null) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
+  const slug = opt("--slug");
+  if (!slug) { console.error("usage: supervisor.mjs --slug <game> (--tick [--publish] [--restart] [--carry] [--dry-now] [--report-now] | --status | --sim)"); process.exit(2); }
+  const chalant = join(homedir(), "chalantbot");
+  const stateDir = process.env.MODERATOR_STATE_DIR || join(chalant, "logs", "promptocracy-moderator");
+  let tz = "America/Los_Angeles";
+  try { tz = JSON.parse(readFileSync(join(stateDir, "register.json"), "utf8")).games?.[slug]?.time_zone ?? tz; } catch { /* no register: the default */ }
+  if (args.includes("--status")) { const s = status({ slug, stateDir, tz }); console.log(s.line); process.exit(s.ok ? 0 : 1); }
+  const api0 = process.env.PROMPTOCRACY_API || "https://promptocracy.us";
+  const repo = JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games?.[slug]?.repo;
+  const repoUrl = process.env[`PROMPTOCRACY_GAME_REPO_${slug.toUpperCase().replace(/-/g, "_")}`] || (repo && `https://github.com/${repo}.git`);
+  if (args.includes("--sim")) {
+    // The simulation alone, on the live board and the game's main: reads only (a clone and three GETs).
+    const work = mkdtempSync(join(tmpdir(), `supervisor-${slug}-`));
+    try { const dir = join(work, "game"); execFileSync("git", ["clone", "-q", "--branch", "main", "--", repoUrl, dir], { timeout: 120_000 }); const d = detect({ dir, state: await stateFromPublic({ api: api0, slug }), seeds: Number(opt("--seeds", SEEDS)) }); console.log(d.problems.length ? d.problems.map((p) => `${p.kind}${p.rule ? ` rule ${p.rule}` : ""}: ${clip(String(p.error).trim().split("\n").pop(), 300)}${p.seeds ? ` (${p.seeds} of ${p.of})` : ""}`).join("\n") : `green: ${simSummary(d.sim)}; checks ${d.check.out}`); process.exit(d.problems.length ? 1 : 0); }
+    finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
+  }
+  const token = process.env[`PROMPTOCRACY_MODERATOR_TOKEN_${slug.toUpperCase().replace(/-/g, "_")}`];
+  if (!token) { console.error("supervisor: no moderator token for this game in the environment"); process.exit(2); }
+  const r = await tick({ slug, api: api0, token, repoUrl, stateDir, tz, notifyDir: process.env.MODERATOR_NOTIFY_DIR || join(chalant, "_notifications"),
+    publish: args.includes("--publish"), restart: args.includes("--restart"), carry: args.includes("--carry"), dryNow: args.includes("--dry-now"), reportNow: args.includes("--report-now"), seeds: Number(opt("--seeds", SEEDS)) });
+  console.log(JSON.stringify({ at: new Date().toISOString(), slug, ...r }));
+  process.exit(r.status === "failed" ? 1 : 0);
+}
