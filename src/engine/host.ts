@@ -166,7 +166,9 @@ const rngOf = (env: Env, game: any, what: string) => rngFor(env.DEV_MODE === "1"
 // A context with no board in it: enough for the questions the turn guard asks (may this player move at all?).
 /** `me` is the acting player's row, so a rule can see their state (rule 603.1). @rule 202.2, 603.1 */
 export function lightContext(game: any, today?: Today, me?: PlayerRow) {
-  return makeContext({ day: game.day || null, now: nowIso(), settings: gameSettings(game), turn: turnOf(game, today), players: me ? playersOf([me]) : [] });
+  // The bundled catalog is in memory (no query), so the light context carries it: a rule that answers only while an entry exists (703.4, Rickshaw 207's
+  // Notes, 507's stinky tiles) reads ctx.catalog here as on the board. Without it such a rule saw an empty catalog and refused every player (2026-12-02).
+  return makeContext({ day: game.day || null, now: nowIso(), settings: gameSettings(game), turn: turnOf(game, today), players: me ? playersOf([me]) : [], catalog: catalogOf(game) });
 }
 
 // The full context for a move or a spawn: the settings, every piece and every charted tile.
