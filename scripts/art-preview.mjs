@@ -23,10 +23,11 @@ export function sizeOf(attrs) {
 
 /**
  * items: [{id, name, kind, scale, size, file, verdict, reason}] (file = the staged picture); house: {id, name, size, scale, file} or null (the game's House, as a size
- * reference: from its catalog entry, fetched from the public art route; null when the game has none). Returns {<id>: {files, lines}}; throws with the page's
+ * reference: from its catalog entry, fetched from the public art route; null when the game has none). `sheet` also writes ONE comparison sheet of every item side by side at
+ * its class size (`out`/comparison-sheet.png). Returns {<id>: {files, lines}} (and `__sheet: {file, lines}` with a sheet); throws with the page's
  * error when the browser step fails. Writes only inside `out`.
  */
-export function renderPreviews({ items, house = null, out, slug = "game", python = previewPython() }) {
+export function renderPreviews({ items, house = null, out, slug = "game", sheet = false, python = previewPython() }) {
   if (!items.length) return {};
   for (const m of [...items, ...(house ? [house] : [])]) if (!/^[A-Za-z0-9_-]{1,12}$/.test(String(m.id))) throw new Error(`a preview id must be letters, digits, _ or - (got ${JSON.stringify(m.id)})`);   // it becomes part of a file name
   mkdirSync(out, { recursive: true });
@@ -41,7 +42,7 @@ export function renderPreviews({ items, house = null, out, slug = "game", python
       if (r.png && r.stance) { cutFile = join(work, `${m.id}.cut.png`); writeFileSync(cutFile, Buffer.from(r.png)); }
       return { ...m, hash: sha(bytes), cutFile, stance: cutFile ? r.stance : null, cutState: r.state };
     };
-    const manifest = { out: resolve(out), slug, items: items.map(withHash), house: house ? withHash(house) : null };
+    const manifest = { out: resolve(out), slug, sheet: !!sheet, items: items.map(withHash), house: house ? withHash(house) : null };
     const mf = join(work, "manifest.json");
     writeFileSync(mf, JSON.stringify(manifest));
     const r = spawnSync(python, [join(HERE, "art-preview.py"), mf], { encoding: "utf8", timeout: 180_000, maxBuffer: 10 * 1024 * 1024 });

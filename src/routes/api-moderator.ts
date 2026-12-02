@@ -26,6 +26,7 @@
 //                                                once); the enactment follows it (107.2). builds (a game whose rules have 803.2): one
 //                                                outcome per Building ticket, src/lib/builds.js readBuilds; none for a ticket that isn't.
 //   POST /<slug>/api/moderator/catalog-art  {entry: {id, name, kind, madeBy, attrs}, force?}: draws ONE catalog entry that has no drawing (rule 701.6), awaited; answers {id, key, prompt, look, verdict, reason, existing}
+//   POST /<slug>/api/moderator/catalog-art-classify  {entry: {id, name, kind, madeBy, attrs}}: the size class (tiny..huge) of an entry that is ALREADY drawn (a text-model call, nothing drawn, nothing stored); answers {id, scale}
 //   GET  /<slug>/api/moderator/catalog-art/<id>  the stored picture of a drawn catalog entry (bytes), to look at it before it is committed
 //   GET  /<slug>/api/moderator/carry?numbers=20,27,28    what putting those not-applied proposals back to passed would do (each one's check, and a renumber of a new rule whose number is taken)
 //   POST /<slug>/api/moderator/carry   {numbers, apply?}  puts them back to passed so the next night applies them first, no new vote (src/lib/carry.js); dry run unless apply: true
@@ -33,7 +34,7 @@
 //   GET pending's job also lists `builds` there: every Building ticket in queue order (src/lib/builds.js pendingBuilds).
 import { KEEP_STATES, keepNewest, unkeptTickets } from "../lib/art";
 import { ensureCut, uncut } from "../lib/art-cuts";
-import { catalogArt, catalogArtPicture } from "../lib/catalog-art";
+import { catalogArt, catalogArtPicture, catalogClassify } from "../lib/catalog-art";
 import { cutCandidates } from "../lib/cut-sweep";
 import { catalogFor } from "./api-catalog";
 import { publicEntriesFor } from "../lib/pending-entries";
@@ -413,6 +414,8 @@ export const keepDrawings = async (ctx: Ctx) => {
 
 /** Draws one catalog entry that has no drawing (the night's catalog-art pass, scripts/catalog-art.mjs): src/lib/catalog-art.ts. @rule 701.6 */
 export const catalogArtRoute = async (ctx: Ctx) => (await authorized(ctx)) ? catalogArt(ctx) : unauthorized();
+/** The size class of an already drawn entry (`scripts/catalog-art.mjs --classify`): src/lib/catalog-art.ts. @rule 701.6 */
+export const catalogClassifyRoute = async (ctx: Ctx) => (await authorized(ctx)) ? catalogClassify(ctx) : unauthorized();
 /** The stored picture of a drawn catalog entry, for looking at it before it is committed. @rule 701.6 */
 export const catalogArtPictureRoute = async (ctx: Ctx) => (await authorized(ctx)) ? catalogArtPicture(ctx, String(ctx.params.id ?? "")) : unauthorized();
 

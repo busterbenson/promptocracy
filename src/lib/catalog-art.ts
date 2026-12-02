@@ -8,7 +8,7 @@ import { artCostMicro, artKey, isNano, DRAWING_STALE_MS, REWRITE_MODEL, REWRITE_
 import { CHECK_FAILED, CUT_JUDGED, makePicture, modelOf, overBudget } from "./art";
 import { CUT_FAILED, ensureCut } from "./art-cuts";
 import { callModel, logCall } from "./agent";
-import { MADE_BY, WRITE_SCHEMA, WRITE_SYSTEM, fallbackPrompt, readEntry, readWritten, writeAsk } from "./catalog-art.js";
+import { CLASSIFY_SCHEMA, CLASSIFY_SYSTEM, MADE_BY, WRITE_SCHEMA, WRITE_SYSTEM, classifyAsk, fallbackPrompt, readClass, readEntry, readWritten, writeAsk } from "./catalog-art.js";
 import { clockNow, timeZoneOf } from "./day";
 import { sizeClassOf } from "../../public/js/size-class.js";
 import { Ctx, Env, json, nowIso, readJson } from "./util";
@@ -121,4 +121,34 @@ export async function catalogArtPicture(ctx: Ctx, id: string): Promise<Response>
   const type = o?.httpMetadata?.contentType;
   if (!o || !type) return json({ error: "No drawing for that entry." }, 404);
   return new Response(o.body, { headers: { "content-type": type, "cache-control": "private, no-store", "content-security-policy": "default-src 'none'; sandbox" } });
+}
+
+/**
+ * POST /<slug>/api/moderator/catalog-art-classify {entry: {id, name, kind, madeBy, attrs}}: the size class of an entry that is ALREADY drawn (art gates,
+ * `scripts/catalog-art.mjs --classify`). One call to the cheapest model (the writer's model and size rubric, `classifyAsk`, logged `art_scale`, counted in the
+ * month's budget); nothing is drawn and nothing is stored: no catalog_art row, no picture, no table. Answers {id, scale}. Only a structure or a creature is
+ * classified (the board sizes nothing else by class). 503 over the month's budget, 502 when the model gave no class (the caller asks again or leaves the entry
+ * as it is). Bearer-token only. @rule 701.6
+ */
+export async function catalogClassify(ctx: Ctx): Promise<Response> {
+  const { env } = ctx, game = ctx.data.game!;
+  const read = readEntry((await readJson(ctx.request))?.entry);
+  if (read.error) return json({ error: read.error }, 400);
+  const e: Entry = read.entry;
+  if (e.kind !== "structure" && e.kind !== "creature") return json({ error: "only a structure or a creature has a size class" }, 400);
+  const nowMs = await clockNow(env), tz = timeZoneOf(game);
+  if (await overBudget(env, game, tz, nowMs)) return json({ error: "The game is over its month's model budget; nothing was asked." }, 503);
+  const t0 = Date.now();
+  let scale: string | null = null, reason = "error";
+  if (env.ART_PROMPT_STUB === "fail") reason = "stub fail";
+  else if (env.ART_STUB && env.ART_CHECK_STUB !== "model") scale = "medium";   // the tests' stand-in, as writeFor's
+  else {
+    let r;
+    try { r = await callModel(env, { model: REWRITE_MODEL, maxTokens: 500, effort: "low", timeoutMs: REWRITE_TIMEOUT_MS, schema: CLASSIFY_SCHEMA, system: CLASSIFY_SYSTEM, messages: [{ role: "user", content: classifyAsk({ kind: e.kind, name: e.name, attrs: e.attrs, source: await sourceOf(env, game, e.madeBy) }) }] }); } catch { r = null; }
+    const ok = !!r && r.ok;
+    await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art_scale", model: REWRITE_MODEL, outcome: ok ? "ok" : "failed", ms: r ? r.ms : Date.now() - t0, ...(!ok ? { reason: r && !r.ok ? r.reason : "error" } : {}), usage: r ? r.usage : undefined });
+    if (r && r.ok) { scale = readClass(r.text); reason = "not a size class"; } else if (r && !r.ok) reason = String(r.reason ?? "error");
+  }
+  if (!scale) return json({ error: `The model gave no size class (${reason}).`, id: e.id }, 502);
+  return json({ id: e.id, scale });
 }

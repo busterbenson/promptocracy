@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
 import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
 import { checkRulebook, interpretedTags } from "../src/engine/rulesmd.js";
-import { catalogArtPass, entryToSend, lackingArt, reportOf } from "./catalog-art.mjs";
+import { applyClasses, catalogArtPass, classifyPass, entryToSend, lackingArt, lackingScale, reportOf } from "./catalog-art.mjs";
 import { run as backfill } from "../scripts/catalog-art.mjs";
 import { HISTORY_FILE, checkRuleHistory, generateRuleHistory } from "../scripts/rule-history.mjs";
 import { readHistory } from "../src/lib/rule-history.js";
@@ -118,6 +118,9 @@ async function fakeWorker(state) {
     let body = "";
     for await (const c of req) body += c;
     const send = (code, o) => { res.statusCode = code; res.setHeader("content-type", "application/json"); res.end(J(o)); };
+    // a drawing the game has bundled, from its public art route (no token: the House, and the drawings the classify previews are made from)
+    const pub = /^\/g\/art\/([0-9a-f]{64})$/.exec(req.url);
+    if (req.method === "GET" && pub) { (state.publicGets ??= []).push(pub[1]); if (state.publicStatus?.(pub[1])) { res.statusCode = state.publicStatus(pub[1]); return res.end(); } res.setHeader("content-type", "image/png"); return res.end(Buffer.from(`PNG:${pub[1].slice(0, 12)}`)); }
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { error: "Not authorized." });
     if (req.method === "GET" && req.url === "/g/api/moderator/pending") { gets++; if (state.rulings && state.job?.status === "deploying" && !state.stayLocked) {
       // The site's side of a night with rulings: live once polled (unless the deploy fails), held while claimed rulings are unposted, unlocked after a few polls whatever (its backstop).
@@ -150,6 +153,8 @@ async function fakeWorker(state) {
     }
     // the Worker's catalog-art route (rule 701.6): state.catalogArt(entry, nth) answers {status, body}; every request is kept in state.artCalls
     if (req.method === "POST" && req.url === "/g/api/moderator/catalog-art") { const b = JSON.parse(body); (state.artCalls ??= []).push(b); const r = state.catalogArt?.(b.entry, state.artCalls.length) ?? { status: 404, body: {} }; return send(r.status, r.body); }
+    // the Worker's classify route (art gates): state.classify(entry, nth) answers {status, body}; every request is kept in state.classifyCalls
+    if (req.method === "POST" && req.url === "/g/api/moderator/catalog-art-classify") { const b = JSON.parse(body); (state.classifyCalls ??= []).push(b); const r = state.classify?.(b.entry, state.classifyCalls.length) ?? { status: 404, body: {} }; return send(r.status, r.body); }
     const pic = /^\/g\/api\/moderator\/catalog-art\/([ICTSF]\d+)$/.exec(req.url);
     if (req.method === "GET" && pic) { state.pictureGets = [...(state.pictureGets ?? []), pic[1]]; res.setHeader("content-type", "image/png"); return res.end(Buffer.from(`PNG:${pic[1]}`)); }
     send(404, {});
@@ -1586,6 +1591,68 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
   const st2 = JSON.parse(readFileSync(join(repo2.base, "state", "g.state.json"), "utf8"));
   check("catalog art script: a deploy that cannot be triggered stays pending for the moderator's next run (written in its state), the commit and the tag are pushed anyway, and it says so", failed.deployed === false && /503/.test(failed.deployError) && st2.pendingDeploy?.tag === "day-1.1" && g(["rev-parse", "day-1.1^{commit}"], repo2.bare).trim() === failed.sha, J([failed, st2]));
   await w.stop(); await w2.stop();
+}
+// --classify (art gates): the size class of entries that are already drawn: asked once, looked at (previews + one sheet), then published exactly as staged
+{
+  const drawnEntry = (id, name, kind, extra = {}) => ({ id, name, kind, attrs: kind === "structure" ? { size: "1x1" } : {}, madeBy: "P5", art: { saved: [{ key: KEY(name) }], default: KEY(name) }, ...extra });
+  const HOUSE = drawnEntry("S1", "House", "structure", { attrs: { size: { w: 2, h: 2 } } });
+  const cat0 = [{ id: "C1", name: "Blob", kind: "creature", attrs: {} }, HOUSE, drawnEntry("S2", "Treasure Chest", "structure"), drawnEntry("S3", "Flower", "structure"), drawnEntry("C2", "Cat", "creature"), drawnEntry("C3", "Wolf", "creature", { art: { saved: [{ key: KEY("Wolf") }], default: KEY("Wolf"), scale: "large" } }), drawnEntry("I1", "Cloak", "item"), { id: "S4", name: "Wall", kind: "structure", attrs: { size: "1x1" }, madeBy: "P6" }];
+  const seed = () => { const repo = gameRepo(), sd = join(repo.base, "seed4"); g(["clone", "-q", repo.bare, sd], repo.base); writeFileSync(join(sd, "catalog.json"), `${J(cat0, null, 2)}\n`); g(["add", "-A"], sd); g(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "earlier nights"], sd); g(["push", "-q", "origin", "main"], sd); g(["tag", "day-1"], sd); g(["push", "-q", "origin", "day-1"], sd); return { repo, sd }; };
+  const { repo, sd } = seed(), CLASSES = { S1: "medium", S2: "small", S3: "tiny", C2: "small" };
+  const state = { job: null, classify: (e) => (e.id === "C2" && !state.catOk ? { status: 502, body: { error: "The model gave no size class (not a size class)." } } : { status: 200, body: { id: e.id, scale: CLASSES[e.id] } }) }, w = await fakeWorker(state);
+  const stateDir = join(repo.base, "state"), deploys = [], previewCalls = [], head0 = g(["rev-parse", "main"], repo.bare).trim();
+  const go = (o = {}) => backfill({ slug: "g", api: w.api, token: TOKEN, repoUrl: repo.bare, stateDir, classify: true, preview: (x) => { previewCalls.push(x); return { ...Object.fromEntries(x.items.map((m) => [m.id, { files: [join(x.out, `${m.id}-390-light.png`)], lines: [`${m.name}: stub`] }])), ...(x.sheet ? { __sheet: { file: join(x.out, "comparison-sheet.png"), lines: [] } } : {}) }; }, deploy: async (d) => { deploys.push(d); }, ...o });
+  check("classify: only a drawn structure or creature with no class is a candidate (not the Blob with no drawing, not the Wolf that has a class, not an item, not a structure with no drawing)", J(lackingScale(cat0).map((e) => e.id)) === J(["S1", "S2", "S3", "C2"]));
+  const dry = await go();
+  check("classify: the dry run lists them, asks the Worker nothing, writes nothing", J(dry.would.map((e) => e.id)) === J(["S1", "S2", "S3", "C2"]) && (state.classifyCalls ?? []).length === 0 && g(["rev-parse", "main"], repo.bare).trim() === head0 && !existsSync(stateDir));
+  const stage = join(repo.base, "classify-stage");
+  const st = await go({ apply: true, stage });
+  const rec = JSON.parse(readFileSync(join(stage, "classes.json"), "utf8"));
+  check("classify: --apply --stage asks once per candidate (the entry's identity and attrs only), writes NOTHING to the game (no commit, no tag, no deploy), and saves DIR/classes.json and the state record with each class and the drawing key it was judged for", J(state.classifyCalls.map((c) => c.entry.id)) === J(["S1", "S2", "S3", "C2"]) && state.classifyCalls.every((c) => J(Object.keys(c.entry).sort()) === J(["attrs", "id", "kind", "madeBy", "name"])) && st.staged === true && !st.commit && deploys.length === 0 && g(["rev-parse", "main"], repo.bare).trim() === head0 && J(rec.classes.map((c) => [c.id, c.scale, c.key])) === J([["S1", "medium", KEY("House")], ["S2", "small", KEY("Treasure Chest")], ["S3", "tiny", KEY("Flower")]]) && readFileSync(join(stateDir, "g.classify-staged.json"), "utf8") === readFileSync(join(stage, "classes.json"), "utf8"), J([st.classified, rec]));
+  check("classify: an entry the Worker could not classify (C2, a 502) is reported and left out of the staged classes", st.failed.length === 1 && st.failed[0].id === "C2" && /no size class/.test(st.failed[0].error), J(st.failed));
+  const pv = previewCalls[0];
+  check("classify: the previews are made at the PROPOSED class (the picture saved from the public art route, the House shown at its own proposed class) and ask for ONE comparison sheet", previewCalls.length === 1 && pv.sheet === true && J(pv.items.map((m) => [m.id, m.scale])) === J([["S1", "medium"], ["S2", "small"], ["S3", "tiny"]]) && pv.items.every((m) => /^PNG:/.test(readFileSync(m.file, "utf8"))) && pv.house?.id === "S1" && pv.house.scale === "medium" && st.previews.__sheet.file === join(stage, "previews", "comparison-sheet.png") && state.publicGets.includes(KEY("House")), J([pv.items, pv.house, st.previews, state.publicGets]));
+  const nb = await go({ apply: true, stage: join(repo.base, "classify-nb"), preview: () => { throw new Error("no browser here"); } });
+  check("classify: a preview step that cannot run never loses the staged classes: classes.json is written, the error is on the result, nothing is committed; but nothing is REMEMBERED for the plain publish (nobody saw the sheet), an older record is replaced by an empty one, and publishing them takes --classes", /no browser here/.test(nb.previewError) && JSON.parse(readFileSync(join(repo.base, "classify-nb", "classes.json"), "utf8")).classes.length === 3 && !nb.commit && JSON.parse(readFileSync(join(stateDir, "g.classify-staged.json"), "utf8")).classes.length === 0);
+  await go({ apply: true, stage });   // staged again, with a sheet: remembered
+  // S3's drawing is redrawn between staging and publishing: its staged class was judged for another picture and is left out
+  const w2 = join(repo.base, "work2"); g(["clone", "-q", repo.bare, w2], repo.base);
+  const cur = JSON.parse(readFileSync(join(w2, "catalog.json"), "utf8")); cur.find((e) => e.id === "S3").art = { saved: [{ key: KEY("Flower redrawn") }], default: KEY("Flower redrawn") };
+  writeFileSync(join(w2, "catalog.json"), `${J(cur, null, 2)}\n`); g(["add", "-A"], w2); g(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "S3 redrawn"], w2); g(["push", "-q", "origin", "main"], w2);
+  const asked = state.classifyCalls.length;
+  const pub = await go({ apply: true });
+  const cat = catalogOn(repo.bare), body = g(["log", "-1", "--format=%B", "main~" + (pub.historyCommit ? 1 : 0)], repo.bare);
+  check("classify: --apply --classify publishes exactly the staged classes with NO second ask: S1 and S2 get art.scale, nothing else in their entries changes, S3 (its drawing changed since) is left out and says why, the Wolf's own class stands", state.classifyCalls.length === asked && J(pub.applied.map((a) => [a.id, a.scale])) === J([["S1", "medium"], ["S2", "small"]]) && J(pub.stale.map((x) => x.id)) === J(["S3"]) && cat.find((e) => e.id === "S1").art.scale === "medium" && cat.find((e) => e.id === "S2").art.scale === "small" && cat.find((e) => e.id === "S3").art.scale === undefined && cat.find((e) => e.id === "S1").art.default === KEY("House") && cat.find((e) => e.id === "C3").art.scale === "large" && cat.find((e) => e.id === "C2").art.scale === undefined, J([pub, cat.map((e) => [e.id, e.art?.scale])]));
+  check("classify: it is its own commit carrying the Catalog-Art trailer (the reconcile takes it off before it reverts an older commit), then the tag day-1.1 on the head with the rule history before it, and the deploy is asked for that commit", /^Catalog art: size classes S1, S2$/m.test(body) && /^Catalog-Art: S1,S2$/m.test(body) && pub.tag === "day-1.1" && g(["rev-parse", "day-1.1^{commit}"], repo.bare).trim() === g(["rev-parse", "main"], repo.bare).trim() && deploys.length === 1 && deploys[0].sha === pub.sha, J([body, pub.tag, deploys]));
+  const again = await go();
+  check("classify: after it, the dry run lists only what still lacks a class (S3 and C2)", J(again.would.map((e) => e.id)) === J(["S3", "C2"]));
+  writeFileSync(join(repo.base, "null.json"), "null");
+  const nul = await go({ apply: true, classesFile: join(repo.base, "null.json") }).catch((e) => e);
+  check("classify: a classes file that is not {slug, classes: [...]} is a clear error", nul instanceof Error && /not a staged classes file/.test(nul.message));
+  const none = await go({ apply: true, classesFile: join(repo.base, "nothing.json") }).catch((e) => e);
+  check("classify: publishing with nothing staged is an error that says how to stage, and commits nothing", none instanceof Error && /no staged classes/.test(none.message) && /--stage/.test(none.message));
+  // a class whose picture cannot be read is NOT staged (nobody would have looked at it); a stage replaces the staged set, even with none
+  {
+    state.catOk = true; state.publicStatus = (h) => (h === KEY("Cat") ? 404 : 0);
+    const sd2 = join(repo.base, "state2"), st2 = await go({ apply: true, stage: join(repo.base, "classify-stage2"), stateDir: sd2 });
+    const rec2 = JSON.parse(readFileSync(join(repo.base, "classify-stage2", "classes.json"), "utf8")), state2 = JSON.parse(readFileSync(join(sd2, "g.classify-staged.json"), "utf8"));
+    check("classify: a class whose picture could not be read (the public art route 404s for the Cat) is reported as NOT staged and is in neither classes.json nor the state record, so a publish cannot commit what no sheet showed; the others are staged", J(rec2.classes.map((c) => c.id)) === J(["S3"]) && J(state2.classes.map((c) => c.id)) === J(["S3"]) && st2.failed.some((f) => f.id === "C2" && /NOT staged/.test(f.error)) && J(previewCalls.at(-1).items.map((m) => m.id)) === J(["S3"]), J([rec2, st2.failed]));
+    state.publicStatus = null;
+    await go({ apply: true, stage: join(repo.base, "classify-stage3"), stateDir: sd2, only: ["X9"] });
+    const none2 = await go({ apply: true, stateDir: sd2 });
+    check("classify: a later stage that classifies nothing REPLACES the staged set, so a plain --apply --classify afterwards commits nothing (not the earlier stage's classes)", JSON.parse(readFileSync(join(sd2, "g.classify-staged.json"), "utf8")).classes.length === 0 && none2.applied.length === 0 && !none2.commit);
+    const bad = join(repo.base, "w-bad"); mkdirSync(bad); writeFileSync(join(bad, "catalog.json"), "{not json");
+    check("classify: an unreadable catalog.json is an error on the dry run too (not a result with no `would`)", /could not be read/.test((await classifyPass({ dir: bad, call: async () => ({}), dryRun: true })).error ?? ""));
+  }
+  // the pure parts
+  const dir = join(repo.base, "w3"); g(["clone", "-q", repo.bare, dir], repo.base);
+  const mixed = applyClasses({ dir, staged: [null, 5, { id: "S9", key: "x", scale: "tiny" }], git: g, check: () => ({ ok: true }) });
+  check("classify: a staged entry that is not an object is left out and listed (it does not throw)", !mixed.commit && J(mixed.stale.map((x) => x.why)) === J(["not an entry", "not an entry", "the entry is gone"]));
+  const refused = applyClasses({ dir, staged: [{ id: "S3", key: KEY("Flower redrawn"), scale: "tiny" }], git: (a, cwd) => g(["-c", "user.name=t", "-c", "user.email=t@t", ...a], cwd), check: () => ({ ok: false, out: "the catalog failed a check" }) });
+  check("classify: a failed check puts catalog.json back and commits nothing; a staged class that is not a class, an entry that is gone and a kind with no class are each left out with a reason", !refused.commit && /refused/.test(refused.error) && J(JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")).find((e) => e.id === "S3").art.scale ?? null) === "null" && J(applyClasses({ dir, staged: [{ id: "S3", key: KEY("Flower redrawn"), scale: "gigantic" }, { id: "S9", key: "x", scale: "tiny" }, { id: "I1", key: KEY("Cloak"), scale: "tiny" }], git: g, check: () => ({ ok: true }) }).stale.map((x) => x.id)) === J(["S3", "S9", "I1"]));
+  const askErr = await classifyPass({ dir, call: async () => ({ status: 503, body: { error: "over budget" } }) });
+  check("classify: an exhausted budget (503) stops asking: the first entry is reported, the rest are not asked", askErr.failed.length >= 2 && askErr.classified.length === 0 && /over budget/.test(askErr.failed[0].error) && /not asked/.test(askErr.failed[1].error));
+  await w.stop();
 }
 });
 

@@ -90,6 +90,71 @@ export async function catalogArtPass({ dir, call, left = () => Infinity, git, ch
   return { drawn, failed, deferred, skipped: skipped.map((e) => e.id), commit: git(["rev-parse", "HEAD"], dir).trim() };
 }
 
+// ---- size classes for entries that are already drawn (art gates, `scripts/catalog-art.mjs --classify`) ------------------------------------------------------
+/** The kinds the board sizes by class (public/js/pieces.js): a structure and a creature. An item, a feature and a tile are drawn at card size only. */
+export const CLASSIFIED_KINDS = ["structure", "creature"];
+const keyOf = (e) => (KEY.test(String(e?.art?.default)) ? e.art.default : e?.art?.saved?.find((d) => KEY.test(String(d?.key)))?.key) ?? null;
+
+/** The entries that have a drawing and no size class, of a kind the board sizes by class (the starter Blob has no drawing, so it is not here). A commission's entry counts like any other. */
+export function lackingScale(catalog) {
+  return (Array.isArray(catalog) ? catalog : []).filter((e) => isObj(e) && typeof e.id === "string" && CLASSIFIED_KINDS.includes(e.kind) && hasArt(e) && !sizeClassOf(e.art?.scale));
+}
+
+/**
+ * Asks the Worker for each such entry's size class, ONE at a time (`call(entry)` -> {status, body: {scale}}), and returns {would} for a dry run (nothing asked) or
+ * {classified: [{id, name, kind, size, key, scale}], failed: [{id, name, error}]}. It writes NOTHING: the classes are the operator's to look at first. `key` is the
+ * drawing the class was judged for, so a later publish can tell if the entry's drawing has changed since. `only` limits it to those ids. @rule 701.6
+ */
+export async function classifyPass({ dir, call, dryRun = false, only = null, max = 60 }) {
+  const path = join(dir, "catalog.json");
+  let catalog;
+  try { catalog = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : []; } catch { return { classified: [], failed: [], error: "catalog.json could not be read" }; }
+  const todo = lackingScale(catalog).filter((e) => !only || only.includes(e.id));
+  if (dryRun) return { would: todo.map((e) => ({ id: e.id, name: e.name, kind: e.kind, madeBy: e.madeBy ?? null })) };
+  const classified = [], failed = [];
+  let stop = false;
+  for (const e of todo) {
+    if (stop || classified.length + failed.length >= max) { failed.push({ id: e.id, name: e.name, error: "not asked (stopped)" }); continue; }
+    let r;
+    try { r = await call(entryToSend(e)); } catch (err) { r = { status: 0, body: { error: String(err?.message || err) } }; }
+    const scale = r.status === 200 ? sizeClassOf(r.body?.scale) : null;
+    if (scale) classified.push({ id: e.id, name: e.name, kind: e.kind, size: e.attrs?.size ?? null, key: keyOf(e), scale });
+    else { failed.push({ id: e.id, name: e.name, error: String(r.body?.error ?? `answered ${r.status}`).slice(0, 200) }); if ([401, 503].includes(r.status)) stop = true; }
+  }
+  return { classified, failed };
+}
+
+/**
+ * Writes the STAGED classes (`staged`: [{id, name, key, scale}], what classifyPass returned and the operator looked at) into `art.scale` and commits them alone
+ * ("Catalog art: size classes S3, S5", trailer Catalog-Art so the reconcile takes it off before it reverts an older commit). No question is asked here. An entry
+ * whose drawing is no longer the one judged, that now has a class, or is gone is left alone and listed in `stale`. The checks run before the commit and a refusal
+ * puts catalog.json back. Returns {applied: [{id, name, scale}], stale: [{id, why}], commit: sha | null, error?}. @rule 701.6
+ */
+export function applyClasses({ dir, staged, git, check }) {
+  const path = join(dir, "catalog.json");
+  let catalog;
+  try { catalog = JSON.parse(readFileSync(path, "utf8")); } catch { return { applied: [], stale: [], commit: null, error: "catalog.json could not be read" }; }
+  if (!Array.isArray(catalog)) return { applied: [], stale: [], commit: null, error: "catalog.json is not a list of entries" };
+  const applied = [], stale = [];
+  for (const c of Array.isArray(staged) ? staged : []) {
+    if (!isObj(c)) { stale.push({ id: String(c), why: "not an entry" }); continue; }
+    const e = catalog.find((x) => isObj(x) && x.id === c.id), scale = sizeClassOf(c.scale);
+    if (!e || !scale) stale.push({ id: c.id, why: e ? "the staged class is not a size class" : "the entry is gone" });
+    else if (!hasArt(e) || keyOf(e) !== c.key) stale.push({ id: c.id, why: "its drawing is not the one the class was judged for" });
+    else if (sizeClassOf(e.art?.scale)) stale.push({ id: c.id, why: `it has a class now (${e.art.scale})` });
+    else if (!CLASSIFIED_KINDS.includes(e.kind)) stale.push({ id: c.id, why: `a ${e.kind} has no size class` });
+    else { e.art = { ...e.art, scale }; applied.push({ id: e.id, name: e.name, scale }); }
+  }
+  if (!applied.length) return { applied, stale, commit: null };
+  writeFileSync(path, `${JSON.stringify(catalog, null, 2)}\n`);
+  const chk = check(dir);
+  if (!chk.ok) { git(["checkout", "HEAD", "--", "catalog.json"], dir); return { applied: [], stale, commit: null, error: `the checks refused it: ${String(chk.out ?? "").slice(-200)}` }; }
+  const ids = applied.map((d) => d.id);
+  git(["add", "catalog.json"], dir);
+  git(["commit", "-q", "-m", `Catalog art: size classes ${ids.join(", ")}\n\nA size class (art.scale) for drawings that had none, so entries of one class draw alike: ${applied.map((d) => `${d.id} ${d.name} ${d.scale}`).join("; ")}.\n\nCatalog-Art: ${ids.join(",")}`], dir);
+  return { applied, stale, commit: git(["rev-parse", "HEAD"], dir).trim() };
+}
+
 /** The lines a notification carries for a pass that kept a failed look, failed or deferred something; "" when there is nothing to say. @rule 701.6 */
 export function reportOf(r) {
   const lines = [];

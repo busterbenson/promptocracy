@@ -186,6 +186,15 @@ console.log("the look at a drawing, and the redraw (rule 801.2)");
     const q = (k) => checkQuestion(k, "a thing");
     check("only an object, a structure, a feature or a landmark is told a face the words ask for is allowed; arms and legs stay barred for them; a tile still has no face anywhere on it and a creature's question has no face exception", ["structure", "item", "feature", null].every((k) => /no arms or legs anywhere on it, and no face, eyes or mouth anywhere on it unless those words themselves ask for a face/.test(q(k))) && /no face anywhere on it\?/.test(q("tile")) && !/unless those words themselves ask for a face/.test(q("tile")) && !/unless those words themselves ask for a face/.test(q("creature")));
   }
+  // the placement look against real drawings (art gates, 12-02): recorded answers from the live rickshaw-1 drawings, no model call
+  {
+    const PL = JSON.parse(readFileSync(pjoin(ROOT, "tests/fixtures/art-check-placement.json"), "utf8")).rows, v = (c) => readVerdict(J(c)).verdict;
+    const bad = PL.filter((r) => r.human === "F"), good = PL.filter((r) => r.human === "P" && !/words-name-it$/.test(r.id)), named = PL.filter((r) => /words-name-it$/.test(r.id));
+    check("the placement answers were given to the question as it is now: each row's hash matches placementQuestion(kind, words) (re-record them with scripts/record-art-placement.mjs when the question changes)", PL.length === 14 && PL.every((r) => r.question_sha256 === sha(placementQuestion(r.kind, r.words))));
+    check("it catches the first-round drawings that brought their own table, tile, slab or cushion (the Cloak on a table, the Rainbow on a base, the Golden Flower on a plinth, the Wish on a cushion, the Douglas fir on a grass tile): all 5 drawings, 15 of 15 looks fail", bad.length === 5 && bad.flatMap((r) => r.checks).length === 15 && bad.every((r) => r.checks.every((c) => v(c) === "fail" && c.reason)));
+    check("it passes the live clean drawings (the Golden Flower, Rainbow, Wish and Cloak redraws, the Treasure Chest, the Flower): all 6 drawings, 18 of 18 looks pass, so 0 false fails", good.length === 6 && good.flatMap((r) => r.checks).length === 18 && good.every((r) => r.checks.every((c) => v(c) === "pass" && c.reason === "")));
+    check("the exception for a base the WORDS name is NOT read: shown the first-round drawings with their original words (which name the surface, the base, the square of soil) it still said no in 3 of 3 looks (one look each); recorded so a later change has to beat it, and so nobody leans on the exception", named.length === 3 && named.every((r) => r.checks.length === 1 && v(r.checks[0]) === "fail"));
+  }
   // a clock the tests move: make() and check() cost what we say
   const clock = (costs) => { let t = 0; const now = () => t; return { now, tick: (n) => { t += n; } }; };
   const run = async ({ looks, makeMs = 5000, checkMs = 1000, budgetMs, noCheck = false }) => {

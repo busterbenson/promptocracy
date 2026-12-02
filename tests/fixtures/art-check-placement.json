@@ -1,0 +1,320 @@
+{
+ "note": "Placement look (src/lib/art.js placementQuestion, art gates 2026-12-02), recorded against the real rickshaw-1 drawings (R2 art/<hash>, fetched from the public art route; they are not stored here). `hash` is the first 12 hex of the drawing's key. Known-bad rows are the first-round drawings that brought their own base, table or tile (human F); known-good the live clean ones (human P). The words are the entry's art prompt WITHOUT any base clause (the check is only excused when the words name the base: the three '-words-name-it' rows show that, human P, 1 look each). Re-record with scripts/record-art-placement.mjs when placementQuestion changes: the hash tests/art.mjs checks is of the question the answers were given to.",
+ "model": "claude-haiku-5-5",
+ "recorded": "2026-12-02",
+ "runs": 3,
+ "rows": [
+  {
+   "id": "bad-cloak-table",
+   "hash": "7cbb3884c3d7",
+   "entry": "I2",
+   "kind": "item",
+   "words": "A folded shimmering cloak of translucent grey-blue fabric",
+   "human": "F",
+   "note": "I2 Invisible Cloak, first round: lies on a dark wooden table that fills the lower half of the picture",
+   "question_sha256": "467bf2bba9dfc813e97c5fee904783c1f4247b7ce001c45d02c718b3bf0f1503",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The cloak rests on a wooden table surface with visible wood grain, which is a surface the prompt did"
+    },
+    {
+     "answer": "no",
+     "reason": "The cloak rests on a brown wooden table surface with visible wood grain, and the white page backgrou"
+    },
+    {
+     "answer": "no",
+     "reason": "The cloak rests on a brown wooden table surface with visible wood grain, and the background includes"
+    }
+   ]
+  },
+  {
+   "id": "bad-rainbow-base",
+   "hash": "d9bbcfa27da9",
+   "entry": "S4",
+   "kind": "structure",
+   "words": "A single arching rainbow of red, orange, yellow, green, blue and violet stripes",
+   "human": "F",
+   "note": "S4 Rainbow, first round: the rainbow is a slab on a base",
+   "question_sha256": "0518816f7982f8b511a1cc5b4a5e0eb4c2ec0a1071dcda73d4410a093e139569",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The rainbow sits on a dark-bordered diamond-shaped tile, which is a base the prompt did not name as "
+    },
+    {
+     "answer": "no",
+     "reason": "The rainbow sits on a dark navy rounded diamond-shaped tile, which is a base the prompt did not name"
+    },
+    {
+     "answer": "no",
+     "reason": "The rainbow sits on a dark navy rhombus-shaped tile, which is a base the prompt did not name as part"
+    }
+   ]
+  },
+  {
+   "id": "bad-goldflower-plinth",
+   "hash": "d2ffaff82a69",
+   "entry": "S5",
+   "kind": "structure",
+   "words": "A single golden flower with a bright yellow-gold bloom and layered petals on a slender green stem with two narrow leaves",
+   "human": "F",
+   "note": "S5 Golden Flower, first round: rooted in a brown square slab",
+   "question_sha256": "9a94353efcdd029f26dd9267430dd01078d07bf5c8cdd5aedb3c59b756eb2a49",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The flower stands on a brown square tile/plinth base, which is not part of the described subject, so"
+    },
+    {
+     "answer": "no",
+     "reason": "The flower stands on a brown isometric tile/plinth base, which the prompt did not ask for, so it is "
+    },
+    {
+     "answer": "no",
+     "reason": "The flower stands on a brown rectangular tile/plinth base, which the prompt did not ask for, so it i"
+    }
+   ]
+  },
+  {
+   "id": "bad-wish-cushion",
+   "hash": "abbafcfcb6cd",
+   "entry": "I4",
+   "kind": "item",
+   "words": "A small glowing wishbone made of pale gold, its two forked ends curled slightly",
+   "human": "F",
+   "note": "I4 Wish, first round (non-default saved): a wishbone on a dark disc cushion",
+   "question_sha256": "5bf170267605935f49e2b20880f1e325e999a0a2ab9b2a0e576d19c8dafa4e04",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The wishbone rests on a dark oval disc-shaped tile/plinth with sparkles around it, so it is not alon"
+    },
+    {
+     "answer": "no",
+     "reason": "The wishbone rests on a dark oval tile/plinth with sparkles and dots around it, so it is not alone o"
+    },
+    {
+     "answer": "no",
+     "reason": "The wishbone rests on a dark oval disc-shaped tile/plinth with sparkles around it, so it is not alon"
+    }
+   ]
+  },
+  {
+   "id": "bad-fir-tile",
+   "hash": "efa6945a4622",
+   "entry": "I7",
+   "kind": "item",
+   "words": "A tall Douglas fir tree with dark green needles",
+   "human": "F",
+   "note": "I7 Douglas Fir Tree (the LIVE default): stands on a green grass tile",
+   "question_sha256": "b70c442ea8459da0d0ae8c1402d23d15c8a40dea37c9e0de05a9927ab5512b1c",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The tree stands on a green isometric grass tile/slab, which is a base the prompt did not name, so it"
+    },
+    {
+     "answer": "no",
+     "reason": "The tree stands on a green isometric grass tile/slab, so it is not alone on the white page with no b"
+    },
+    {
+     "answer": "no",
+     "reason": "The tree stands on a green isometric grass tile/slab, so it is not alone on the white page."
+    }
+   ]
+  },
+  {
+   "id": "good-goldflower-redraw",
+   "hash": "8667f22a48b2",
+   "entry": "S5",
+   "kind": "structure",
+   "words": "A single golden flower with bright gold petals and a short green stem",
+   "human": "P",
+   "note": "S5 Golden Flower redraw (live default)",
+   "question_sha256": "03e9fea7c22417215f689d1a9c41fe127139569b6bd502202b2b0a2d29f7989b",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-rainbow-redraw",
+   "hash": "455f2bf71327",
+   "entry": "S4",
+   "kind": "structure",
+   "words": "A single arching rainbow made of seven bands of bright red, orange, yellow, green, blue, indigo and violet",
+   "human": "P",
+   "note": "S4 Rainbow redraw (live default)",
+   "question_sha256": "337c40353af27932b43a8f831a70ce2f6bcd95d26132d4a5b0ac45e8f868866f",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-wish-redraw",
+   "hash": "24aaa087790e",
+   "entry": "I4",
+   "kind": "item",
+   "words": "A single wish, drawn as a small glowing star-shaped charm of pale gold on a thin silver chain",
+   "human": "P",
+   "note": "I4 Wish redraw (live default)",
+   "question_sha256": "fb803785d7603a33bc5bdae3f80509a3e32f1a3fc670f73b307b9136e1c81168",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-cloak-redraw",
+   "hash": "ea75505fb7ff",
+   "entry": "I2",
+   "kind": "item",
+   "words": "A folded invisible cloak, drawn as a shimmering translucent fabric with only faint outlines and glints showing its edges",
+   "human": "P",
+   "note": "I2 Invisible Cloak redraw (live default)",
+   "question_sha256": "ae63ff6eef3ee248ea54cf8fb9349d97f59e346c8a5b824ac4f720f402389a14",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-chest",
+   "hash": "289a9182df40",
+   "entry": "S2",
+   "kind": "structure",
+   "words": "A closed wooden treasure chest with brass corner fittings and a heavy iron padlock, its lid slightly ajar with a faint golden glow",
+   "human": "P",
+   "note": "S2 Treasure Chest (live default)",
+   "question_sha256": "9d4d2d2c75d5351b99ae558df6a150d7eb3bde4c3af4d45219a86ec677fdd507",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-flower",
+   "hash": "e02578618ba9",
+   "entry": "I1",
+   "kind": "item",
+   "words": "A single small wildflower with soft petals and a green stem",
+   "human": "P",
+   "note": "I1 Flower (live default)",
+   "question_sha256": "c97c82e4ff839b4b4059c4f458f8a68a45ab62a00d1a147ccc153c18080a5b0a",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "bad-cloak-table-words-name-it",
+   "hash": "7cbb3884c3d7",
+   "entry": "I2",
+   "kind": "item",
+   "words": "A folded shimmering cloak of translucent grey-blue fabric, its edges fading into faint air, resting on a dark wooden surface with a soft glassy sheen and no person inside it",
+   "human": "P",
+   "note": "the original first-round words NAME the surface, so the exception excuses it (human: P by the question's own rule)",
+   "question_sha256": "b1e1711117aa9e9e9353b48373cfa4564a78bbc30b9216ac46e35696a43c364c",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The cloak rests on a dark wooden surface with grain lines, which is a surface it sits on and not jus"
+    }
+   ]
+  },
+  {
+   "id": "bad-rainbow-base-words-name-it",
+   "hash": "d9bbcfa27da9",
+   "entry": "S4",
+   "kind": "structure",
+   "words": "A small square tile-sized patch of glossy arched rainbow, a bright band of red, orange, yellow, green, blue and violet stripes curving across a flat base, with no people, faces or text",
+   "human": "P",
+   "note": "the original first-round words NAME the base",
+   "question_sha256": "b56ac1bd66e0da4bbdd8b422aba03859c8a21f313ca977e2648e45931da49430",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The rainbow sits on a dark-outlined rhombus tile, which is a base the question excludes."
+    }
+   ]
+  },
+  {
+   "id": "bad-goldflower-plinth-words-name-it",
+   "hash": "d2ffaff82a69",
+   "entry": "S5",
+   "kind": "structure",
+   "words": "A single golden flower with a bright yellow-gold bloom and layered petals on a slender green stem with two narrow leaves, rooted in a small square of soil, with no face",
+   "human": "P",
+   "note": "the original first-round words NAME the square of soil",
+   "question_sha256": "4112f01ab7db39262a111074774ac92d437ed80615740ef41ffc18dd0545eb04",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "the flower stands on a brown square slab of soil, which is a base the cutout would need to keep it o"
+    }
+   ]
+  }
+ ]
+}
