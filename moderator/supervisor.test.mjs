@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { RESULT_FILE, ROOT, commitRuleHistory, git } from "./process-day.mjs";
 import { simNight, stateFromPages } from "./night-sim.mjs";
-import { boardFix, catalogProblem, detect, fixLoop, localTime, mayChange, nightItems, publish, readState, reportText, simGuard, status, tick, tickGaps } from "./supervisor.mjs";
+import { PRE_CLAIM_MIN_LEFT_MS, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps } from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
 
 let pass = 0, fail = 0;
@@ -134,19 +134,24 @@ await run("fault 5: a rules-history mismatch", async () => {
   check("history: nothing left that names the history", !r.left.some((p) => p.kind === "history"));
 });
 
-await run("fault 9: a catalog entry missing a required attribute", async () => {
+await run("fault 9: a catalog entry with a required attribute missing or wrong", async () => {
+  // What the platform enforces of an entry is that an attribute it carries is of the type its rule defines; an attribute that is simply absent is NOT refused
+  // (five live Rickshaw items lack `acquired` and work). So the fault the checks can catch is the wrong value; the absent yes/no flag is the report's `inert` line.
   const g = scratch("catalog");
-  edit(g.dir, "catalog.json", (s) => { const c = JSON.parse(s); delete c.find((e) => e.id === "I1").attrs.acquired; return JSON.stringify(c, null, 1) + "\n"; }); commit(g.dir, "inject: the Flower lost the attribute every item must have (704.1)");
+  edit(g.dir, "catalog.json", (s) => { const c = JSON.parse(s); c.find((e) => e.id === "C1").attrs.hearts = "three"; return JSON.stringify(c, null, 1) + "\n"; }); commit(g.dir, "inject: the Blob's hearts are not a number");
   const d = detect({ dir: g.dir, state: STATE, seeds: SEEDS });
-  check("catalog: detected", d.problems.length > 0 && d.problems.some((p) => p.kind === "check" && /acquired|I1|Flower/i.test(p.error)), JSON.stringify(d.problems).slice(0, 600));
-  const addBack = (s) => { const c = JSON.parse(s); c.find((e) => e.id === "I1").attrs.acquired = "706"; return JSON.stringify(c, null, 1) + "\n"; };
-  const addEntry = (s) => { const c = JSON.parse(s); c.find((e) => e.id === "I1").attrs.acquired = "706"; c.push({ id: "C9", kind: "creature", name: "Extra", attrs: { temper: "hostile", hearts: 1 } }); return JSON.stringify(c, null, 1) + "\n"; };
-  const f = fixer([{ edit: [["catalog.json", addEntry]] }, { edit: [["catalog.json", addBack]] }]);
+  check("catalog: detected by the checks", d.problems.some((p) => p.kind === "check" && /hearts|C1|Blob/i.test(p.error)), JSON.stringify(d.problems).slice(0, 600));
+  const good = (s) => { const c = JSON.parse(s); c.find((e) => e.id === "C1").attrs.hearts = 3; return JSON.stringify(c, null, 1) + "\n"; };
+  const addEntry = (s) => { const c = JSON.parse(good(s)); c.push({ id: "C9", kind: "creature", name: "Extra", attrs: { temper: "hostile", hearts: 1 } }); return JSON.stringify(c, null, 1) + "\n"; };
+  const f = fixer([{ edit: [["catalog.json", addEntry]] }, { edit: [["catalog.json", good]] }]);
   const logs = [];
   const r = await fixLoop({ dir: g.dir, state: STATE, seeds: SEEDS, model: f.model, log: (e) => logs.push(e) });
   check("catalog: a fix that adds an entry is refused", logs.some((e) => e.event === "fix_attempt" && /may not add or remove a catalog entry/.test(e.why)), JSON.stringify(logs.filter((e) => e.event === "fix_attempt")));
-  check("catalog: fixed by putting the attribute back", r.ok && r.fixes.length >= 1, JSON.stringify(r.left));
+  check("catalog: fixed by correcting the attribute", r.ok && r.fixes.length >= 1, JSON.stringify(r.left));
   check("catalogProblem: attrs only", catalogProblem('[{"id":"a","attrs":{}}]', '[{"id":"a","attrs":{"x":1}}]') === null && catalogProblem('[{"id":"a","name":"A","attrs":{}}]', '[{"id":"a","name":"B","attrs":{}}]') !== null);
+  check("inertFlags: a yes/no attribute that defaults to No and that no entry sets is named (the rule that reads it has nothing to act on)",
+    inertFlags('export const attributes = [\n  { key: "stinky", type: "yesno", kinds: ["tile"], missing: "No", meaning: "x" },\n  { key: "lit", type: "yesno", kinds: ["item"], missing: "Yes", meaning: "y" },\n];', [{ id: "T1", attrs: {} }]).join() === "stinky"
+    && inertFlags('{ key: "stinky", type: "yesno", kinds: ["tile"], missing: "No", meaning: "x" }', [{ id: "T2", attrs: { stinky: true } }]).length === 0);
 });
 
 await run("unfixable: the fixer times out, then says it needs the platform", async () => {
@@ -262,6 +267,23 @@ await run("the dry run, the moderator's restart, verify, carry and the morning r
   await tick(o);
   check("tick: the report is written once", readdirSync(o.notifyDir).length === 1);
   check("status: fine after a tick; an alarm when the ticks stop", status(o, at("06:12")).ok && !status(o, at("09:00")).ok);
+});
+
+await run("the check before the claim (the rules tonight's proposals left, before the board ever runs them)", async () => {
+  const g = scratch("preclaim");
+  edit(g.dir, "rules/710.ts", (s) => s.replace(GOOD_710, THROWS_710)); commit(g.dir, "P51: stands in for a proposal applied tonight whose night code throws on some draws");
+  const f = fixer([{ edit: [["rules/710.ts", (x) => x.replace(THROWS_710, GOOD_710)]] }]);
+  const logs = [];
+  const pre = preClaimWith({ api: "http://site.invalid", slug: SLUG, state: STATE, seeds: SEEDS, model: f.model });
+  const none = await pre({ dir: g.dir, day: 3, left: () => PRE_CLAIM_MIN_LEFT_MS - 1, log: (e) => logs.push(e) });
+  check("pre-claim: with too little of the night left it does nothing (the claim never waits for it)", none.skipped && f.calls.length === 0);
+  const r = await pre({ dir: g.dir, day: 3, left: () => 60 * 60_000, log: (e) => logs.push(e) });
+  check("pre-claim: the failing rule is fixed as a commit in the night's own clone, before the claim names the head", r.ok && r.fixes.length === 1 && /^Night fix \(night 3\): rule 710/.test(git(["log", "-1", "--format=%s"], g.dir)) && git(["status", "--porcelain"], g.dir).trim() === "", JSON.stringify(r.left));
+  check("pre-claim: it does not regenerate the rule history (the night does, right after)", !existsSync(join(g.dir, "rules-history.json")) && !logs.some((e) => e.kind === "history"));
+  const logFile = join(TMP, "preclaim.night.jsonl");
+  writeFileSync(logFile, logs.map((e) => JSON.stringify({ at: "2026-12-03T08:10:00.000Z", ...e })).join("\n"));
+  const nl = nightItems(logFile, "2026-12-03T08:00:00.000Z");
+  check("pre-claim: what it found and fixed is read back from the night's log for the morning report", nl.pre_claim.found[0]?.rule === 710 && nl.pre_claim.fixes[0]?.rule === 710 && /in the night, before the claim: rule 710/.test(reportText("g", 3, { closed: "the day closed", pre_claim: nl.pre_claim, verify: { live: true, items: [] } })));
 });
 
 await run("units", async () => {

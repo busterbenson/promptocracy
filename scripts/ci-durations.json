@@ -83,6 +83,8 @@
   "tests/notes-migration.mjs": 11.6,
   "tests/one-gremlin-migration.mjs": 8.8,
   "moderator/escalations.test.mjs": 6.1,
+  "moderator/supervisor.test.mjs": 90,
+  "tests/night-hold.mjs": 45,
   "tests/actions-migration.mjs": 5.6,
   "tests/workshop-migration.mjs": 5.5,
   "tests/eras-migration.mjs": 5.4,

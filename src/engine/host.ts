@@ -712,7 +712,7 @@ export function creatureDrawings(game: any, ctx: any): Record<number, string> {
  * when someone died, and returns ONE batch, every statement guarded by BOARD_OPEN and the last one setting days.board_at, so a retried night applies
  * nothing twice. @rule 602.3, 603.3, 404
  */
-export async function nightBoardStatements(env: Env, game: any, n: number, nowMs: number) {
+export async function nightBoardStatements(env: Env, game: any, n: number, nowMs: number, o: { hold?: boolean } = {}) {
   const rules = rulesFor(game);
   if (!rules.implementers("night").length) return null;
   const done: any = await env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
@@ -754,6 +754,10 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
     skipped.push({ rule, why: skipReason(stage, message) });
   };
   runNight(rules, board, { ctx: full, base, info: { applied }, skip });
+  // Held for a fix (rule 107.6; moderator/supervisor.mjs): while the night still has time (`o.hold`), a rule that failed keeps the board waiting instead of being skipped.
+  // Nothing has been written, so the next tick runs the WHOLE board again, in order (602.6), on the fixed rules once the supervisor's fix is deployed. The error names
+  // each rule the way a RuleError does ("rule 507 (night) failed: ..."): it is kept on the day (last_error) and the pending route shows it to the supervisor.
+  if (o.hold && skipped.length) throw new Error(skipped.map((s) => `rule ${s.rule} (night) failed: ${s.why}`).join("; "));
   const res = board.result();
   const now = nowIso(nowMs);
   const names = new Map(((await env.DB.prepare("SELECT id, display_name, color, mirrored FROM players WHERE game_id = ?").bind(game.id).all()).results as any[]).map((p) => [p.id, { name: p.display_name as string, color: p.color as string, mirrored: p.mirrored as number }]));

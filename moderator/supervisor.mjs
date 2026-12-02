@@ -45,9 +45,10 @@ export function historyProblem(dir) {
  * `check` is the bundler's own checks and the game's tests (what the deploy's build runs); `night_rule` is a rule whose night hook failed on some seed.
  * @rule 107.4
  */
-export function detect({ dir, state, seeds = SEEDS }) {
+export function detect(o) { return detectAll(o); }
+function detectAll({ dir, state, seeds = SEEDS, history = true }) {
   const problems = [];
-  const h = historyProblem(dir);
+  const h = history ? historyProblem(dir) : null;
   if (h) problems.push({ kind: "history", error: h });
   const chk = checkGame(dir, "supervisor");
   if (!chk.ok) problems.push({ kind: "check", error: chk.out });
@@ -88,7 +89,7 @@ export function simGuard(before, after, problem) {
   for (const [n, a] of Object.entries(after.rules)) {
     const b = before.rules?.[n], mine = problem.kind === "night_rule" && Number(n) === problem.rule;
     if (a.failSeeds.length && (mine || !b?.failSeeds.length)) out.push(`rule ${n} ${mine ? "still fails" : "fails now and did not before"} in ${a.failSeeds.length} of ${after.seeds} seeds: ${a.fails[0]?.error ?? ""}`);
-    if (!b || before.fatal) continue;
+    if (!b || before.fatal || (problem.kind === "night_rule" && !mine)) continue;   // a fixed rule may draw the dice differently, which moves the later rules' draws: only it is compared
     const changed = Object.keys(b.sig).map(Number).filter((s) => cleanBefore.has(s) && a.sig[s] !== undefined && a.sig[s] !== b.sig[s]);
     if (changed.length) out.push(`rule ${n} now does something different on ${changed.length} seeds where the night already worked (e.g. seed ${changed[0]}): a fix may only change what failed`);
   }
@@ -177,7 +178,8 @@ const idOf = (p) => ({ kind: p.kind, ...(p.rule ? { rule: p.rule } : {}) });
  * Detect, fix, detect again, until nothing is wrong or nothing more can be fixed. Returns {ok, fixes: [...], left: [problems still there], sim, rounds}.
  * A problem that could not be fixed is not tried twice in one loop. @rule 107.4
  */
-export async function fixLoop({ dir, state, seeds = SEEDS, label, model, claude, log = () => {}, until = Infinity, now = () => Date.now(), budgetMs, attempts }) {
+export async function fixLoop({ dir, state, seeds = SEEDS, label, model, claude, log = () => {}, until = Infinity, now = () => Date.now(), budgetMs, attempts, history = true }) {
+  const detect = (o) => detectAll({ ...o, history });
   const fixes = [], gaveUp = [];
   const key = (p) => `${p.kind}:${p.rule ?? ""}:${clip(String(p.error).split("\n").pop(), 80)}`;
   let d = detect({ dir, state, seeds });
@@ -194,6 +196,21 @@ export async function fixLoop({ dir, state, seeds = SEEDS, label, model, claude,
     d = detect({ dir, state, seeds });
   }
   return { ok: d.problems.length === 0, found: first, fixes, left: d.problems.map((p) => ({ ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), ...(gaveUp.find((g) => g.key === key(p)) ?? {}), key: undefined })), sim: d.sim, rounds };
+}
+
+/**
+ * The moderator's check before the claim (process-day.mjs runPass, opts.preClaim): the rules as tonight's proposals and builds left them, simulated on the live board;
+ * a failing rule goes to the fix loop while the night has more than PRE_CLAIM_MIN_LEFT. The history is not checked here: the night regenerates it right after.
+ * @rule 107.4
+ */
+export const PRE_CLAIM_MIN_LEFT_MS = 12 * 60_000;
+export function preClaimWith({ api, slug, fetchImpl, state: fixed, seeds = SEEDS, model, claude }) {
+  return async ({ dir, day, left, log }) => {
+    if (left() < PRE_CLAIM_MIN_LEFT_MS) return { skipped: "no time left before the claim", fixes: [], left: [] };
+    const state = fixed ?? await stateFromPublic({ api, slug, fetchImpl });
+    const t0 = Date.now();
+    return fixLoop({ dir, state, seeds, label: `night ${day}`, model, claude, log, history: false, until: t0 + left() - 4 * 60_000, budgetMs: Math.min(FIX_MIN * 60_000, left() - 4 * 60_000) });
+  };
 }
 
 // ---- publishing a fix (only with opts.publish) ------------------------------------------------------------------------
@@ -308,9 +325,8 @@ export async function verify(opts, n, items, log) {
         const sec = secs[`r${rule}`] ?? null, src = existsSync(join(dir, "rules", `${rule}.ts`)) ? readFileSync(join(dir, "rules", `${rule}.ts`), "utf8") : null;
         const r = { rule, in_rulebook: !!sec, live: !!sec && (liveAll || (served ?? "").includes(sec.trim().split("\n")[0])), has_code: !!src };
         if (src) {
-          const attrs = [...src.matchAll(/attr\(\s*[^,]+,\s*["']([A-Za-z0-9_.-]+)["']/g)].map((m) => m[1]);
-          const missing = [...new Set(attrs)].filter((a) => !catalog.some((e) => e?.attrs && a in e.attrs));
-          if (missing.length) r.no_entry_has = missing;
+          const inert = inertFlags(src, catalog);
+          if (inert.length) r.inert = inert;
           const s = sim.rules?.[rule];
           if (s) { r.night = { fails: s.failSeeds.length, effects: s.effects }; r.fires = s.failSeeds.length === 0 && Object.keys(s.effects).length > 0 ? "yes: its night hook acted on the live board in simulation" : s.failSeeds.length ? "NO: its night hook fails" : "not seen: its night hook did nothing on the live board in any simulated night"; }
           else r.fires = "not simulated: it acts on a player's action, and action triggers are not simulated yet";
@@ -324,6 +340,15 @@ export async function verify(opts, n, items, log) {
   } finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
 }
 
+/**
+ * The yes/no attributes a rule module defines with "No" for an entry that lacks them, which no catalog entry sets to yes: the rule that reads the flag has nothing to
+ * act on (Rickshaw 507 on 12-02: the tile its proposal named never got the flag). An absent attribute is not an error to the bundler, so only this names it. @rule 703.1
+ */
+export function inertFlags(src, catalog) {
+  const keys = [...String(src).matchAll(/\{\s*key:\s*"([A-Za-z0-9_.-]+)",\s*type:\s*"yesno"[^}]*?missing:\s*"No"/g)].map((m) => m[1]);
+  return [...new Set(keys)].filter((k) => !catalog.some((e) => e?.attrs?.[k] === true));
+}
+
 /** What the moderator's own night log says it did on night `n` (applied, not applied, built), with the rules each touched. @rule 107.8 */
 export function nightItems(nightLog, sinceIso) {
   const items = new Map();
@@ -335,7 +360,9 @@ export function nightItems(nightLog, sinceIso) {
     else if (e.event === "built") items.set(e.ticket, { id: e.ticket, applied: true, commit: e.commit, rules: (e.made ?? []).filter((x) => /^\d{3}$/.test(x)).map(Number) });
     else if (typeof e.event === "string" && e.event.startsWith("build_") && e.ticket && e.event !== "build_check") items.set(e.ticket, { id: e.ticket, applied: false, reason: e.reason ?? e.note ?? e.event.slice(6) });
   }
-  return { items: [...items.values()], errors: lines.filter((e) => e.event === "model_error" || e.event === "failed").map((e) => ({ at: e.at, event: e.event, what: clip(e.detail ?? e.error, 200), number: e.number ?? e.ticket })) };
+  return { items: [...items.values()], errors: lines.filter((e) => e.event === "model_error" || e.event === "failed" || e.event === "pre_claim_error").map((e) => ({ at: e.at, event: e.event, what: clip(e.detail ?? e.error, 200), number: e.number ?? e.ticket })),
+    // what the check before the claim found and fixed (preClaimWith logs into the moderator's own night log)
+    pre_claim: { found: lines.filter((e) => e.event === "problem").map((e) => ({ kind: e.kind, rule: e.rule, error: clip(e.error, 300), seeds: e.seeds })), fixes: lines.filter((e) => e.event === "fixed").map((e) => ({ kind: e.kind, rule: e.rule, what: e.what, commit: e.commit })) } };
 }
 
 /** The rules a commit touched in the game's repo (rules/<n>.ts, or "### n" headings of RULES.md it changed). @rule 107.8 */
@@ -356,12 +383,12 @@ export function reportText(slug, n, night, gaps = []) {
     L.push("", "## Each proposal and commission");
     for (const it of items) {
       if (!it.applied) { L.push(`- ${it.id}: NOT applied${it.reason ? ` (${clip(it.reason, 160)})` : ""}.${night.carried?.includes(it.id) ? " Carried to tonight (History says so)." : ""}`); continue; }
-      const rs = it.rules.map((r) => `rule ${r.rule}: ${r.live ? "live" : r.in_rulebook ? "in the repo, NOT live on the site" : "not in the rulebook"}; fires: ${r.fires}${r.no_entry_has ? `; NO catalog entry has ${r.no_entry_has.join(", ")}` : ""}`);
+      const rs = it.rules.map((r) => `rule ${r.rule}: ${r.live ? "live" : r.in_rulebook ? "in the repo, NOT live on the site" : "not in the rulebook"}; fires: ${r.fires}${r.inert ? `; NOTHING TO ACT ON: no catalog entry is marked ${r.inert.join(", ")}` : ""}`);
       L.push(`- ${it.id}: applied. ${rs.length ? rs.join(". ") : "It names no rule module."}`);
     }
   } else L.push("", "No proposals or commissions were applied or built that night.");
-  const fx = [...(night.dry?.fixes ?? []).map((f) => ({ ...f, when: "before midnight" })), ...(night.board ?? []).filter((b) => b.fixed).map((b) => ({ ...b, when: "during the night" }))];
-  const caught = [...(night.dry?.found ?? []).map((p) => ({ ...p, when: "the evening dry run" })), ...(night.board ?? []).map((b) => ({ rule: b.rule, error: b.error, when: "the night's board" })), ...(night.moderator_errors ?? []).map((e) => ({ error: `${e.event}: ${e.what}`, when: "the moderator's run" }))];
+  const fx = [...(night.dry?.fixes ?? []).map((f) => ({ ...f, when: "before midnight" })), ...(night.pre_claim?.fixes ?? []).map((f) => ({ ...f, when: "in the night, before the claim", publish: null })), ...(night.board ?? []).filter((b) => b.fixed).map((b) => ({ ...b, when: "during the night" }))];
+  const caught = [...(night.dry?.found ?? []).map((p) => ({ ...p, when: "the evening dry run" })), ...(night.pre_claim?.found ?? []).map((p) => ({ ...p, when: "the check before the claim" })), ...(night.board ?? []).map((b) => ({ rule: b.rule, error: b.error, when: "the night's board" })), ...(night.moderator_errors ?? []).map((e) => ({ error: `${e.event}: ${e.what}`, when: "the moderator's run" }))];
   L.push("", "## Caught overnight");
   if (!caught.length) L.push("Nothing failed.");
   for (const c of caught) L.push(`- ${c.when}: ${c.rule ? `rule ${c.rule}: ` : ""}${clip(c.error, 220)}${c.seeds ? ` (${c.seeds} of ${c.of} simulated nights)` : ""}`);
@@ -465,7 +492,7 @@ export async function tick(optsIn) {
         night.closed ??= processed.find((d) => d.n === last)?.status === "done" ? "the day closed" : "the day TIMED OUT";
         if (!night.verify) {
           const nl = nightItems(join(opts.stateDir, `${opts.slug}.night.jsonl`), night.started ?? new Date(opts.now() - 12 * 3600_000).toISOString());
-          night.moderator_errors = nl.errors;
+          night.moderator_errors = nl.errors; night.pre_claim = nl.pre_claim;
           const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
           try { const dir = cloneGame(opts, work); for (const it of nl.items) if (it.applied && it.commit && !it.rules) it.rules = rulesOfCommit(dir, it.commit); }
           finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }

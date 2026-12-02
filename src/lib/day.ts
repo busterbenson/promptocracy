@@ -418,12 +418,21 @@ export const BOARD_FAILED_TEXT = "The night's board did not run tonight: no crea
 // as a whole keeps the lock before the deploy deadline, like the rest of the night; past it, the night ends with no board changes (rule 107.6), never silently:
 // History says the board did not run, and the moderator is told (the pending route lists it, moderator/process-day.mjs writes the notification).
 /** @rule 107.6, 404, 602.3, 603.3 */
+// Whether a night rule that fails now holds the board for a fix instead of being skipped (the night supervisor, moderator/supervisor.mjs, fixes the rule and deploys it;
+// the next tick then runs the whole board on the fixed rules). Only while NIGHT_HOLD_MINUTES after the day's end has not passed, and never past the 3 am deadline
+// (180 minutes): after that the rule is skipped with its History line, as when the variable is not set.
+/** @rule 107.6 */
+export function nightHold(env: Env, day: { ends_at: string }, nowMs: number): boolean {
+  const min = Math.min(180, Math.max(0, Number(env.NIGHT_HOLD_MINUTES) || 0));
+  return min > 0 && nowMs < Date.parse(day.ends_at) + min * 60_000;
+}
+
 export async function nightBoard(env: Env, game: any, day: DayRow, nowMs: number): Promise<StepResult> {
   const fresh: any = await env.DB.prepare("SELECT status FROM games WHERE id = ?").bind(game.id).first();
   if (fresh?.status !== "playing") return "done";
   try {
     if (await devControl(env, "board_fail")) throw new Error("test failure: board"); // local tests only: make the whole board fail
-    const stmts = await nightBoardStatements(env, game, day.n, nowMs);
+    const stmts = await nightBoardStatements(env, game, day.n, nowMs, { hold: nightHold(env, day, nowMs) });
     if (stmts?.length) await env.DB.batch(stmts);
     return "done";
   } catch (e) {

@@ -28,13 +28,13 @@ const MIN_SUITE_S = 1;
 export const CORE = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/ci-tiers.mjs",
   "tests/capabilities.mjs", "tests/rule-check.mjs", "tests/draft-check.mjs", "tests/draft-shape.mjs", "tests/draft-turn.mjs", "tests/rule-numbers.mjs",
   "tests/rule-numbers-worker.mjs", "tests/gremlin-rules.mjs", "tests/local-d1.mjs", "tests/e2e.mjs", "tests/board.mjs"];
-export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-isolation.mjs", "tests/death.mjs", "tests/move.mjs", "tests/structures.mjs", "tests/tiles.mjs", "tests/departures.mjs",
+export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-isolation.mjs", "tests/night-hold.mjs", "tests/death.mjs", "tests/move.mjs", "tests/structures.mjs", "tests/tiles.mjs", "tests/departures.mjs",
   "tests/start.mjs", "tests/proposals.mjs", "tests/proposals-per-day.mjs", "tests/votes.mjs", "tests/moderator.mjs", "tests/builder.mjs", "tests/carry.mjs",
   "tests/actions.mjs", "tests/chat.mjs", "tests/gremlin.mjs", "tests/gremlin-general.mjs", "tests/threads.mjs", "tests/entries.mjs", "tests/open-work.mjs",
   "tests/workshop.mjs", "tests/ticket-hold.mjs", "tests/notes.mjs", "tests/post-note.mjs", "tests/yours.mjs", "tests/history.mjs", "tests/eras.mjs",
   "tests/catalog.mjs", "tests/item-grants.mjs", "tests/spellbook.mjs", "tests/spellbook-server.mjs", "tests/spellbook-migration.mjs", "tests/catalog-art-scale-migration.mjs", "tests/resize-structure.mjs", "tests/give-item.mjs", "tests/creature-items.mjs", "tests/structure-remove.mjs", "tests/heal-today-under.mjs",
   "tests/inside.mjs", "tests/art.mjs", "tests/art-cuts.mjs", "tests/art-addr.mjs", "tests/structure-fit.mjs", "tests/size-class.mjs", "tests/cutout.mjs", "tests/rule-history.mjs", "tests/keep-newest.mjs", "tests/art-sweep.mjs",
-  "tests/chat-bar.mjs", "moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs",
+  "tests/chat-bar.mjs", "moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs", "moderator/supervisor.test.mjs",
   "tests/workshop-migration.mjs", "tests/eras-migration.mjs", "tests/actions-migration.mjs", "tests/notes-migration.mjs", "tests/one-gremlin-migration.mjs",
   "tests/uses-migration.mjs", "tests/quality/harness.test.mjs"];
 export const BROWSER = ["tests/chrome.mjs", "tests/chat-browser.mjs", "tests/structures-browser.mjs", "tests/tiles-browser.mjs", "tests/death-browser.mjs",
@@ -76,7 +76,7 @@ export const PATH_MAP = [
   [/^src\/lib\/(build|builds|board|board-rules|geometry)[^/]*$/, B("structures-browser", "tiles-browser", "chrome")],
   [/^src\/engine\//, B("death-browser", "structures-browser", "tiles-browser")],
   [/^src\/routes\//, B("chrome", "notifications-browser")],
-  [/^moderator\//, ["moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs"]],
+  [/^moderator\//, ["moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs", "moderator/supervisor.test.mjs"]],
   [/^(tests\/lib\.mjs|package(-lock)?\.json)$/, B("chrome", "chat-browser", "structures-browser", "workshop-browser")],
 ];
 

@@ -23,6 +23,12 @@ v="$(get "$key")"
 [ -n "$v" ] || { echo "moderator: no $key in $ENV_FILE: $SLUG is not moderated from this machine" >&2; exit 2; }
 export "$key=$v"
 /opt/homebrew/bin/node "$HERE/process-day.mjs" --slug "$SLUG" || status=1
+# One supervisor tick when the moderator's run ends (moderator/supervisor.mjs): the supervisor has its own launchd job, and this is the second starter, so each
+# checks the other. SUPERVISOR_FLAGS (e.g. "--publish --restart --carry") comes from ~/chalantbot/.env; with none it only watches, fixes in scratch and reports.
+if [ "${PROMPTOCRACY_SUPERVISOR:-on}" != "off" ]; then
+  # shellcheck disable=SC2086
+  /opt/homebrew/bin/node "$HERE/supervisor.mjs" --slug "$SLUG" --tick $(get PROMPTOCRACY_SUPERVISOR_FLAGS) || true
+fi
 # A night that was claimed or re-tagged left a flag: the game's time zone may have changed, so regenerate the register and
 # the schedules now, after this run (a reload of the job must not cut it short). It reloads only the jobs whose schedule
 # changed. A failure leaves the old schedule in place and the flag is put back for the next run.

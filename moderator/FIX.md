@@ -33,7 +33,8 @@ refuses. A fix makes the code do what the words say. It never changes what the r
    - a catalog entry lacks an attribute a rule requires of its kind.
 3. Make the smallest change that removes the cause. Keep everything the rule does on the boards where it already
    worked: the simulation compares, seed by seed, what the rule did before and after, and refuses a fix that changes it.
-   So do not wrap the hook in `try`/`catch`, do not return early to make the error go away, and do not delete the part
+   For the same reason keep its random draws (`ctx.rng()`) as they were, in number and order, wherever the rule
+   already worked. So do not wrap the hook in `try`/`catch`, do not return early to make the error go away, and do not delete the part
    that failed. If the rule returned an effect the night does not take, say what the words ask for with effects the night
    does take; if no such effect exists, that is `needs_platform` below.
 4. Add or change a test in the rule's own test file that fails on the old code and passes on yours.

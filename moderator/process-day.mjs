@@ -40,6 +40,7 @@ export const ROOT = resolve(HERE, "..");
 export const ALLOWED = [/^RULES\.md$/, /^settings\.json$/, /^catalog\.json$/, /^rules\/[A-Za-z0-9_.-]+$/, /^rulings\/[A-Za-z0-9_./-]+$/];
 export const RESULT_FILE = "MODERATOR-RESULT.json";
 export const MAX_FIXES = 2;
+export const MODEL_RETRIES = 2, RETRY_MIN_LEFT_MS = 5 * 60_000; // a proposal the moderator itself failed on (applyOne threw) is tried again this often, while this much of the night is left
 export const CLAIM_MARGIN_MIN = 5; // stop applying this long before the deadline, so the claim lands in time
 export const STALE_LOCK_MIN = 240; // a main run holds the lock from the count to the deploy (a few hours); it touches it while it waits
 export const COUNT_WAIT_MIN = 15; // the main run waits this long for the Worker's cron to count the day
@@ -1915,8 +1916,16 @@ async function runPass(opts) {
       const budgetMs = Math.min((p.budget_minutes || 20) * 60_000, left);
       if (budgetMs <= 0) { tonight.push({ number: p.number, target: p.target, applied: false, reason: "the night ran out of time before it could be applied (rule 107.6)" }); continue; }
       let r;
-      try { r = await applyOne({ dir, job, p, tonight, budgetMs, model: opts.model, claude: opts.claude, log, libraryDir: opts.libraryDir ?? LIBRARY_DIR }); }
-      catch (e) { discard(dir); r = { applied: false, error: true, reason: "the moderator could not apply it", detail: String(e.message || e).slice(0, 500) }; }
+      // The moderator's own trouble (applyOne threw: the model could not be started, a git or file error) is not the proposal's: it is tried again while the night has
+      // time (MODEL_RETRIES), each try with the proposal's budget cut to the time left before the claim's margin. A proposal that used its whole budget is NOT tried
+      // again here: the others must not wait for it (it is not applied tonight, and the supervisor carries it to the next night).
+      for (let tryN = 0; ; tryN++) {
+        const leftNow = deadline - CLAIM_MARGIN_MIN * 60_000 - now();
+        try { r = await applyOne({ dir, job, p, tonight, budgetMs: Math.min((p.budget_minutes || 20) * 60_000, leftNow), model: opts.model, claude: opts.claude, log, libraryDir: opts.libraryDir ?? LIBRARY_DIR }); }
+        catch (e) { discard(dir); r = { applied: false, error: true, reason: "the moderator could not apply it", detail: String(e.message || e).slice(0, 500) }; }
+        if (!r.error || tryN >= MODEL_RETRIES || deadline - CLAIM_MARGIN_MIN * 60_000 - now() < RETRY_MIN_LEFT_MS) break;
+        log({ event: "retry", number: p.number, try: tryN + 1, why: r.error ? String(r.detail).slice(0, 200) : r.reason });
+      }
       if (r.error) log({ event: "model_error", number: p.number, detail: r.detail });
       tonight.push({ number: p.number, target: p.target, ...r });
       log({ event: r.applied ? "applied" : "not_applied", number: p.number, commit: r.commit, reason: r.reason, full_reason: r.full_reason, redrafted: r.redrafted, ...(r.miss ? { miss: r.miss } : {}), ...(r.fixes?.length ? { fixes: r.fixes } : {}) });
@@ -2013,6 +2022,13 @@ async function runPass(opts) {
       }
     }
 
+    // The rules that WILL be live, simulated on the live board before the claim (moderator/supervisor.mjs preClaim): a rule whose night code would fail on any seed is
+    // fixed now, as a commit under the claim's head, so the night's board never meets it. It never fails the night: an error here is logged and the claim goes on.
+    let preFixed = false;
+    if (opts.preClaim && !opts.dryRun) {
+      try { const pc = await opts.preClaim({ dir, day: job.day, left: () => deadline - CLAIM_MARGIN_MIN * 60_000 - now(), log }); preFixed = (pc?.fixes?.length ?? 0) > 0; log({ event: "pre_claim", ok: pc?.ok ?? null, skipped: pc?.skipped ?? null, fixes: pc?.fixes?.length ?? 0, left: pc?.left?.length ?? 0 }); }
+      catch (e) { discard(dir); log({ event: "pre_claim_error", error: String(e?.message || e).slice(0, 300) }); }
+    }
     // The rule history (rules-history.json): regenerated from the log, in a commit of its own, before the claim names the head and the day tag lands on it.
     const historyCommit = opts.dryRun ? null : commitRuleHistory(dir, { day: job.day, log });
     const head = git(["rev-parse", "HEAD"], dir).trim();
@@ -2021,7 +2037,7 @@ async function runPass(opts) {
     // The builds' outcomes (rule 803.2), only for a job that lists builds (a game whose rules have 803.2).
     const builds = Array.isArray(job.builds) ? built.map(buildOutcome) : null;
     if (opts.dryRun) return { status: "dry-run", outcomes, head, ...(builds ? { builds } : {}) };
-    if (tonight.some((t) => t.applied && !t.resumed) || built.some((t) => t.outcome === "built" && !t.resumed) || rulingMade.some((m) => !m.resumed) || artCommit || pushed || historyCommit) git(["push", "-q", "origin", "HEAD:main"], dir);
+    if (tonight.some((t) => t.applied && !t.resumed) || built.some((t) => t.outcome === "built" && !t.resumed) || rulingMade.some((m) => !m.resumed) || artCommit || pushed || historyCommit || preFixed) git(["push", "-q", "origin", "HEAD:main"], dir);
     // A build that needs the engine (rule 803.4) waits for a platform PR, which Chalant opens by day: tell the day session, once per ticket and note.
     for (const t of built.filter((x) => x.outcome === "needs_engine")) {
       const st = readState(stateDir, slug);
@@ -2115,7 +2131,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let register = null;
   try { register = JSON.parse(readFileSync(join(stateDir, "register.json"), "utf8")); } catch { /* no register yet: one pass */ }
   const watch = !args.includes("--dry-run") && isMainRun(register, slug, Date.now());
+  // The supervisor's check before the claim (PROMPTOCRACY_SUPERVISOR=off turns it off).
+  const preClaim = process.env.PROMPTOCRACY_SUPERVISOR === "off" ? null : (await import("./supervisor.mjs")).preClaimWith({ api, slug });
   const r = await runOnce({
+    preClaim,
     watch, slug, api, token, repoUrl, dryRun: args.includes("--dry-run"), audit: !args.includes("--no-audit"),
     stateDir,
     notifyDir: process.env.MODERATOR_NOTIFY_DIR || join(chalant, "_notifications"),
