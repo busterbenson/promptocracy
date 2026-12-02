@@ -2,7 +2,7 @@
 // over-budget suite is demoted (never an error), the smoke cap holds, and the workflows' timeouts and shard lists match the tier table.
 // Plain node, no Worker. Run: npm test.
 import { readFileSync } from "node:fs";
-import { BROWSER, CORE, SMOKE_COUNT, TIERS, isBrowser, lpt, mapChanged, plan, readChain, readDurations } from "../scripts/ci-tiers.mjs";
+import { BROWSER, CORE, DEADLINE_MARGIN_S, SMOKE_COUNT, TIERS, isBrowser, lpt, mapChanged, plan, readChain, readDurations } from "../scripts/ci-tiers.mjs";
 import { summarize } from "../scripts/ci-daily-report.mjs";
 import { blend } from "../scripts/ci-durations-update.mjs";
 import { ROOT } from "./lib.mjs";
@@ -24,9 +24,10 @@ for (const t of Object.keys(TIERS)) {
   check(`${t}: every shard's load fits the capacity`, p.shards.every((s) => s.load <= p.capacityS));
   check(`${t}: no suite is placed twice`, new Set(p.shards.flatMap((s) => s.suites)).size === p.picked.length);
 }
-check("daily runs every suite in the chain", plan("daily", { chain, durations }).picked.length === chain.length);
-check("main runs every suite at the measured durations (nothing demoted today)", plan("main", { chain, durations }).demoted.length === 0);
-check("the tier table's budgets leave the wall limit's margin", Object.values(TIERS).every((t) => t.budgetS <= t.timeoutMin * 60 - 60));
+// The real durations file is data that changes in its own PR (a slower measurement, a new suite at the 60 s default): it must never turn a PR red,
+// so what it implies is reported, not asserted. Demotion is how a too-slow tier stays inside its limit.
+for (const t of ["main", "daily"]) { const d = plan(t, { chain, durations }).demoted; if (d.length) console.log(`  note  ${t} tier demotes ${d.length} suite(s) at the current durations: ${d.map((x) => x.suite).join(", ")}`); }
+check("the tier table's budgets leave the wall limit's margin, and the shard deadline leaves room for the container pull and the upload", Object.values(TIERS).every((t) => t.budgetS <= t.timeoutMin * 60 - 60 && t.budgetS - DEADLINE_MARGIN_S + 90 <= t.timeoutMin * 60));
 
 // 2. the packer: longest first into the lightest bin, deterministic
 const bins = lpt(["a", "b", "c", "d"], 2, (s) => ({ a: 10, b: 9, c: 5, d: 4 })[s]);
@@ -74,6 +75,8 @@ check("daily: four clean shards are green", !green.red && green.passed === 4);
 const red = summarize([{ shard: 0, passed: [], failed: ["tests/x.mjs"], demoted: [] }, { shard: 1, passed: [], failed: [], demoted: [] }, { shard: 3, passed: [], failed: [], demoted: [] }]);
 check("daily: a failed suite is red and named", red.red && red.failed[0].suite === "tests/x.mjs");
 check("daily: a shard with no result is red", red.missing.join() === "2");
+const tooSlow = summarize([0, 1, 2, 3].map((shard) => ({ shard, passed: ["a"], failed: [], demoted: ["tests/huge.mjs"], planDemoted: ["tests/huge.mjs"] })));
+check("daily: a suite too slow even for the daily tier is red (it would run nowhere)", tooSlow.red && tooSlow.unrun.join() === "tests/huge.mjs");
 const b = blend({ meta: {}, suites: { x: 100, y: 10 } }, [{ seconds: { x: 60 } }, { seconds: { x: 60, z: 5 } }], 0.5, "2026-01-01");
 check("blend moves a measured suite halfway to the new time and keeps the rest", b.suites.x === 80 && b.suites.y === 10 && b.suites.z === 5 && b.meta.measured === "2026-01-01");
 

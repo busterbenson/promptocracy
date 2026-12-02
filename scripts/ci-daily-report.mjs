@@ -8,14 +8,16 @@ export function summarize(results, expectedShards = TIERS.daily.shards) {
   const seen = new Set(results.map((r) => r.shard));
   const missing = [...Array(expectedShards).keys()].filter((i) => !seen.has(i));
   const failed = results.flatMap((r) => r.failed.map((s) => ({ suite: s, shard: r.shard })));
-  const stopped = results.flatMap((r) => r.demoted ?? []); // a suite stopped at the shard deadline on the daily tier is a failure, not a demotion
-  return { red: failed.length > 0 || missing.length > 0, failed, missing, stopped, passed: results.reduce((n, r) => n + r.passed.length, 0) };
+  // The daily tier is the last place a suite can run: one the plan could not fit even here (it is over ~68 minutes alone) never runs anywhere.
+  const unrun = [...new Set(results.flatMap((r) => r.planDemoted ?? []))];
+  return { red: failed.length > 0 || missing.length > 0 || unrun.length > 0, failed, missing, unrun, passed: results.reduce((n, r) => n + r.passed.length, 0) };
 }
 
 export function issueBody(s, runUrl) {
   const lines = [`The daily full run is red: ${runUrl || "(run link unavailable)"}`, ""];
   if (s.failed.length) lines.push("Failing suites:", ...s.failed.map((f) => `- \`${f.suite}\` (shard ${f.shard})`), "");
   if (s.missing.length) lines.push(`Shards with no result (crashed, cancelled or timed out): ${s.missing.join(", ")}. Open the run for their logs.`, "");
+  if (s.unrun.length) lines.push(`Suites too slow even for the daily tier, so they ran nowhere (split them or raise the tier): ${s.unrun.map((x) => `\`${x}\``).join(", ")}`, "");
   lines.push(`${s.passed} suites passed. This issue is updated by the next red run and closed by the next green one.`);
   return lines.join("\n");
 }

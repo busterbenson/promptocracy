@@ -5,7 +5,7 @@ name: daily
 # The tier plan (scripts/ci-tiers.mjs) packs every suite into 4 shards, planned to 70 minutes; a suite stopped at its deadline fails the run here.
 on:
   schedule:
-    - cron: "0 13 * * *" # 05:00 PT, after the night
+    - cron: "0 13 * * *" # 05:00 PST (06:00 PDT), after the night
   workflow_dispatch:
 
 concurrency:
@@ -75,7 +75,7 @@ jobs:
 
   report:
     needs: [gate, test]
-    if: always() && needs.gate.outputs.run == 'true'
+    if: always() && needs.gate.outputs.run != 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -9,13 +9,12 @@
 // CI_RESULT_FILE=<path> writes {tier, shard, passed, failed, demoted, seconds:{suite:s}} for the artifact the daily run and ci-durations-update.mjs read.
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { ROOT, TIERS, plan, lpt, readChain, readDurations, changedFiles, DEFAULT_SUITE_S } from "./ci-tiers.mjs";
+import { ROOT, TIERS, DEADLINE_MARGIN_S, plan, lpt, readChain, readDurations, changedFiles, DEFAULT_SUITE_S } from "./ci-tiers.mjs";
 
 const FAST = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/ci-tiers.mjs"];
 // One cheap section of a suite that is otherwise too slow for the fast tier (moderator/test.mjs takes minutes; its units take a fraction of a second).
 // Only --fast runs it; the full chain still runs the whole file once.
 const FAST_SECTIONS = ["moderator/test.mjs --only units"];
-const MARGIN_S = 20; // stop this long before the tier's own budget so the job can upload its result
 const argv = process.argv.slice(2);
 const list = argv.includes("--list");
 const val = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : undefined; };
@@ -34,8 +33,8 @@ else if (tier) {
   picked = p.shards[shardIx].suites;
   strict = tier === "daily";
   const t0 = Number(val("--t0")) || Date.now() / 1000;
-  // The wall limit is T.timeoutMin from the job's start; plan() leaves the tier's margin, and the deadline sits inside it.
-  if (!strict) deadline = t0 + TIERS[tier].budgetS - MARGIN_S;
+  // The wall limit is T.timeoutMin from the job's start; plan() leaves a minute under it, and the deadline sits DEADLINE_MARGIN_S inside the budget.
+  if (!strict) deadline = t0 + TIERS[tier].budgetS - DEADLINE_MARGIN_S;
   demoted = p.demoted.map((d) => d.suite);
 } else {
   const [i, n] = argv.filter((a) => !a.startsWith("--")).map(Number);
@@ -48,7 +47,7 @@ else if (tier) {
 if (list) { for (const c of picked) console.log(c); process.exit(0); }
 
 const durations = readDurations().suites;
-const result = { tier: tier ?? null, shard: shardIx, passed: [], failed: [], demoted: [...demoted], seconds: {} };
+const result = { tier: tier ?? null, shard: shardIx, passed: [], failed: [], demoted: [...demoted], planDemoted: [...demoted], seconds: {} };
 const now = () => Date.now() / 1000;
 for (const c of picked) {
   const [file, ...rest] = c.split(/\s+/);
@@ -56,7 +55,7 @@ for (const c of picked) {
   if (now() + expect > deadline) { console.log(`\n=== ${c}\nDEMOTED: ~${expect}s would run past this shard's deadline; the daily run covers it`); result.demoted.push(c); continue; }
   console.log(`\n=== ${c}`);
   const t = now();
-  const r = spawnSync("node", [file, ...rest], { cwd: ROOT, stdio: "inherit", env: process.env, timeout: Number.isFinite(deadline) ? Math.max(1, deadline - t) * 1000 : undefined, killSignal: "SIGKILL" });
+  const r = spawnSync("node", [file, ...rest], { cwd: ROOT, stdio: "inherit", env: process.env, timeout: Number.isFinite(deadline) ? Math.max(1000, Math.round((deadline - t) * 1000)) : undefined, killSignal: "SIGKILL" });
   const s = now() - t;
   if (r.error?.code === "ETIMEDOUT") { console.log(`\nDEMOTED: ${c} was still running at the shard deadline (${s.toFixed(0)}s, measured ${expect}s)`); result.demoted.push(c); continue; }
   console.log(`[time] ${c} ${s.toFixed(1)}s`);
@@ -64,5 +63,7 @@ for (const c of picked) {
 }
 if (process.env.CI_RESULT_FILE) writeFileSync(process.env.CI_RESULT_FILE, JSON.stringify(result, null, 1));
 if (result.demoted.length) console.log(`\nDEMOTED to the daily run (not failures): ${result.demoted.join(", ")}`);
+// A shard that had suites and ran none of them (setup ate the whole budget) tested nothing: that is an infrastructure fault, not a slow test.
+if (picked.length && !result.passed.length && !result.failed.length) { console.log("\nFAILED: no suite could start before this shard's deadline (checkout or install took too long); nothing was tested"); process.exit(1); }
 if (result.failed.length) { console.log(`\nFAILED: ${result.failed.join(", ")}`); process.exit(1); }
 console.log(`\nall ${result.passed.length} passed`);

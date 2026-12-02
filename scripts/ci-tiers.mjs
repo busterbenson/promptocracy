@@ -16,6 +16,9 @@ export const TIERS = {
   main: { budgetS: 14 * 60, shards: 8, timeoutMin: 15 },
   daily: { budgetS: 70 * 60, shards: 4, timeoutMin: 75 },
 };
+// A shard stops starting suites this long before the tier's budget: the job's clock starts before the first step (container pull), and the
+// kill, the result upload and the job teardown come after the deadline. budgetS already sits a minute under the workflow timeout.
+export const DEADLINE_MARGIN_S = 60;
 export const DEFAULT_SUITE_S = 60; // a suite nobody has measured yet
 export const DEFAULT_SETUP_S = 120; // checkout + npm ci + container pull, before the first suite
 const MIN_SUITE_S = 1;
@@ -143,8 +146,11 @@ export function plan(tier, { chain = readChain(), durations = readDurations(), c
   return { tier, budgetS: T.budgetS, setupS, capacityS, wallS, shards, picked, demoted, notSelected, warnings, durations: Object.fromEntries(picked.map((s) => [s, dur(s)])) };
 }
 
+// The paths a PR changes, or [] with a warning when git cannot say (no history in the checkout, no git): the plan then runs its
+// non-browser suites and the smoke browsers, which is a smaller PR run and never a red one.
 export function changedFiles(ref, root = ROOT) {
-  return execFileSync("git", ["diff", "--name-only", ref, "HEAD"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
+  try { return execFileSync("git", ["diff", "--name-only", ref, "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).split("\n").filter(Boolean); }
+  catch (e) { console.log(`::warning::could not list the changed files against ${ref} (${String(e.message).split("\n")[0]}); no browser suite is mapped, only the smoke ones run`); return []; }
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
