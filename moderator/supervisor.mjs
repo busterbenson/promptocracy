@@ -245,11 +245,24 @@ export async function publish({ dir, opts, fixes, log = () => {} }) {
   for (let i = 0; i < 4 && !deployed; i++) {
     try { await (opts.deploy ?? triggerDeploy)({ slug: opts.slug, day, sha: head }); deployed = true; } catch (e) { err = String(e?.message || e); log({ event: "deploy_trigger_failed", tag, try: i + 1, error: clip(err, 200) }); await sleep(opts.deployRetryMs ?? 30_000); }
   }
-  if (deployed) for (const f of fixes) {
+  if (deployed) await tellHistory(opts, fixes, log);
+  log({ event: "published", tag, sha: head, deployed });
+  return { published: true, deployed, tag, day, sha: head, ...(deployed ? {} : { why: `the deploy trigger failed 4 times: ${clip(err, 200)}` }) };
+}
+async function tellHistory(opts, fixes, log) {
+  for (const f of fixes) {
     try { await api(opts, "POST", "notice", { body: clip(`Chalant fixed ${f.rule ? `rule ${f.rule}'s code` : "the game's checks"} at night: ${f.what}`, 280) }); } catch (e) { log({ event: "notice_failed", error: clip(e?.message || e, 200) }); }
   }
-  log({ event: "published", tag, sha: head, deployed });
-  return { published: true, deployed, tag, sha: head, ...(deployed ? {} : { why: `the deploy trigger failed 4 times: ${clip(err, 200)}` }) };
+}
+/** A fix that is pushed and tagged but whose deploy trigger never answered: asked again (one try a tick, DEPLOY_TRIES at most). Returns the publish record, updated. @rule 107.8 */
+export const DEPLOY_TRIES = 12;
+export async function redeploy(opts, pub, fixes, log = () => {}) {
+  try { await (opts.deploy ?? triggerDeploy)({ slug: opts.slug, day: pub.day, sha: pub.sha }); }
+  catch (e) { log({ event: "deploy_trigger_failed", tag: pub.tag, late: true, error: clip(e?.message || e, 200) }); return { ...pub, deploy_tries: (pub.deploy_tries ?? 0) + 1 }; }
+  await tellHistory(opts, fixes, log);
+  log({ event: "published", tag: pub.tag, sha: pub.sha, deployed: true, late: true });
+  const { why: _why, ...rest } = pub;
+  return { ...rest, deployed: true };
 }
 
 /** What a tick may do for a game: its manifest entry's "supervisor" object, then the command line (`--publish` on, `--no-publish` off; the same for restart and carry). @rule 107.8 */
@@ -469,6 +482,17 @@ export async function tick(optsIn) {
     const N = (n) => (st.nights[n] ??= {});
     const save = () => writeState(opts, st);
     const locked = job ? job.day : nightNow && ["locked", "processing", "deploying"].includes(nightNow.status) ? nightNow.day : null;
+    // A fix that went out (pushed, tagged) while the deploy trigger was down is not live yet: ask for its deploy again before anything else, so a held board gets its
+    // fixed rules as soon as the trigger is back. The two newest nights only.
+    if (opts.publish) for (const n of Object.keys(st.nights).map(Number).sort((a, b) => b - a).slice(0, 2)) {
+      for (const rec of [st.nights[n].dry, ...(st.nights[n].board ?? [])]) {
+        const p = rec?.publish;
+        if (!p?.published || p.deployed !== false || !p.sha || p.day === undefined || (p.deploy_tries ?? 0) >= DEPLOY_TRIES) continue;
+        rec.publish = await redeploy(opts, p, rec.fixes ?? [{ rule: rec.rule, what: rec.what }], log);
+        did.push(rec.publish.deployed ? `deployed ${p.tag}` : `the deploy of ${p.tag} still fails`);
+        save();
+      }
+    }
 
     if (locked !== null) {
       const night = N(locked);

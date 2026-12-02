@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { RESULT_FILE, ROOT, commitRuleHistory, git } from "./process-day.mjs";
 import { simNight, stateFromPages } from "./night-sim.mjs";
-import { PRE_CLAIM_MIN_LEFT_MS, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps } from "./supervisor.mjs";
+import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps } from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
 
 let pass = 0, fail = 0;
@@ -312,6 +312,27 @@ await run("the evening's fixes end before the night begins (no push to the game'
   const t2 = await tick(o2), dry2 = readState(o2).nights[3]?.dry;
   check("late: past 23:40 no fix is started; the problem is named and left for the night's own check", t2.status === "ok" && f2.calls.length === 0 && dry2?.ok === false && dry2.left.length === 1 && dry2.left[0].rule === 710 && dry2.fixes.length === 0, JSON.stringify({ t2, dry2 }).slice(0, 600));
   check("msAtLocal: when the game's clock next reads a time today, and now when it already has", msAtLocal(at("21:00", "2026-12-02"), "America/Los_Angeles", "23:40") - at("21:00", "2026-12-02") === 160 * 60_000 && msAtLocal(at("23:45", "2026-12-02"), "America/Los_Angeles", "23:40") === at("23:45", "2026-12-02"));
+});
+
+await run("a fix whose deploy trigger never answered is deployed by a later tick (the held board must get its fixed rules)", async () => {
+  const g = scratch("redeploy");
+  const pend = { game: { day: 3 }, job: null, processed: [], not_applied: [], night: { day: 3, status: "processing", last_error: null, board_at: null } };
+  const s = site(() => pend);
+  const deploys = []; let down = true;
+  const o = base(g, { fetchImpl: s.fetchImpl, publish: true, now: () => at("00:40"), deploy: async (d) => { deploys.push(d); if (down) throw new Error("the deploy trigger answered 503"); return true; } });
+  mkdirSync(o.stateDir, { recursive: true });
+  const pub = { published: true, deployed: false, tag: "day-3.1", day: 3, sha: "a".repeat(40), why: "the deploy trigger failed 4 times: 503" };
+  writeFileSync(join(o.stateDir, `${SLUG}.supervisor.json`), JSON.stringify({ nights: { 3: { started: new Date(at("00:00")).toISOString(), board: [{ key: "rule 710 (night) failed", rule: 710, fixed: true, what: "Rule 710 was corrected.", publish: pub }] } } }));
+  const t1 = await tick(o);
+  let b = readState(o).nights[3].board[0];
+  check("redeploy: while the trigger is down the fix stays pending, one try a tick, and History is not told yet", /still fails/.test(t1.did.join()) && deploys.length === 1 && b.publish.deployed === false && b.publish.deploy_tries === 1 && s.posts.length === 0, JSON.stringify([t1, b.publish]));
+  down = false;
+  const t2 = await tick(o);
+  b = readState(o).nights[3].board[0];
+  check("redeploy: once the trigger answers, the tagged fix is deployed and History is told once", /deployed day-3\.1/.test(t2.did.join()) && deploys.length === 2 && deploys[1].sha === pub.sha && deploys[1].day === 3 && b.publish.deployed === true && !b.publish.why && s.posts.length === 1 && s.posts[0].path === "notice" && /rule 710/.test(s.posts[0].body.body), JSON.stringify([t2, b.publish, s.posts]));
+  await tick(o);
+  check("redeploy: a deployed fix is not deployed again", deploys.length === 2 && s.posts.length === 1);
+  check("redeploy: it gives up after DEPLOY_TRIES, and without publish it is never asked for", DEPLOY_TRIES === 12 && await (async () => { const g2 = scratch("redeploy2"); const d2 = []; const o2 = base(g2, { fetchImpl: s.fetchImpl, publish: false, now: () => at("00:40"), deploy: async (d) => { d2.push(d); } }); mkdirSync(o2.stateDir, { recursive: true }); writeFileSync(join(o2.stateDir, `${SLUG}.supervisor.json`), JSON.stringify({ nights: { 3: { board: [{ key: "k", rule: 710, fixed: true, what: "x", publish: pub }, { key: "k2", rule: 711, fixed: true, what: "y", publish: { ...pub, deploy_tries: 12 } }] } } })); await tick(o2); await tick({ ...o2, publish: true }); return d2.length === 1; })());
 });
 
 await run("carry: a proposal carried once that runs out of time again, and a carry the site refuses once", async () => {

@@ -49,7 +49,9 @@ try {
       const players = () => state.players.map((p) => ({ ...p, items: { ...(p.items ?? {}) } }));
       const nextId = state.nextCreatureId ?? 100000;
       const ctx = hooks.makeContext({ ...base, spells: state.spells ?? [], players: players(), creatures: state.creatures, structures: state.structures, nextCreatureId: nextId });
-      const board = bn.createBoard({ n: day - 1, tiles, catalog, nextId, structures: state.structures, granted: state.granted ?? [], maxHearts: settings["hearts.start"] ?? 3, spells: state.spells ?? [],
+      // n is the night being simulated, the same number the context carries: nightBoardStatements gives both the day that is ending (the game's day moves on only
+      // when the next day opens), so a death or a spell of this night is dated as the real night dates it.
+      const board = bn.createBoard({ n: day, tiles, catalog, nextId, structures: state.structures, granted: state.granted ?? [], maxHearts: settings["hearts.start"] ?? 3, spells: state.spells ?? [],
         players: players(), creatures: state.creatures.map((c) => ({ restsNight: null, ...c })) });
       const seen = new Map();
       let current = null;
