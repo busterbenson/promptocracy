@@ -111,17 +111,20 @@ async function classifyRun({ slug, apply, stage, only, classesFile, dir, call, a
     // the record: what was looked at. A stage REPLACES the staged set in the state folder (even with none), so a later publish is of the last stage and nothing older.
     const record = { slug, stagedAt: new Date().toISOString(), classes: r.classified.map(({ file: _f, ...c }) => c) };
     writeFileSync(join(stage, "classes.json"), `${JSON.stringify(record, null, 2)}\n`);
-    mkdirSync(stateDir, { recursive: true }); writeFileSync(stagedPath, `${JSON.stringify(record, null, 2)}\n`);
     try {
       const house = await houseReference({ dir, stage, artApi, slug, fetchFn });
       const proposed = Object.fromEntries(r.classified.map((c) => [c.id, c.scale]));
       if (house && proposed[house.id]) house.scale = proposed[house.id];   // the House is shown at the class proposed for it, like everything else
       r.previews = preview({ items: r.classified.filter((c) => c.file).map((c) => ({ id: c.id, name: c.name, kind: c.kind, scale: c.scale, size: sizeOf({ size: c.size }), file: c.file })), house, out: join(stage, "previews"), slug, sheet: true });
     } catch (e) { r.previewError = String(e?.message || e); }
+    // remembered for the plain publish only when the sheet was made: the classes are staged because someone could look at them. With no sheet DIR/classes.json is still there to read,
+    // the state record is EMPTY (an older one is replaced), and publishing them is deliberate: --classes DIR/classes.json
+    mkdirSync(stateDir, { recursive: true }); writeFileSync(stagedPath, `${JSON.stringify(r.previewError ? { ...record, classes: [], note: "the previews were not made; publish deliberately with --classes DIR/classes.json" } : record, null, 2)}\n`);
     return { classify: true, ...r, staged: true, commit: null, tag: null, deployed: false };
   }
   let record;
   try { record = JSON.parse(readFileSync(classesFile || stagedPath, "utf8")); } catch { throw new Error(`no staged classes at ${classesFile || stagedPath}: run --apply --stage DIR --classify first, look at the sheet, then this`); }
+  if (!record || typeof record !== "object" || !Array.isArray(record.classes)) throw new Error(`${classesFile || stagedPath} is not a staged classes file ({slug, classes: [...]})`);
   if (record.slug !== slug) throw new Error(`the staged classes are for ${record.slug}, not ${slug}`);
   const a = applyClasses({ dir, staged: (record.classes ?? []).filter((c) => !only || only.includes(c.id)), git, check: (d) => checkGame(d, "catalog art") });
   if (!a.commit) return { classify: true, ...a, tag: null, deployed: false };
@@ -186,7 +189,7 @@ function printClassify(r, { apply, stage }) {
   if (stage) {
     for (const c of r.classified) console.log(`classified ${c.id} ${c.name} (${c.kind}${c.size ? `, ${typeof c.size === "string" ? c.size : `${c.size.w}x${c.size.h}`}` : ""}): ${c.scale}${r.previews?.[c.id] ? `\n  in context: ${r.previews[c.id].files.join("\n              ")}\n  ${r.previews[c.id].lines.join("\n  ")}` : ""}`);
     for (const f of r.failed) console.log(`${f.id} ${f.name}: NOT classified (${f.error})`);
-    if (r.previewError) console.log(`\nthe previews were NOT made (${r.previewError}); the classes are in ${join(stage, "classes.json")}.`);
+    if (r.previewError) console.log(`\nthe previews were NOT made (${r.previewError}); the classes are in ${join(stage, "classes.json")} but are NOT remembered for the plain publish (nobody has seen them): fix the browser step and stage again, or publish them deliberately with --classes ${join(stage, "classes.json")}.`);
     if (r.previews?.__sheet) console.log(`\nthe comparison sheet (every entry side by side at its proposed class): ${r.previews.__sheet.file}`);
     console.log(`\nstaged: ${r.classified.length} classes in ${join(stage, "classes.json")}. Nothing was written to the game, committed, tagged or deployed. Look at the sheet; then run --apply --classify (without --stage) to publish exactly these.`);
     return;

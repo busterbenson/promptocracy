@@ -1613,7 +1613,8 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
   const pv = previewCalls[0];
   check("classify: the previews are made at the PROPOSED class (the picture saved from the public art route, the House shown at its own proposed class) and ask for ONE comparison sheet", previewCalls.length === 1 && pv.sheet === true && J(pv.items.map((m) => [m.id, m.scale])) === J([["S1", "medium"], ["S2", "small"], ["S3", "tiny"]]) && pv.items.every((m) => /^PNG:/.test(readFileSync(m.file, "utf8"))) && pv.house?.id === "S1" && pv.house.scale === "medium" && st.previews.__sheet.file === join(stage, "previews", "comparison-sheet.png") && state.publicGets.includes(KEY("House")), J([pv.items, pv.house, st.previews, state.publicGets]));
   const nb = await go({ apply: true, stage: join(repo.base, "classify-nb"), preview: () => { throw new Error("no browser here"); } });
-  check("classify: a preview step that cannot run never loses the staged classes: classes.json is written, the error is on the result, nothing is committed", /no browser here/.test(nb.previewError) && JSON.parse(readFileSync(join(repo.base, "classify-nb", "classes.json"), "utf8")).classes.length === 3 && !nb.commit);
+  check("classify: a preview step that cannot run never loses the staged classes: classes.json is written, the error is on the result, nothing is committed; but nothing is REMEMBERED for the plain publish (nobody saw the sheet), an older record is replaced by an empty one, and publishing them takes --classes", /no browser here/.test(nb.previewError) && JSON.parse(readFileSync(join(repo.base, "classify-nb", "classes.json"), "utf8")).classes.length === 3 && !nb.commit && JSON.parse(readFileSync(join(stateDir, "g.classify-staged.json"), "utf8")).classes.length === 0);
+  await go({ apply: true, stage });   // staged again, with a sheet: remembered
   // S3's drawing is redrawn between staging and publishing: its staged class was judged for another picture and is left out
   const w2 = join(repo.base, "work2"); g(["clone", "-q", repo.bare, w2], repo.base);
   const cur = JSON.parse(readFileSync(join(w2, "catalog.json"), "utf8")); cur.find((e) => e.id === "S3").art = { saved: [{ key: KEY("Flower redrawn") }], default: KEY("Flower redrawn") };
@@ -1625,6 +1626,9 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
   check("classify: it is its own commit carrying the Catalog-Art trailer (the reconcile takes it off before it reverts an older commit), then the tag day-1.1 on the head with the rule history before it, and the deploy is asked for that commit", /^Catalog art: size classes S1, S2$/m.test(body) && /^Catalog-Art: S1,S2$/m.test(body) && pub.tag === "day-1.1" && g(["rev-parse", "day-1.1^{commit}"], repo.bare).trim() === g(["rev-parse", "main"], repo.bare).trim() && deploys.length === 1 && deploys[0].sha === pub.sha, J([body, pub.tag, deploys]));
   const again = await go();
   check("classify: after it, the dry run lists only what still lacks a class (S3 and C2)", J(again.would.map((e) => e.id)) === J(["S3", "C2"]));
+  writeFileSync(join(repo.base, "null.json"), "null");
+  const nul = await go({ apply: true, classesFile: join(repo.base, "null.json") }).catch((e) => e);
+  check("classify: a classes file that is not {slug, classes: [...]} is a clear error", nul instanceof Error && /not a staged classes file/.test(nul.message));
   const none = await go({ apply: true, classesFile: join(repo.base, "nothing.json") }).catch((e) => e);
   check("classify: publishing with nothing staged is an error that says how to stage, and commits nothing", none instanceof Error && /no staged classes/.test(none.message) && /--stage/.test(none.message));
   // a class whose picture cannot be read is NOT staged (nobody would have looked at it); a stage replaces the staged set, even with none
@@ -1642,6 +1646,8 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
   }
   // the pure parts
   const dir = join(repo.base, "w3"); g(["clone", "-q", repo.bare, dir], repo.base);
+  const mixed = applyClasses({ dir, staged: [null, 5, { id: "S9", key: "x", scale: "tiny" }], git: g, check: () => ({ ok: true }) });
+  check("classify: a staged entry that is not an object is left out and listed (it does not throw)", !mixed.commit && J(mixed.stale.map((x) => x.why)) === J(["not an entry", "not an entry", "the entry is gone"]));
   const refused = applyClasses({ dir, staged: [{ id: "S3", key: KEY("Flower redrawn"), scale: "tiny" }], git: (a, cwd) => g(["-c", "user.name=t", "-c", "user.email=t@t", ...a], cwd), check: () => ({ ok: false, out: "the catalog failed a check" }) });
   check("classify: a failed check puts catalog.json back and commits nothing; a staged class that is not a class, an entry that is gone and a kind with no class are each left out with a reason", !refused.commit && /refused/.test(refused.error) && J(JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")).find((e) => e.id === "S3").art.scale ?? null) === "null" && J(applyClasses({ dir, staged: [{ id: "S3", key: KEY("Flower redrawn"), scale: "gigantic" }, { id: "S9", key: "x", scale: "tiny" }, { id: "I1", key: KEY("Cloak"), scale: "tiny" }], git: g, check: () => ({ ok: true }) }).stale.map((x) => x.id)) === J(["S3", "S9", "I1"]));
   const askErr = await classifyPass({ dir, call: async () => ({ status: 503, body: { error: "over budget" } }) });
