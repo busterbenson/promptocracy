@@ -6,12 +6,13 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
+import { pathToFileURL } from "node:url";
 import { ROOT } from "./lib.mjs";
 import { NO_RULE_POSTS } from "../src/engine/capabilities/notes.js";
 import { ACTION_KINDS, APPLIED_EFFECTS, HOOKS, NIGHT_EFFECTS, NO_RULE_GIVES, RuleError, RuleSetError, assembleRules, deepFreeze, defineRule, effects, makeContext, makeTiles, refuse, rngFor, seededRng, validateActionType, validateEffect } from "../src/engine/hooks.js";
 import { lintModule } from "../src/engine/lint.js";
 import { applyBoard } from "../src/engine/board-night.js";
-import { makeCtx, validateEffect as testingValidateEffect, validateEffects as testingValidateEffects } from "../src/engine/testing.js";
+import { loadGame, makeCtx, validateEffect as testingValidateEffect, validateEffects as testingValidateEffects } from "../src/engine/testing.js";
 import { checkModuleEffects } from "../src/engine/effects-check.js";
 import placement from "../src/engine/capabilities/placement.js";
 import { checkRulebook, citedRules, parseRulesMd } from "../src/engine/rulesmd.js";
@@ -928,5 +929,14 @@ console.log("heal, today (rules 601.1, 601.4, 609.2; capabilities heal, today)")
     J(R.afterAction(ctx0, { ref: "a" }, { kind: "give_creature" })) === J([{ type: "points", player: "a", delta: 3, reason: "first" }]) && R.afterAction(ctx1, { ref: "a" }, { kind: "give_creature" }).length === 0 && APPLIED_EFFECTS.includes("points"));
 }
 
+{
+  // a game test reads its own catalog through loadGame (Rickshaw's House test: the catalog's S1 is 4x4); a game with no catalog.json has none
+  const g = await loadGame(pathToFileURL(pjoin(ROOT, "tests/fixtures/games/granted/rules/x.test.ts")).href);
+  const none = mkdtempSync(pjoin(tmpdir(), "promptocracy-loadgame-"));
+  mkdirSync(pjoin(none, "rules"));
+  for (const f of ["RULES.md", "settings.json"]) cpSync(pjoin(ROOT, "tests/fixtures/games/granted", f), pjoin(none, f));
+  const g0 = await loadGame(pathToFileURL(pjoin(none, "rules/x.test.ts")).href);
+  check("loadGame returns the game's catalog.json entries (and [] for a game with none)", Array.isArray(g.catalog) && g.catalog.length > 0 && g.catalog.every((e) => typeof e.id === "string") && Array.isArray(g0.catalog) && g0.catalog.length === 0 && g.rulesMd.length > 0);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
