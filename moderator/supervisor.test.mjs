@@ -168,14 +168,14 @@ await run("unfixable: the fixer times out, then says it needs the platform", asy
 });
 
 // ---- the site, scripted --------------------------------------------------------------------------------------------
-function site(pending, { rules = null } = {}) {
+function site(pending, { rules = null, postStatus = null } = {}) {
   const posts = [];
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url), path = u.pathname;
     const json = (body, status = 200) => ({ status, ok: status === 200, json: async () => body, text: async () => (typeof body === "string" ? body : JSON.stringify(body)) });
     if (path.endsWith("/api/moderator/pending")) return json(typeof pending === "function" ? pending() : pending);
     if (path.endsWith("/api/rules")) return json(rules ?? "");
-    if (init.method === "POST") { posts.push({ path: path.split("/api/moderator/")[1], body: JSON.parse(init.body) }); return json({ ok: true }); }
+    if (init.method === "POST") { posts.push({ path: path.split("/api/moderator/")[1], body: JSON.parse(init.body) }); const st = postStatus?.(posts.at(-1).path, posts.length) ?? 200; return json(st === 200 ? { ok: true } : { error: "no" }, st); }
     return json({}, 404);
   };
   return { fetchImpl, posts };
@@ -275,6 +275,10 @@ await run("the check before the claim (the rules tonight's proposals left, befor
   const f = fixer([{ edit: [["rules/710.ts", (x) => x.replace(THROWS_710, GOOD_710)]] }]);
   const logs = [];
   const pre = preClaimWith({ api: "http://site.invalid", slug: SLUG, state: STATE, seeds: SEEDS, model: f.model });
+  // A game whose supervisor may not publish: a fix here would go out with the night's own push, so the check only finds and reports.
+  const head0 = git(["rev-parse", "HEAD"], g.dir).trim();
+  const watch = await preClaimWith({ api: "http://site.invalid", slug: SLUG, state: STATE, seeds: SEEDS, model: f.model, fix: false })({ dir: g.dir, day: 3, left: () => 60 * 60_000, log: () => {} });
+  check("pre-claim: for a game that may not publish, the problem is found and nothing is fixed or committed", watch.ok === false && watch.found[0]?.rule === 710 && watch.fixes.length === 0 && watch.left[0]?.rule === 710 && f.calls.length === 0 && git(["rev-parse", "HEAD"], g.dir).trim() === head0 && git(["status", "--porcelain"], g.dir).trim() === "", JSON.stringify(watch).slice(0, 400));
   const none = await pre({ dir: g.dir, day: 3, left: () => PRE_CLAIM_MIN_LEFT_MS - 1, log: (e) => logs.push(e) });
   check("pre-claim: with too little of the night left it does nothing (the claim never waits for it)", none.skipped && f.calls.length === 0);
   const r = await pre({ dir: g.dir, day: 3, left: () => 60 * 60_000, log: (e) => logs.push(e) });
@@ -310,6 +314,29 @@ await run("the evening's fixes end before the night begins (no push to the game'
   check("msAtLocal: when the game's clock next reads a time today, and now when it already has", msAtLocal(at("21:00", "2026-12-02"), "America/Los_Angeles", "23:40") - at("21:00", "2026-12-02") === 160 * 60_000 && msAtLocal(at("23:45", "2026-12-02"), "America/Los_Angeles", "23:40") === at("23:45", "2026-12-02"));
 });
 
+await run("carry: a proposal carried once that runs out of time again, and a carry the site refuses once", async () => {
+  const g = scratch("carry");
+  // P41 passed on ballot 2, was carried, and night 3 had no time for it again: the site still lists it under day 2. P40 is night 2's and is not night 3's business.
+  const pend = { game: { day: 4 }, job: null, processed: [{ n: 3, status: "done" }], not_applied: [{ number: 41, day: 2, reason: "the night ran out of time before it could be applied (rule 107.6)" }, { number: 40, day: 2, reason: "it ran over its budget of 20 minutes (rule 107.5)" }] };
+  const s = site(() => pend, { postStatus: (path, n) => (path === "carry" && n === 1 ? 500 : 200) });
+  let clock = at("04:30");
+  const o = base(g, { fetchImpl: s.fetchImpl, carry: true, now: () => clock });
+  mkdirSync(o.stateDir, { recursive: true });
+  writeFileSync(join(o.stateDir, `${SLUG}.supervisor.json`), JSON.stringify({ nights: { 3: { started: new Date(at("00:00")).toISOString() } } }));
+  writeFileSync(join(o.stateDir, `${SLUG}.night.jsonl`), JSON.stringify({ at: new Date(at("00:20")).toISOString(), event: "not_applied", number: 41, reason: "the night ran out of time before it could be applied (rule 107.6)" }) + "\n");
+  const t1 = await tick(o);
+  let st = readState(o);
+  check("carry: one carried from an earlier ballot that the night tried and had no time for is asked for; an earlier night's is not", s.posts.length === 1 && s.posts[0].path === "carry" && String(s.posts[0].body.numbers) === "41", JSON.stringify(s.posts));
+  check("carry: an answer that is not 200 leaves it undone, and says so", !st.nights[3].carried && st.nights[3].carry_failed?.status === 500 && /the carry answered 500/.test(t1.did.join()) && /NOT carried: P41/.test(reportText("g", 3, st.nights[3])), JSON.stringify({ t1, n: st.nights[3] }).slice(0, 500));
+  clock = at("04:35");
+  await tick(o);
+  st = readState(o);
+  check("carry: the next tick asks again, and it is carried", s.posts.filter((p) => p.path === "carry").length === 2 && st.nights[3].carried?.join() === "P41" && !/NOT carried/.test(reportText("g", 3, st.nights[3])), JSON.stringify(st.nights[3]).slice(0, 400));
+  clock = at("04:40");
+  await tick(o);
+  check("carry: once carried it is not asked for again", s.posts.filter((p) => p.path === "carry").length === 2);
+});
+
 await run("units", async () => {
   check("localTime: the game's clock", localTime(at("21:00", "2026-12-02"), "America/Los_Angeles") === "21:00" && localTime(at("21:00", "2026-12-02"), "America/New_York") === "00:00");
   const d = mkdtempSync(join(TMP, "gaps-")); const o = { stateDir: d, slug: "g" };
@@ -321,6 +348,12 @@ await run("units", async () => {
   check("flagsFor: a game with no supervisor entry is only watched; its entry turns each power on; the command line wins both ways", JSON.stringify(flagsFor([], { repo: "a/b" })) === '{"publish":false,"restart":false,"carry":false}' && JSON.stringify(flagsFor([], { supervisor: { publish: true, restart: true, carry: true } })) === '{"publish":true,"restart":true,"carry":true}' && JSON.stringify(flagsFor(["--no-publish", "--no-carry"], { supervisor: { publish: true, restart: true, carry: true } })) === '{"publish":false,"restart":true,"carry":false}' && JSON.stringify(flagsFor(["--publish"], undefined)) === '{"publish":true,"restart":false,"carry":false}' && flagsFor([], { supervisor: { publish: "yes" } }).publish === false);
   check("the manifest: rickshaw-1's supervisor may publish, restart and carry (Buster, 2026-12-02)", JSON.stringify(flagsFor([], JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games["rickshaw-1"])) === '{"publish":true,"restart":true,"carry":true}');
   check("wrangler.toml: production holds the board 150 minutes for a fix, and the tests' servers blank it", /^NIGHT_HOLD_MINUTES = "150"$/m.test(readFileSync(join(ROOT, "wrangler.toml"), "utf8")) && /"MAIL_FROM", "SITE_URL", "NIGHT_HOLD_MINUTES"/.test(readFileSync(join(ROOT, "tests", "lib.mjs"), "utf8")));
+  check("simGuard: the fixed rule is compared on every seed where it worked, also when another rule fails on every seed", (() => {
+    const before = { seeds: 3, clean: [], empty: "e", rules: { 5: { failSeeds: [0], fails: [{ error: "x" }], sig: { 1: "a", 2: "b" }, effects: {} }, 6: { failSeeds: [0, 1, 2], fails: [{ error: "y" }], sig: {}, effects: {} } } };
+    const same = { seeds: 3, clean: [], empty: "e", rules: { 5: { failSeeds: [], fails: [], sig: { 0: "c", 1: "a", 2: "b" }, effects: {} }, 6: before.rules[6] } };
+    const moved = { ...same, rules: { ...same.rules, 5: { ...same.rules[5], sig: { 0: "c", 1: "a", 2: "CHANGED" } } } };
+    return simGuard(before, same, { kind: "night_rule", rule: 5 }).length === 0 && /rule 5 now does something different on 1 seeds/.test(simGuard(before, moved, { kind: "night_rule", rule: 5 }).join());
+  })());
   check("nightItems: reads the moderator's log", nightItems(join(TMP, "nope.jsonl"), "2026").items.length === 0);
   check("reportText: a quiet green night", /Nothing failed/.test(reportText("g", 4, { closed: "the day closed", verify: { live: true, items: [] } })));
 });

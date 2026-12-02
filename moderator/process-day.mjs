@@ -2120,7 +2120,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const token = process.env[envKey("PROMPTOCRACY_MODERATOR_TOKEN", slug)];
   if (!token) { console.error(`moderator: no ${envKey("PROMPTOCRACY_MODERATOR_TOKEN", slug)} in the environment`); process.exit(2); }
   const api = process.env.PROMPTOCRACY_API || "https://promptocracy.us";
-  const repo = JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games?.[slug]?.repo;
+  const entry = JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games?.[slug], repo = entry?.repo;
   const repoUrl = process.env[envKey("PROMPTOCRACY_GAME_REPO", slug)] || (repo && `https://github.com/${repo}.git`);
   if (!repoUrl) { console.error(`moderator: ${slug} is not in games.manifest.json`); process.exit(2); }
   const chalant = join(homedir(), "chalantbot");
@@ -2131,8 +2131,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let register = null;
   try { register = JSON.parse(readFileSync(join(stateDir, "register.json"), "utf8")); } catch { /* no register yet: one pass */ }
   const watch = !args.includes("--dry-run") && isMainRun(register, slug, Date.now());
-  // The supervisor's check before the claim (PROMPTOCRACY_SUPERVISOR=off turns it off).
-  const preClaim = process.env.PROMPTOCRACY_SUPERVISOR === "off" ? null : (await import("./supervisor.mjs")).preClaimWith({ api, slug });
+  // The supervisor's check before the claim (PROMPTOCRACY_SUPERVISOR=off turns it off). A fix it makes goes out with the night's own push, so it FIXES only for a game
+  // whose supervisor may publish (games.manifest.json "supervisor", and PROMPTOCRACY_SUPERVISOR_FLAGS as for the tick); for any other game it only finds and reports.
+  const sup = process.env.PROMPTOCRACY_SUPERVISOR === "off" ? null : await import("./supervisor.mjs");
+  const preClaim = sup ? sup.preClaimWith({ api, slug, fix: sup.flagsFor((process.env.PROMPTOCRACY_SUPERVISOR_FLAGS ?? "").split(/\s+/).filter(Boolean), entry).publish }) : null;
   const r = await runOnce({
     preClaim,
     watch, slug, api, token, repoUrl, dryRun: args.includes("--dry-run"), audit: !args.includes("--no-audit"),

@@ -100,7 +100,9 @@ export function simGuard(before, after, problem) {
     const b = before.rules?.[n], mine = problem.kind === "night_rule" && Number(n) === problem.rule;
     if (a.failSeeds.length && (mine || !b?.failSeeds.length)) out.push(`rule ${n} ${mine ? "still fails" : "fails now and did not before"} in ${a.failSeeds.length} of ${after.seeds} seeds: ${a.fails[0]?.error ?? ""}`);
     if (!b || before.fatal || (problem.kind === "night_rule" && !mine)) continue;   // a fixed rule may draw the dice differently, which moves the later rules' draws: only it is compared
-    const changed = Object.keys(b.sig).map(Number).filter((s) => cleanBefore.has(s) && a.sig[s] !== undefined && a.sig[s] !== b.sig[s]);
+    // The fixed rule is compared on EVERY seed where it worked before, also the nights another rule failed on (that rule is taken out of both runs alike): with only the
+    // wholly clean nights, a second rule that fails on every seed would switch the comparison off. A problem that is not a night rule compares every rule on the clean nights.
+    const changed = Object.keys(b.sig).map(Number).filter((s) => (mine || cleanBefore.has(s)) && a.sig[s] !== undefined && a.sig[s] !== b.sig[s]);
     if (changed.length) out.push(`rule ${n} now does something different on ${changed.length} seeds where the night already worked (e.g. seed ${changed[0]}): a fix may only change what failed`);
   }
   if (!before.fatal) for (const n of Object.keys(before.rules ?? {})) if (!after.rules[n]) out.push(`rule ${n} lost its night hook`);
@@ -214,12 +216,14 @@ export async function fixLoop({ dir, state, seeds = SEEDS, label, model, claude,
  * @rule 107.4
  */
 export const PRE_CLAIM_MIN_LEFT_MS = 12 * 60_000;
-export function preClaimWith({ api, slug, fetchImpl, state: fixed, seeds = SEEDS, model, claude }) {
+export function preClaimWith({ api, slug, fetchImpl, state: fixed, seeds = SEEDS, model, claude, fix = true }) {
   return async ({ dir, day, left, log }) => {
     if (left() < PRE_CLAIM_MIN_LEFT_MS) return { skipped: "no time left before the claim", fixes: [], left: [] };
     const state = fixed ?? await stateFromPublic({ api, slug, fetchImpl });
     const t0 = Date.now();
-    return fixLoop({ dir, state, seeds, label: `night ${day}`, model, claude, log, history: false, until: t0 + left() - 4 * 60_000, budgetMs: Math.min(FIX_MIN * 60_000, left() - 4 * 60_000) });
+    // `fix: false` (a game whose supervisor may not publish): a fix here would go out with the night's own push, so nothing is fixed: the problems are found, logged
+    // and reported, and the clone is left as it was.
+    return fixLoop({ dir, state, seeds, label: `night ${day}`, model, claude, log, history: false, until: fix ? t0 + left() - 4 * 60_000 : 0, budgetMs: Math.min(FIX_MIN * 60_000, left() - 4 * 60_000) });
   };
 }
 
@@ -419,6 +423,7 @@ export function reportText(slug, n, night, gaps = []) {
   if (pubOff.length) L.push("", `A fix was made but NOT published (${pubOff[0].why}). Patch: ${night.dry?.patch ?? (night.board ?? []).find((b) => b.patch)?.patch}`);
   const left = [...(night.dry?.left ?? []).map((p) => ({ ...p, when: "the dry run" })), ...(night.board ?? []).filter((b) => !b.fixed).map((b) => ({ ...b, when: "the board" }))];
   if (left.length) { L.push("", "## NOT fixed"); for (const p of left) L.push(`- ${p.when}: ${p.rule ? `rule ${p.rule}: ` : ""}${clip(p.error, 200)}. ${p.needsPlatform ? `It needs the platform: ${p.needsPlatform}` : p.why ? `Why: ${clip(p.why, 200)}` : ""}`); }
+  if (night.carry_failed && !night.carried) L.push("", `NOT carried: ${night.carry_failed.numbers.join(", ")} (the carry route answered ${night.carry_failed.status}, ${night.carry_tries} tries). Carry by hand while the day is open: node scripts/carry-proposals.mjs <slug> <numbers> --apply`);
   if (night.restarts?.length) L.push("", `The moderator's run was found dead and started again ${night.restarts.length} time(s): ${night.restarts.join(", ")}.`);
   if (gaps.length) L.push("", `The supervisor itself was down: ${gaps.map((g) => `${g.from} to ${g.to}`).join("; ")}.`);
   if (v && !v.live) L.push("", "The rulebook the site serves is NOT the one at the head of the game's repo: the last deploy is not live.");
@@ -523,10 +528,19 @@ export async function tick(optsIn) {
           night.verify = await verify(opts, last, nl.items, log);
           did.push(`verified night ${last}`); save();
         }
-        if (opts.carry && !night.carried) {
-          const numbers = (pend.body.not_applied ?? []).filter((q) => q.day === last && CARRY_REASONS.test(q.reason ?? "")).map((q) => q.number);
-          night.carried = [];
-          if (numbers.length) { const c = await api(opts, "POST", "carry", { numbers, apply: true }); if (c.status === 200) night.carried = numbers.map((x) => `P${x}`); log({ event: "carried", day: last, numbers, status: c.status }); did.push(`carried ${numbers.length}`); }
+        if (opts.carry && !night.carried && (night.carry_tries ?? 0) < 6) {
+          // Last night's: those of its ballot, and those the night's own log says it tried and did not apply (a carried proposal keeps the day of the ballot it passed
+          // on, src/lib/carry.js, so one that runs out of time a second night is not "day === last").
+          const tried = new Set((night.verify?.items ?? []).filter((it) => !it.applied && /^P\d+$/.test(it.id ?? "")).map((it) => Number(it.id.slice(1))));
+          const numbers = (pend.body.not_applied ?? []).filter((q) => (q.day === last || tried.has(q.number)) && CARRY_REASONS.test(q.reason ?? "")).map((q) => q.number);
+          if (!numbers.length) night.carried = [];
+          else {
+            // Done only when the site says so: an answer that is not 200 is tried again on the next ticks (6 at most), and the report says what was not carried.
+            night.carry_tries = (night.carry_tries ?? 0) + 1;
+            const c = await api(opts, "POST", "carry", { numbers, apply: true });
+            if (c.status === 200) night.carried = numbers.map((x) => `P${x}`); else night.carry_failed = { numbers: numbers.map((x) => `P${x}`), status: c.status };
+            log({ event: "carried", day: last, numbers, status: c.status }); did.push(c.status === 200 ? `carried ${numbers.length}` : `the carry answered ${c.status}`);
+          }
           save();
         }
         if (!night.report && (opts.reportNow || hhmm >= (opts.reportAt ?? REPORT_AT)) && hhmm < DRY_FROM) {
