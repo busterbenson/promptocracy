@@ -19,7 +19,7 @@
 //   node scripts/catalog-art.mjs <slug> --apply --stage DIR --classify   asks the Worker (a text-model call each, NOTHING is drawn) for those entries' size class and
 //                                                            writes nothing to the game: it saves DIR/classes.json, each entry's in-context preview at its proposed class
 //                                                            (DIR/previews/) and ONE comparison sheet of every classified entry side by side (DIR/previews/comparison-sheet.png), for a person to judge
-//                                                            whether the sizes are consistent. Also remembers the classes in the state folder (<slug>.classify-staged.json).
+//                                                            whether the sizes are consistent. Also remembers the classes in the state folder (<slug>.classify-staged.json; a stage replaces it).
 //   node scripts/catalog-art.mjs <slug> --apply --classify [--classes FILE]   publishes EXACTLY the staged classes (no second ask; FILE defaults to the state folder's, DIR/classes.json is
 //                                                            the same): commits "Catalog art: size classes ...", the rule history, the tag, the deploy. An entry whose drawing changed since is left out.
 //
@@ -90,23 +90,28 @@ async function ship({ dir, slug, stateDir, deploy }) {
  */
 async function classifyRun({ slug, apply, stage, only, classesFile, dir, call, artApi, fetchFn, preview, stateDir, deploy }) {
   const askClass = (entry) => call("catalog-art-classify", "POST", { entry }, 60_000);
-  if (!apply) return { classify: true, ...(await classifyPass({ dir, call: askClass, dryRun: true, only })) };
+  if (!apply) { const d = await classifyPass({ dir, call: askClass, dryRun: true, only }); if (d.error) throw new Error(d.error); return { classify: true, ...d }; }
   const stagedPath = join(stateDir, `${slug}.classify-staged.json`);
   if (stage) {
     const r = await classifyPass({ dir, call: askClass, only });
+    if (r.error) throw new Error(r.error);
     mkdirSync(join(stage, "previews"), { recursive: true });
-    const record = { slug, stagedAt: new Date().toISOString(), classes: r.classified };
-    writeFileSync(join(stage, "classes.json"), `${JSON.stringify(record, null, 2)}\n`);
-    if (r.classified.length) { mkdirSync(stateDir, { recursive: true }); writeFileSync(stagedPath, `${JSON.stringify(record, null, 2)}\n`); }
-    // each drawing's picture (the public art route serves a bundled drawing to anyone), then each one placed at ITS PROPOSED class, and one sheet of them all
+    // each drawing's picture (the public art route serves a bundled drawing to anyone), then each one placed at ITS PROPOSED class, and one sheet of them all. A class whose picture
+    // could not be read is NOT staged: it would be on no sheet, so nobody would have looked at it, and publishing must cover only what was looked at.
+    const unseen = [];
     for (const c of r.classified) {
       try {
         const pic = await fetchFn(`${artApi.replace(/\/+$/, "")}/${slug}/art/${c.key}`, { signal: AbortSignal.timeout(30_000) });
         if (!pic.ok) throw new Error(`answered ${pic.status}`);
         c.file = join(stage, `${c.id}.${ext(pic.headers.get("content-type"))}`);
         writeFileSync(c.file, Buffer.from(await pic.arrayBuffer()));
-      } catch (e) { r.failed.push({ id: c.id, name: c.name, error: `classified, but its picture could not be read here: ${e.message}` }); }
+      } catch (e) { unseen.push(c.id); r.failed.push({ id: c.id, name: c.name, error: `classified, but its picture could not be read here, so the class is NOT staged: ${e.message}` }); }
     }
+    r.classified = r.classified.filter((c) => !unseen.includes(c.id));
+    // the record: what was looked at. A stage REPLACES the staged set in the state folder (even with none), so a later publish is of the last stage and nothing older.
+    const record = { slug, stagedAt: new Date().toISOString(), classes: r.classified.map(({ file: _f, ...c }) => c) };
+    writeFileSync(join(stage, "classes.json"), `${JSON.stringify(record, null, 2)}\n`);
+    mkdirSync(stateDir, { recursive: true }); writeFileSync(stagedPath, `${JSON.stringify(record, null, 2)}\n`);
     try {
       const house = await houseReference({ dir, stage, artApi, slug, fetchFn });
       const proposed = Object.fromEntries(r.classified.map((c) => [c.id, c.scale]));

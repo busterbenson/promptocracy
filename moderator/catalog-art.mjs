@@ -136,7 +136,7 @@ export function applyClasses({ dir, staged, git, check }) {
   try { catalog = JSON.parse(readFileSync(path, "utf8")); } catch { return { applied: [], stale: [], commit: null, error: "catalog.json could not be read" }; }
   if (!Array.isArray(catalog)) return { applied: [], stale: [], commit: null, error: "catalog.json is not a list of entries" };
   const applied = [], stale = [];
-  for (const c of Array.isArray(staged) ? staged : []) {
+  for (const c of (Array.isArray(staged) ? staged : []).filter(isObj)) {
     const e = catalog.find((x) => isObj(x) && x.id === c.id), scale = sizeClassOf(c.scale);
     if (!e || !scale) stale.push({ id: c.id, why: e ? "the staged class is not a size class" : "the entry is gone" });
     else if (!hasArt(e) || keyOf(e) !== c.key) stale.push({ id: c.id, why: "its drawing is not the one the class was judged for" });

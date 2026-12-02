@@ -120,7 +120,7 @@ async function fakeWorker(state) {
     const send = (code, o) => { res.statusCode = code; res.setHeader("content-type", "application/json"); res.end(J(o)); };
     // a drawing the game has bundled, from its public art route (no token: the House, and the drawings the classify previews are made from)
     const pub = /^\/g\/art\/([0-9a-f]{64})$/.exec(req.url);
-    if (req.method === "GET" && pub) { (state.publicGets ??= []).push(pub[1]); res.setHeader("content-type", "image/png"); return res.end(Buffer.from(`PNG:${pub[1].slice(0, 12)}`)); }
+    if (req.method === "GET" && pub) { (state.publicGets ??= []).push(pub[1]); if (state.publicStatus?.(pub[1])) { res.statusCode = state.publicStatus(pub[1]); return res.end(); } res.setHeader("content-type", "image/png"); return res.end(Buffer.from(`PNG:${pub[1].slice(0, 12)}`)); }
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return send(401, { error: "Not authorized." });
     if (req.method === "GET" && req.url === "/g/api/moderator/pending") { gets++; if (state.rulings && state.job?.status === "deploying" && !state.stayLocked) {
       // The site's side of a night with rulings: live once polled (unless the deploy fails), held while claimed rulings are unposted, unlocked after a few polls whatever (its backstop).
@@ -1627,6 +1627,19 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
   check("classify: after it, the dry run lists only what still lacks a class (S3 and C2)", J(again.would.map((e) => e.id)) === J(["S3", "C2"]));
   const none = await go({ apply: true, classesFile: join(repo.base, "nothing.json") }).catch((e) => e);
   check("classify: publishing with nothing staged is an error that says how to stage, and commits nothing", none instanceof Error && /no staged classes/.test(none.message) && /--stage/.test(none.message));
+  // a class whose picture cannot be read is NOT staged (nobody would have looked at it); a stage replaces the staged set, even with none
+  {
+    state.catOk = true; state.publicStatus = (h) => (h === KEY("Cat") ? 404 : 0);
+    const sd2 = join(repo.base, "state2"), st2 = await go({ apply: true, stage: join(repo.base, "classify-stage2"), stateDir: sd2 });
+    const rec2 = JSON.parse(readFileSync(join(repo.base, "classify-stage2", "classes.json"), "utf8")), state2 = JSON.parse(readFileSync(join(sd2, "g.classify-staged.json"), "utf8"));
+    check("classify: a class whose picture could not be read (the public art route 404s for the Cat) is reported as NOT staged and is in neither classes.json nor the state record, so a publish cannot commit what no sheet showed; the others are staged", J(rec2.classes.map((c) => c.id)) === J(["S3"]) && J(state2.classes.map((c) => c.id)) === J(["S3"]) && st2.failed.some((f) => f.id === "C2" && /NOT staged/.test(f.error)) && J(previewCalls.at(-1).items.map((m) => m.id)) === J(["S3"]), J([rec2, st2.failed]));
+    state.publicStatus = null;
+    await go({ apply: true, stage: join(repo.base, "classify-stage3"), stateDir: sd2, only: ["X9"] });
+    const none2 = await go({ apply: true, stateDir: sd2 });
+    check("classify: a later stage that classifies nothing REPLACES the staged set, so a plain --apply --classify afterwards commits nothing (not the earlier stage's classes)", JSON.parse(readFileSync(join(sd2, "g.classify-staged.json"), "utf8")).classes.length === 0 && none2.applied.length === 0 && !none2.commit);
+    const bad = join(repo.base, "w-bad"); mkdirSync(bad); writeFileSync(join(bad, "catalog.json"), "{not json");
+    check("classify: an unreadable catalog.json is an error on the dry run too (not a result with no `would`)", /could not be read/.test((await classifyPass({ dir: bad, call: async () => ({}), dryRun: true })).error ?? ""));
+  }
   // the pure parts
   const dir = join(repo.base, "w3"); g(["clone", "-q", repo.bare, dir], repo.base);
   const refused = applyClasses({ dir, staged: [{ id: "S3", key: KEY("Flower redrawn"), scale: "tiny" }], git: (a, cwd) => g(["-c", "user.name=t", "-c", "user.email=t@t", ...a], cwd), check: () => ({ ok: false, out: "the catalog failed a check" }) });
