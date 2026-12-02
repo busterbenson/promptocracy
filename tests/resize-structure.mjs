@@ -4,7 +4,7 @@
 // fires on the row as it was read. Run: node tests/resize-structure.mjs
 import { execFileSync } from "node:child_process";
 import { ROOT, d1, migrate, newState } from "./lib.mjs";
-import { plan, apply, describe, statements, openDb, remoteArgs } from "../scripts/resize-structure.mjs";
+import { plan, apply, describe, statements, openDb, remoteArgs, parseWrangler } from "../scripts/resize-structure.mjs";
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
@@ -83,11 +83,47 @@ console.log("an overlap that appears between the dry run and --apply");
   check("a structure placed on the new footprint after the dry run is not built over: the update does not fire and apply says the row was left alone", /did not change as planned/.test(m ?? "") && row.w === 1 && row.h === 1, J([m, row]));
   sql("DELETE FROM structures WHERE entry_id = 'S9'");
 }
+console.log("the overlap guard's edges (a structure that only touches is no overlap; one at either corner is; another level or a gone one is not)");
+{
+  // the Chest (id 2) is 1x1 at -3,-2 after the tests above; read it growing to 3x3: x -3..-1, y -2..0
+  const ins = (e, x, y, z = 0, gone = "NULL") => sql(`INSERT INTO structures (game_id, entry_id, x, y, z, w, h, placed_day, gone_day) VALUES ('g1','${e}',${x},${y},${z},1,1,9,${gone})`);
+  const tryGrow = async (inserts) => {
+    const p = await plan({ run, slug: "rick", id: 2, w: 3, h: 3 });
+    inserts();
+    const m = await refuses(() => apply(p, run, T));
+    const w = sql("SELECT w FROM structures WHERE id = 2")[0].w;
+    if (w !== 1) sql("UPDATE structures SET w = 1, h = 1 WHERE id = 2");   // put the Chest back for the next case
+    sql("DELETE FROM structures WHERE entry_id LIKE 'E%'");
+    return { m, grew: w === 3 };
+  };
+  const east = await tryGrow(() => ins("E1", 0, -2));      // x = nx + w: touches the east edge
+  const north = await tryGrow(() => ins("E2", -3, 1));     // y = ny + h: touches the north edge
+  const west = await tryGrow(() => ins("E3", -4, -2));     // x = nx - 1
+  check("structures that only touch the new footprint (one tile past each edge) do not block it", east.grew && north.grew && west.grew && east.m === null && north.m === null, J([east, north, west]));
+  const lo = await tryGrow(() => ins("E4", -3, -2));       // the minimum corner (nx, ny)
+  const hi = await tryGrow(() => ins("E5", -1, 0));        // the maximum corner (nx+w-1, ny+h-1)
+  check("a structure on the minimum corner, or on the maximum corner, blocks it", !lo.grew && !hi.grew && /did not change as planned/.test(lo.m ?? "") && /did not change as planned/.test(hi.m ?? ""), J([lo, hi]));
+  const other = await tryGrow(() => { ins("E6", -2, -1, 1); ins("E7", -2, -1, 0, "8"); });   // another level; one that has left the board
+  check("a structure on another level, or one that has gone, does not block it", other.grew && other.m === null, J(other));
+}
+console.log("a move: --x/--y put the new anchor somewhere else");
+{
+  const ins = (e, x, y, w, h) => sql(`INSERT INTO structures (game_id, entry_id, x, y, z, w, h, placed_day) VALUES ('g1','${e}',${x},${y},0,${w},${h},9)`);
+  ins("E8", 5, 2, 1, 1);
+  const p = await plan({ run, slug: "rick", id: 2, w: 2, h: 2, x: 4, y: 2 });          // the Chest moved to 4,2 and made 2x2: x 4..5, y 2..3 holds E8 at 5,2
+  check("the plan sees an overlap at the NEW anchor (the guard and the dry run both use it), and says the old anchor is not what counts", p.conflicts.length === 1 && p.conflicts[0].entry_id === "E8" && p.after.x === 4 && p.after.y === 2 && p.before.x === -3);
+  sql("DELETE FROM structures WHERE entry_id = 'E8'");
+  const q2 = await plan({ run, slug: "rick", id: 2, w: 2, h: 2, x: 4, y: 2 });
+  const row = await apply(q2, run, T);
+  check("with the way clear it moves and grows in one step: the row reads back 2x2 at 4,2 and the tiles there are charted", J([row.x, row.y, row.w, row.h]) === J([4, 2, 2, 2]) && sql("SELECT COUNT(*) AS n FROM tiles WHERE game_id = 'g1' AND x BETWEEN 4 AND 5 AND y BETWEEN 2 AND 3")[0].n === 4);
+  sql("UPDATE structures SET x = -3, y = -2, w = 1, h = 1 WHERE id = 2");
+}
 console.log("the remote path (its arguments only: never run here)");
 {
   const prod = remoteArgs({ sql: "SELECT 1" }), prev = remoteArgs({ sql: "SELECT 1", db: "promptocracy-preview", config: "wrangler.preview-migrations.toml" });
   check("production is `wrangler d1 execute promptocracy --remote --json --command <sql>`; the preview database takes --db and the migrations config", J(prod) === J(["wrangler", "d1", "execute", "promptocracy", "--remote", "--json", "--command", "SELECT 1"]) && prev.includes("promptocracy-preview") && prev.slice(-2).join(" ") === "--config wrangler.preview-migrations.toml" && prev.includes("--remote"));
-  check("a local run never builds a remote command: --local opens the state folder's file and the script has no other path to the network", typeof openDb({ local: state }) === "function");
+  const out = '\u001b[33m[wrangler:info] a notice\u001b[0m\n[warn] something\n[\n  {\n    "results": [ { "id": 1, "w": 2 } ],\n    "success": true\n  }\n]\n';
+  check("wrangler's output is read from the JSON array even after [wrangler:info] and [warn] lines; no JSON is an error naming what it saw; an empty result list is no rows", J(parseWrangler(out)) === J([{ id: 1, w: 2 }]) && J(parseWrangler('[\n  {"results": [], "success": true}\n]')) === "[]" && /no JSON in wrangler's output: boom/.test((() => { try { parseWrangler("boom"); return ""; } catch (e) { return e.message; } })()));
 }
 console.log("the command line");
 {

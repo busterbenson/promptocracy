@@ -27,6 +27,12 @@ const cells = (x, y, w, h) => { const out = []; for (let dy = 0; dy < h; dy++) f
 const covers = (s, x, y) => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h;
 
 /** The database: `run(sql)` -> the rows of the first statement. local: a state folder's D1 file (no network); otherwise wrangler against the real one. */
+/** The rows of the first statement from `wrangler d1 execute --json` output: the JSON array is the first line that starts `[` followed by `{` or `]` (wrangler may print `[wrangler:info]` lines and warnings before it). */
+export function parseWrangler(out) {
+  const i = String(out).search(/^\[(?=\s*[{\]])/m);
+  if (i < 0) throw new Error(`no JSON in wrangler's output: ${String(out).slice(0, 200)}`);
+  return JSON.parse(String(out).slice(i))[0]?.results ?? [];
+}
 /** The wrangler arguments for one remote statement (exported for the test: the remote path itself is never run by the tests). */
 export const remoteArgs = ({ sql, db = "promptocracy", env = null, config = null }) => ["wrangler", "d1", "execute", db, "--remote", "--json", "--command", sql, ...(env ? ["--env", env] : []), ...(config ? ["--config", config] : [])];
 export function openDb({ local = null, db = "promptocracy", env = null, config = null } = {}) {
@@ -37,8 +43,7 @@ export function openDb({ local = null, db = "promptocracy", env = null, config =
   return async (sql) => {
     const args = remoteArgs({ sql, db, env, config });
     const out = execFileSync("npx", args, { cwd: ROOT, encoding: "utf8", timeout: 120000, env: { ...process.env, CI: "1", NO_COLOR: "1", WRANGLER_SEND_METRICS: "false" } });
-    const j = JSON.parse(out.slice(Math.max(0, out.search(/^\[/m))));   // wrangler may print warnings before the JSON array, which starts a line
-    return j[0]?.results ?? [];
+    return parseWrangler(out);
   };
 }
 
@@ -96,7 +101,7 @@ export async function apply(p, run, now) {
   for (const s of statements(p, now)) await run(s);
   const row = (await run(`SELECT x, y, z, w, h, gone_day FROM structures WHERE game_id = ${q(p.game.id)} AND id = ${p.before.id}`))[0];
   const { after: a } = p;
-  if (!row || row.x !== a.x || row.y !== a.y || row.w !== a.w || row.h !== a.h) throw new Error(`the row did not change as planned (read back ${JSON.stringify(row)}): the row was not as the dry run read it, so it was left alone (any missing tiles were charted); run the dry run again`);
+  if (!row || row.x !== a.x || row.y !== a.y || row.w !== a.w || row.h !== a.h) throw new Error(`the row did not change as planned (read back ${JSON.stringify(row)}): the row had changed since the dry run read it, or another live structure now overlaps the new footprint, so it was left alone (any missing tiles were charted); run the dry run again to see which`);
   const left = await Promise.all(cells(a.x, a.y, a.w, a.h).map(async ([cx, cy]) => (await run(`SELECT 1 AS ok FROM tiles WHERE game_id = ${q(p.game.id)} AND x = ${cx} AND y = ${cy} AND z = ${a.z}`)).length ? null : [cx, cy]));
   const holes = left.filter(Boolean);
   if (holes.length) throw new Error(`tiles still not charted after the write: ${holes.map(([x, y]) => `${x},${y}`).join("; ")}`);
