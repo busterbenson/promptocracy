@@ -48,6 +48,8 @@ check("refused, never dropped: a holder with none, the same player, an unknown p
   [effects.moveItem("I9", "a", "b"), [pl("a"), pl("b")]], [{ type: "moveItem", entry: "I9", from: "a", to: "a" }, [pl("a", { items: { I9: 1 } }), pl("b")]],
   [effects.moveItem("I9", "a", "zz"), [pl("a", { items: { I9: 1 } })]], [effects.moveItem("C1", "a", "b"), [pl("a", { items: { C1: 1 } }), pl("b")]],
 ].every(([e, players]) => throws(() => run([e], { players })) !== null));
+const dead = run([effects.moveItem("I9", "a", "b")], { players: [pl("a", { items: { I9: 1 }, state: "dead", deadDay: 3 }), pl("b")] });
+check("a dead holder's book can be passed (a rule can free a book stuck with the dead): the item reaches the living player", dead.players[1].items.I9 === 1 && dead.players[0].items.I9 === undefined && dead.ops.length === 1, J(dead.players));
 const cnt = run([effects.moveItem("I1", "a", "b")], { players: [pl("a", { items: { I1: 3 } }), pl("b", { items: { I1: 1 } })] });
 check("one of several moves one: 3 and 1 become 2 and 2", cnt.players[0].items.I1 === 2 && cnt.players[1].items.I1 === 2);
 
@@ -91,6 +93,15 @@ check("names: trimmed, spaces folded, 1 to 40, no control characters", cleanName
 check("a spell's words keep a newline, never a control character; 280 at most", cleanSpellField("a\nb", 280, true) === "a\nb" && cleanSpellField("a\u0000b", 280, true) === null && cleanSpellField("x".repeat(281), 280, true) === null && cleanSpellField("x".repeat(280), 280, true) !== null && cleanSpellField("a\nb", 40) === "a b");
 
 check("a name or a spell's words with a bidi override or a zero-width character is refused (it could pass for a player's tag)", cleanName("Gus\u202eevil") === null && cleanName("a\u200bb") === null && cleanSpellField("x\u2066y", 280, true) === null && cleanSpellField("ok \u00e9 text", 280, true) !== null);
+
+// A game whose rules read the first finder but have no naming or spells (loadSpellbook wanted = false) still gets the first finders; only the names and spells cost nothing.
+const { loadSpellbook } = await import("../src/lib/spellbook.ts");
+const seen = [];
+const stubDB = { prepare: (q) => ({ bind: () => ({ all: async () => { seen.push(q); return { results: /item_moves/.test(q) ? [{ entry_id: "I9", player_id: "a" }] : [{ entry_id: "I9", name: "x", named_by: "a", day: 1 }] }; } }) }) };
+const lone = await loadSpellbook({ DB: stubDB }, "g", 3, false);
+check("first finders are loaded for a game with neither nameItem nor writeSpell; its names and spells are not read", J(lone.firstFinders) === J({ I9: "a" }) && J(lone.itemNames) === "{}" && lone.spells.length === 0 && seen.length === 1 && /item_moves/.test(seen[0]), J([lone, seen.length]));
+const full = await loadSpellbook({ DB: stubDB }, "g", 3, true);
+check("with naming or spells all three are read", seen.length === 4 && full.itemNames.I9.name === "x", J(full));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

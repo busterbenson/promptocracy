@@ -36,12 +36,12 @@ export function createItemPowers({ api, redraw, refresh = async () => {} }) {
     if (!c.allowed) return v.you.holds && v.name === null ? `<p class="mnote">${esc(c.reason || "")}</p>` : "";
     const val = f(id).name;
     return `<div class="field ipname"><label for="ip-name-${esc(id)}"><span>Name it</span></label><input id="ip-name-${esc(id)}" type="text" maxlength="${esc(v.you.limits.name)}" autocomplete="off" value="${esc(val)}" data-ip="name" data-item="${esc(id)}">
-<div class="row"><button type="button" class="btn small" data-w="ip-name" data-item="${esc(id)}"${S.busy ? " disabled" : ""}>Name it</button><span class="mnote">Once, for good. Up to ${esc(v.you.limits.name)} characters.</span></div></div>`;
+<div class="row"><button type="button" class="btn small" data-w="ip-name" data-item="${esc(id)}"${S.busy ? " disabled" : ""}>Name it</button></div></div>`;
   }
   /** The spell you have written and the book hasn't cast yet. @rule 704.1 */
   function waitingHTML(v) {
     const s = v.you.spell, e = (v.you.menu || []).find((m) => m.id === s.effect);
-    return `<div class="ipspell waiting"><h3>Your spell</h3><p><b>${esc(s.name)}</b> <span class="mnote">${esc(e ? e.label : s.effect)}</span></p><p class="ptext">${esc(s.text)}</p><p class="mnote">Waiting. When the night passes the book on, the spell is cast and History tells everyone.</p></div>`;
+    return `<div class="ipspell waiting"><h3>Your spell</h3><p><b>${esc(s.name)}</b> <span class="mnote">${esc(e ? e.label : s.effect)}</span></p><p class="ptext">${esc(s.text)}</p><p class="mnote">Waiting</p></div>`;
   }
   /** The spell form: a name, its words, and one effect from the menu. Writing it asks once more (it can't be changed). @rule 704.1 */
   function spellHTML(id, v) {
@@ -53,11 +53,11 @@ export function createItemPowers({ api, redraw, refresh = async () => {} }) {
       `<label class="ipopt"><input type="radio" name="ip-eff-${esc(id)}" value="${esc(e.id)}" data-ip="effect" data-item="${esc(id)}"${m.effect === e.id ? " checked" : ""}><span>${esc(e.label)}</span></label>`).join("")}</fieldset>`;
     const ready = m.sname.trim() && m.stext.trim() && m.effect, asking = S.ask[id];
     const go = asking
-      ? `<span class="mnote" role="alert">Write it? It can't be changed.</span><button type="button" class="btn small" data-w="ip-spell" data-item="${esc(id)}"${S.busy ? " disabled" : ""}>Yes, write it</button><button type="button" class="linkbtn" data-w="ip-spell-no" data-item="${esc(id)}">No</button>`
+      ? `<span class="mnote" role="alert">Write it?</span><button type="button" class="btn small" data-w="ip-spell" data-item="${esc(id)}"${S.busy ? " disabled" : ""}>Yes, write it</button><button type="button" class="linkbtn" data-w="ip-spell-no" data-item="${esc(id)}">No</button>`
       : `<button type="button" class="btn small" data-w="ip-spell-ask" data-item="${esc(id)}" data-ipgo${ready ? "" : " disabled"}>Write the spell</button>`;
     return `<div class="ipspell"><h3>Write a spell</h3>
 <div class="field"><label for="ip-sname-${esc(id)}"><span>Its name</span></label><input id="ip-sname-${esc(id)}" type="text" maxlength="${esc(L.spell_name)}" autocomplete="off" value="${esc(m.sname)}" data-ip="sname" data-item="${esc(id)}"></div>
-<div class="field"><label for="ip-stext-${esc(id)}"><span>What it says</span></label><textarea id="ip-stext-${esc(id)}" maxlength="${esc(L.spell_text)}" data-ip="stext" data-item="${esc(id)}">${esc(m.stext)}</textarea><span class="mnote"><span data-ip-count>${esc(m.stext.length)}</span> of ${esc(L.spell_text)}. Shown in History when the spell is cast; the game never reads it.</span></div>
+<div class="field"><label for="ip-stext-${esc(id)}"><span>What it says</span></label><textarea id="ip-stext-${esc(id)}" maxlength="${esc(L.spell_text)}" data-ip="stext" data-item="${esc(id)}">${esc(m.stext)}</textarea><span class="mnote"><span data-ip-count>${esc(m.stext.length)}</span> of ${esc(L.spell_text)}</span></div>
 <div class="ipmenu">${group("good", "Good effects")}${group("unpleasant", "Unpleasant effects")}</div>
 <div class="row ipgo">${go}</div></div>`;
   }
