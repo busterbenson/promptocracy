@@ -38,7 +38,7 @@ import { sameDraft } from "../lib/rule-check.js";
 import { slipsOf, todayOf } from "./slips";
 import { gremlinWrite, open as openTicket, pageOf } from "./api-tickets";
 import { STRIP_STATES, shownState } from "../lib/tickets.js";
-import { queueNew } from "../lib/art";
+import { drawingsFor, queueNew } from "../lib/art";
 
 export type Out = { status: number; body: any };
 /** @rule 106.3 */
@@ -301,7 +301,7 @@ async function ticketTurn(T: Turn, ticket: any, moved: boolean): Promise<Out> {
   const openWork = await openWorkFor(env, game, player.id, ticket.id, T.book);   // everyone's open proposals, tickets and ticket discussion, only in a rulebook with 106.8 (rule 106.8)
   const { system, messages } = gremlinRequest({
     ceiling, rulesMd, mood: moodOf(game.id, date), localDate: date, catalog: catalogFor(game), history: hist, entries, openWork,
-    ticket: { number: ticket.number, title: ticket.title, brief: ticket.brief, makes: JSON.parse(ticket.makes || "[]"), estimate: ticket.estimate, running_cost: ticket.running_cost, tasks, price: ticket.price, price_reason: ticket.price_reason },
+    ticket: { number: ticket.number, title: ticket.title, brief: ticket.brief, makes: JSON.parse(ticket.makes || "[]"), estimate: ticket.estimate, running_cost: ticket.running_cost, tasks, price: ticket.price, price_reason: ticket.price_reason, drawings: await drawingsFor(env, ticket.id, JSON.parse(ticket.makes || "[]"), nowMs) },   // how each entry's latest drawing stands and why it failed (rule 801.11)
     posts, queueDepth: queue?.n ?? 0, rejected, notes, label: player.display_name, message: text, noWrite,
   });
 

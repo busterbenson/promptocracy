@@ -31,6 +31,7 @@ export function makeCtx(o = {}) {
     catalog: o.catalog,
     structures: o.structures,
     leftToday: o.leftToday,
+    today: o.today,
     biteRules: o.modules,
     nextCreatureId: o.nextCreatureId,
     tiles: makeTiles(o.tiles ?? island()),

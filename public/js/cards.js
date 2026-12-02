@@ -19,7 +19,7 @@ export function createCards({ root, describe, onClose }) {
   function hidePreview() { const e = document.getElementById("rprev"); if (e) e.remove(); }
 
   // What had focus inside the card, so a redraw (a menu click, a toggle) can give it back to the same control.
-  const sig = (el) => (el && root.contains(el) && el.closest(".mcard") ? { tag: el.tagName, id: el.id, ds: JSON.stringify({ ...el.dataset }), cls: el.className, sel: el.tagName === "TEXTAREA" ? [el.selectionStart, el.selectionEnd] : null } : null);
+  const sig = (el) => (el && root.contains(el) && el.closest(".mcard") ? { tag: el.tagName, id: el.id, ds: JSON.stringify({ ...el.dataset }), cls: el.className, sel: el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && (el.type === "text" || el.type === "search")) ? [el.selectionStart, el.selectionEnd] : null } : null);
   const refind = (k) => [...root.querySelectorAll(k.tag.toLowerCase())].find((e) => e.id === k.id && JSON.stringify({ ...e.dataset }) === k.ds && e.className === k.cls);
   // The cards the Back button can still go to: a card whose subject has gone (a withdrawn proposal's card) drops out of the stack.
   function livePrev() {
