@@ -245,7 +245,7 @@ import { createNotes } from "/js/notes.js";
     $("notes").innerHTML = NOTES.list.length ? NOTES.list.map(n => {
       const inner = `<span class="dot" style="background:var(--accent);margin-top:5px"></span><span>${esc(n.body)}<small>${esc(whenText(n.created_at))}</small></span>`;
       const to = noteTarget(n);   // a row that points at a proposal (P3) or a commission (W3) is a button that opens its card
-      return `<li class="${n.read_at && !FRESH.has(n.id) ? "" : "unread"}">${to ? `<button type="button" class="nrow" data-note="${esc(to)}" aria-label="Open ${esc(to)}">${inner}</button>` : inner}</li>`;
+      return `<li class="${[n.read_at && !FRESH.has(n.id) ? "" : "unread", n.kind === "card" ? "card" : ""].filter(Boolean).join(" ")}">${to ? `<button type="button" class="nrow" data-note="${esc(to)}" aria-label="Open ${esc(to)}">${inner}</button>` : inner}</li>`;
     }).join("") : "<li>Nothing yet.</li>";
   }
   // The link a notification carries (/<slug>/#p-P3 or #w-W3) says what it points at.

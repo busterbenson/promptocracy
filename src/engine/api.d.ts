@@ -10,7 +10,7 @@ export type Creature = { id: number; entry: string; x: number; y: number; z: num
   /** The catalog items it holds: entry id to how many (rule 704.1; capability creature-items). {} when it holds nothing. */
   items: Readonly<Record<string, number>> };
 /** An entry of the catalog. `madeBy` is the commission that made it ("W4"), `name` its name; null when the entry has none (rule 703.4). `requester` is the ref of the player whose commission made it (null for a starter entry). */
-export type CatalogEntry = { id: string; kind: string; name: string | null; madeBy: string | null; requester: string | null; attrs: Record<string, unknown> };
+export type CatalogEntry = { id: string; kind: string; name: string | null; madeBy: string | null; requester: string | null; attrs: Record<string, unknown>; /** The game day whose night made the entry, or null (a starter entry): count only visits after it (capability visits). */ day: number | null };
 /** A structure on the board (rule 701.5): `entry` is its catalog entry; x, y is the lowest corner of its footprint, which is w tiles along x and h along y on level z. */
 export type Structure = { id: number; entry: string; x: number; y: number; z: number; w: number; h: number };
 export type Tiles = { has(x: number, y: number, z?: number): boolean; get(x: number, y: number, z?: number): Tile | undefined; list(): Tile[]; size: number };
@@ -40,6 +40,8 @@ export type Ctx = {
     pickups: ReadonlyArray<{ player: string; entry: string }>;
     moves: ReadonlyArray<{ player: string; from: { x: number; y: number; z: number } }>;
   };
+  /** The days (oldest first) on which this player's piece moved onto this tile by its own move, once per move: every earlier day and today's earlier moves, not the move being checked, so a rule that counts this move adds 1 (capability visits; rule 504.2). A piece a rule moved is not a visit. */
+  visitsTo(player: string, tile: { x: number; y: number; z?: number }): readonly number[];
   /** The Era that ended this night (capability era-ended; rule 402.3): {era, name, champion (a player ref), day}, or null on a night no Era ended. Set before any night rule runs (the count and 402's dayEnd come first), so a night rule sees it from its first line. Read-only; null outside the night. */
   eraEnded: { era: number; name: string | null; champion: string | null; day: number } | null;
   /** May this creature bite this player (rule 602.5)? Runs every rule's biteAllowed: false when one refuses. A creature or player may be given by id or ref. A biteAllowed handler must not call it. */
@@ -87,6 +89,8 @@ export type Effect =
   | { type: "moveItem"; entry: string; from: string; to: string }
   /** night only (capability item-spells; rule 704.1): casts the written spell `spell` (an id from ctx.spells.written) on the player `target` (never its writer), or on no one (null). It is then in ctx.spells.active from the next day. History shows its name, text and effect. */
   | { type: "castSpell"; spell: number; target: string | null }
+  /** afterAction or night (capability private-card; rule 701.1): shows ONE player a card, the catalog entry `entry` with `text` (1 to 600 characters, such as a limerick). Only that player sees it, in their own notifications; no History or log line is written, so nothing about it (words, tile, recipient) is public. */
+  | { type: "showCard"; player: string; entry: string; text: string }
   | { type: "log"; template: string; args: Record<string, unknown> }
   | { type: "champion"; player: string; reason: string }
   /** afterAction after a give_creature only, and only for the creature that was given the item (capability creature-items): the creature's count of the item `entry` goes down by 1 (rule 704.1). It must hold one, counting a give in the same action; otherwise the effect is refused. */
@@ -193,6 +197,8 @@ export const effects: {
   moveItem(entry: string, from: string, to: string): Effect;
   /** night only: cast the written spell `spell` (an id from ctx.spells.written) on `target`, never its writer, or on no one (null) (rule 704.1; capability item-spells). */
   castSpell(spell: number, target?: string | null): Effect;
+  /** afterAction or night: show the player a card, the catalog entry `entry` with the words `text`, privately (rule 701.1; capability private-card). */
+  showCard(player: string, entry: string, text: string): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature eats one of the item `entry` it holds (rule 704.1; capability creature-items). Refused when it holds none, counting a give in the same action. */
   eat(creature: number, entry: string): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */

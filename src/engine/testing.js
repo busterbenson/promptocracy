@@ -32,6 +32,7 @@ export function makeCtx(o = {}) {
     structures: o.structures,
     leftToday: o.leftToday,
     today: o.today,
+    visits: o.visits,
     firstFinders: o.firstFinders,
     itemNames: o.itemNames,
     spells: o.spells,

@@ -24,8 +24,10 @@ import itemNames from "./item-names.js";
 import itemSpells from "./item-spells.js";
 import itemPass from "./item-pass.js";
 import eraEnded from "./era-ended.js";
+import privateCard from "./private-card.js";
+import visits from "./visits.js";
 
-export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, itemGrants, notes, heal, today, eraEnded, firstFinder, itemNames, itemSpells, itemPass]);
+export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, itemGrants, notes, heal, today, eraEnded, firstFinder, itemNames, itemSpells, itemPass, privateCard, visits]);
 
 /** @rule 101 */
 const merge = (pick) => Object.assign({}, ...CAPABILITIES.map(pick));

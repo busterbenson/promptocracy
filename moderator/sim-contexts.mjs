@@ -4,6 +4,6 @@
 /** The options of the light context: a context with no board in it (the turn guard, posting a note, the Champion's powers). @rule 202.2 */
 export const LIGHT_KEYS = Object.freeze(["day", "now", "settings", "turn", "players", "catalog"]);
 /** The options of the board context: a move, a give, naming an item, writing a spell. @rule 501 */
-export const BOARD_KEYS = Object.freeze(["day", "now", "settings", "players", "leftToday", "today", "firstFinders", "itemNames", "spells", "creatures", "structures", "catalog", "tiles", "turn", "rng", "biteRules"]);
+export const BOARD_KEYS = Object.freeze(["day", "now", "settings", "players", "leftToday", "today", "visits", "firstFinders", "itemNames", "spells", "creatures", "structures", "catalog", "tiles", "turn", "rng", "biteRules"]);
 /** `o` cut down to `keys`: a context option that is not one of the Worker's is dropped, so the simulation cannot hand a rule more than the Worker does. @rule 107.8 */
 export const pick = (keys, o) => Object.fromEntries(keys.map((k) => [k, o[k]]));

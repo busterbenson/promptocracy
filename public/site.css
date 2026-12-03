@@ -105,6 +105,7 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 .gamehead .right{display:flex;align-items:center;gap:8px}
 .me{display:flex;align-items:center;gap:6px;font-size:.85rem;font-weight:700;padding:4px 10px 4px 6px;border-radius:999px;border:1px solid var(--line);background:var(--surface)}
 .notif{position:absolute;right:16px;top:60px;width:min(340px,calc(100% - 32px));background:var(--surface);border:1.5px solid var(--ink);border-radius:14px;box-shadow:6px 6px 0 rgba(0,0,0,.08);z-index:20;overflow:hidden}
+.notif li.card span{white-space:pre-line}
 .notif h3{padding:12px 14px 6px;font-family:var(--font-mono);font-size:.66rem;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted)}
 .notes{list-style:none;margin:0;padding:0}
 .notes li{padding:10px 14px;border-top:1px solid var(--line);font-size:.88rem;overflow-wrap:anywhere}
