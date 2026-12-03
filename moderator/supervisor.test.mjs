@@ -825,9 +825,17 @@ await run("the dry run starts the moderator's own launcher in its dry mode, agai
 
   const none = await dryRun({ ...o0, model: f.model, launcher: join(dirs, "does-not-exist.sh") }, 3, () => {});
   check("launcher: a launcher that is not there fails the dry run too (exit 127)", none.ok === false && /exit 127/.test(none.left[0]?.error ?? ""), JSON.stringify(none.left));
-  const hung = launcherCheck({ ...o0, launcher: launcher("hang", "sleep 30"), launchMin: 0.02 });
+  const hung = await launcherCheck({ ...o0, launcher: launcher("hang", "sleep 30"), launchMin: 0.02 });
   check("launcher: a start that does not end in time is killed and fails", hung.ok === false && /did not end/.test(hung.error), JSON.stringify(hung));
-  check("launcher: a tick with no launcher (a test's) starts nothing", launcherCheck(o0) === null && (await dryRun({ ...o0, model: f.model }, 3, () => {})).launcher === undefined);
+  // Codex on #227: a timeout killed only the bash wrapper; its child (process-day.mjs, a model call) went on running. The whole process group must go.
+  const kidPid = join(dirs, "kid.pid");
+  const tree = await launcherCheck({ ...o0, launcher: launcher("tree", `sleep 300 & echo $! > ${kidPid}; wait`), launchMin: 0.02 });
+  const kid = existsSync(kidPid) ? Number(readFileSync(kidPid, "utf8").trim()) : 0;
+  await new Promise((r) => setTimeout(r, 300));
+  let kidAlive = false; try { process.kill(kid, 0); kidAlive = true; } catch { /* gone */ }
+  if (kidAlive) { try { process.kill(kid, "SIGKILL"); } catch { /* gone */ } }
+  check("launcher: a timed-out start takes its children with it (the launcher's whole process group is killed)", tree.ok === false && kid > 0 && !kidAlive, JSON.stringify({ tree, kid, kidAlive }));
+  check("launcher: a tick with no launcher (a test's) starts nothing", (await launcherCheck(o0)) === null && (await dryRun({ ...o0, model: f.model }, 3, () => {})).launcher === undefined);
 
   // The tick: at 21:00 the failing start is a dry-run problem, retried on the next ticks like any other (4 tries a night), and never run against the live folder.
   const s = site(() => ({ game: { day: 3 }, job: null, processed: [{ n: 2, status: "done" }], not_applied: [] }), { rules: null });
@@ -899,6 +907,9 @@ await run("a restart that dies the same way twice is not restarted a third time:
   check("restart: a restart that left no exit code (still running, or killed) is not a death to compare", none.started >= 3 && none.fixed.length === 0, `started ${none.started}`);
   const one = await night("alternate", [TLA("2026-12-03T00:09:00.000Z"), { code: 1, text: "Error: other\n" }, TLA("2026-12-03T00:31:00.000Z"), TLA("2026-12-03T00:42:00.000Z")], { steps: 8 });
   check("restart: the two LATEST deaths are the ones compared (13, 1, 13, 13: halted after the fourth start, not before)", one.started === 4 && one.fixed.length === 1, `started ${one.started}`);
+  // Codex on #227: four different deaths, then the 5th and 6th die the same way. The restarts are at the cap, but the repeat still goes to the fixer.
+  const capped = await night("at-cap", [{ code: 1, text: "Error: a\n" }, { code: 2, text: "Error: b\n" }, { code: 3, text: "Error: c\n" }, { code: 4, text: "Error: d\n" }, TLA("2026-12-03T00:53:00.000Z"), TLA("2026-12-03T01:04:00.000Z")], { steps: 9 });
+  check("restart: two identical deaths AT the cap (restarts 5 and 6) still go to the fixer, and no 7th start", capped.started === RESTART_CAP && capped.fixed.length === 1 && capped.night.restart_halt?.code === 13, `started ${capped.started}, fixed ${capped.fixed.length}`);
   // The default fixer: Chalant is told now (a file in the notifications folder), not at the 06:00 report.
   const dflt = await night("default-fixer", [TLA("a")], { realFixer: true, steps: 5 });
   const told = existsSync(dflt.o.notifyDir) ? readdirSync(dflt.o.notifyDir).filter((x) => /moderator-died-day-3/.test(x)) : [];

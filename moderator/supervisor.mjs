@@ -20,7 +20,7 @@
 // A fourth switch, `platform` (moderator/night-platform.mjs): a failure only the platform can fix is fixed there, as a pull request the supervisor itself merges on green
 // CI and waits to see deployed. And with `publish`, a claimed night whose deploy's build fails is fixed in the game and the claim moved to the fix (deployFix).
 /** @rule 107.4, 107.6, 107.8 */
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -320,16 +320,31 @@ const lastLines = (text, n = 5) => String(text ?? "").split("\n").map((l) => l.t
  * Starts the moderator's launcher in its dry mode. Returns null when this tick has no launcher, else {ok, code, error?}: `error` is one line, "exit 13: <the last lines of
  * what it printed>" (or why it never ran or never ended). @rule 107.4
  */
-export function launcherCheck(opts, log = () => {}) {
+// The launcher runs in its own process group, and a timeout (or the end of the run) signals the whole group: killing only the bash wrapper left process-day.mjs and its
+// model calls running after the check had reported it and deleted its scratch folder (Codex on #227). @rule 107.4
+function runGroup(cmd, args, { env, timeoutMs }) {
+  return new Promise((resolve) => {
+    let out = "", err = "", timedOut = false, done = false, child;
+    const finish = (r) => { if (!done) { done = true; resolve({ stdout: out, stderr: err, timedOut, ...r }); } };
+    try { child = spawn(cmd, args, { env, detached: true, stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { return finish({ error: e }); }
+    const group = (sig) => { try { process.kill(-child.pid, sig); } catch { /* the group is gone */ } };
+    child.stdout.on("data", (d) => { if (out.length < 8 * 1024 * 1024) out += d; });
+    child.stderr.on("data", (d) => { if (err.length < 8 * 1024 * 1024) err += d; });
+    const t = setTimeout(() => { timedOut = true; group("SIGTERM"); setTimeout(() => group("SIGKILL"), 5000).unref(); }, timeoutMs);
+    child.on("error", (e) => { clearTimeout(t); finish({ error: e }); });
+    child.on("close", (code, signal) => { clearTimeout(t); group("SIGKILL"); finish({ status: code, signal }); });
+  });
+}
+export async function launcherCheck(opts, log = () => {}) {
   if (!opts.launcher) return null;
   const real = realpathSync(tmpdir());
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), `supervisor-launch-${opts.slug}-`)));
   try {
     for (const f of [`${opts.slug}.state.json`, "register.json"]) { try { copyFileSync(join(opts.stateDir, f), join(scratch, f)); } catch { /* the live folder has none: the run starts as on a new machine */ } }
-    const r = spawnSync("/bin/bash", [opts.launcher, opts.slug, "--dry-run"], { encoding: "utf8", timeout: (opts.launchMin ?? LAUNCH_MIN) * 60_000, maxBuffer: 8 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"],
+    const r = await runGroup("/bin/bash", [opts.launcher, opts.slug, "--dry-run"], { timeoutMs: (opts.launchMin ?? LAUNCH_MIN) * 60_000,
       env: { ...process.env, MODERATOR_STATE_DIR: scratch, MODERATOR_NOTIFY_DIR: join(scratch, "notify"), ...(opts.api ? { PROMPTOCRACY_API: opts.api } : {}) } });
     const said = lastLines(r.stderr || r.stdout).join(" | ");
-    if (r.error?.code === "ETIMEDOUT" || r.signal) { const e = `it did not end in ${opts.launchMin ?? LAUNCH_MIN} minutes (killed by ${r.signal ?? "the timeout"})${said ? `: ${said}` : ""}`; log({ event: "launcher_check", ok: false, error: clip(e, 300) }); return { ok: false, code: null, error: e }; }
+    if (r.timedOut || r.signal) { const e = `it did not end in ${opts.launchMin ?? LAUNCH_MIN} minutes (killed by ${r.signal ?? "the timeout"})${said ? `: ${said}` : ""}`; log({ event: "launcher_check", ok: false, error: clip(e, 300) }); return { ok: false, code: null, error: e }; }
     if (r.error) { const e = `it could not be started: ${r.error.message}`; log({ event: "launcher_check", ok: false, error: clip(e, 300) }); return { ok: false, code: null, error: e }; }
     const ok = r.status === 0, error = ok ? undefined : `exit ${r.status}: ${said || "it printed nothing"}`;
     log({ event: "launcher_check", ok, code: r.status, ...(error ? { error: clip(error, 300) } : {}) });
@@ -345,7 +360,7 @@ export async function dryRun(opts, n, log) {
   const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
   try {
     // First, the moderator's own start: what launchd runs at midnight, in its dry mode. A failure here is reported and retried like any dry-run problem; the game's own checks go on.
-    const launch = launcherCheck(opts, log), lp = launch && !launch.ok ? launcherProblem(launch) : null;
+    const launch = await launcherCheck(opts, log), lp = launch && !launch.ok ? launcherProblem(launch) : null;
     if (lp) {
       log({ event: "problem", kind: lp.kind, error: clip(lp.error, 300) });
       // Chalant is told now, not at the 06:00 report (the night is over by then): one file per failing night (the name carries the day; one already waiting or already delivered is kept).
@@ -723,7 +738,8 @@ export async function tick(optsIn) {
         try { const pid = Number(readFileSync(mlock, "utf8").trim()); process.kill(pid, 0); alive = true; } catch (e) { alive = e.code === "EPERM"; }
         const waited = opts.now() - Date.parse(job.locked_at ?? 0);
         const lastRestart = Date.parse(night.restarts?.at(-1) ?? 0) || 0;
-        if (!alive && waited > 6 * 60_000 && opts.now() - lastRestart > 10 * 60_000 && (night.restarts?.length ?? 0) < RESTART_CAP && !night.restart_halt) {
+        // The cap limits STARTS only: two identical deaths at the cap (restarts 5 and 6) still go to the fixer (Codex on #227).
+        if (!alive && waited > 6 * 60_000 && opts.now() - lastRestart > 10 * 60_000 && !night.restart_halt && (repeatedDeath(night.restart_runs) || (night.restarts?.length ?? 0) < RESTART_CAP)) {
           // A restart that died the same way as the one before it (same exit code, same first error line) is a fault in the moderator's own code, which a third start would
           // meet again (night 9, 2026-12-03: three restarts, three exit 13): no more starts, and the fault goes to the fixer.
           const twice = repeatedDeath(night.restart_runs);
