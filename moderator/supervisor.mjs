@@ -6,7 +6,8 @@
 //
 // It is a TICK, not a daemon: launchd starts `supervisor.mjs --slug <game> --tick` every 5 minutes and the moderator's run.sh starts one more when it ends, so a
 // tick that dies is replaced by the next and nothing has to stay up. A tick takes the lock, reads the site and the clock, does what is due, logs one line, exits:
-//   the evening before (21:00 to 23:25, the game's time)  the DRY RUN: the bundler's checks, the game's tests, the rule history, and the coming night simulated on the
+//   the evening before (21:00 to 23:25, the game's time)  the DRY RUN: the moderator's own start (run.sh -> process-day.mjs --dry-run, the entry launchd runs at midnight),
+//                                                         the bundler's checks, the game's tests, the rule history, and the coming night simulated on the
 //                                                         live board over many seeds (moderator/night-sim.mjs); every problem goes to the fix loop
 //   while the night is locked                              the moderator's run is alive (else it is started again); a board that fails names its rule: fix, publish,
 //                                                         and the Worker's own 5-minute retry runs the whole board again on the fixed rules
@@ -20,11 +21,11 @@
 // CI and waits to see deployed. And with `publish`, a claimed night whose deploy's build fails is fixed in the game and the claim moved to the fix (deployFix).
 /** @rule 107.4, 107.6, 107.8 */
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { RESULT_FILE, ROOT, changedPaths, checkGame, commitRuleHistory, discard, fence, git, modelCopy, runModel, sections, syncBack, triggerDeploy } from "./process-day.mjs";
+import { RESULT_FILE, ROOT, changedPaths, checkGame, commitRuleHistory, discard, fence, git, modelCopy, notifyFile, runModel, sections, syncBack, triggerDeploy } from "./process-day.mjs";
 import { actionVerdict, nightStateFor, simActions, simNight, simSummary, stateFromPublic } from "./night-sim.mjs";
 import { PLATFORM_PER_NIGHT, PLATFORM_REPO, fixPlatform, ghForge, platformStep, updateCheckout, workerBuilds } from "./night-platform.mjs";
 import { HISTORY_FILE, generateRuleHistory } from "../scripts/rule-history.mjs";
@@ -307,15 +308,73 @@ function cloneGame(opts, work) {
   return dir;
 }
 
+// ---- the moderator's own start ---------------------------------------------------------------------------------------
+// Night 9 (2026-12-03 00:02): process-day.mjs died at import (exit 13) and the dry run, which ran THIS file as its entry, could not see it. The dry run now starts what
+// launchd starts at midnight: run.sh, which starts process-day.mjs, in process-day's dry mode (--dry-run: a read of the site, a clone in a temp folder, no push, tag,
+// claim, deploy or post; the model only for a ruling owed with no night to make it in). It runs against a SCRATCH state folder (the live state file and register copied in), so
+// its lock, its night log and its state never touch the live folder, and its notifications go to a scratch folder too. A start that fails (import, syntax, a missing
+// key, a crash) is a dry-run problem like any other; only the CLI gives a tick a launcher (`opts.launcher`), as with the forge: a tick from a test starts nothing.
+export const LAUNCH_MIN = 5;
+const lastLines = (text, n = 5) => String(text ?? "").split("\n").map((l) => l.trim()).filter(Boolean).slice(-n).map((l) => clip(l, 200));
+/**
+ * Starts the moderator's launcher in its dry mode. Returns null when this tick has no launcher, else {ok, code, error?}: `error` is one line, "exit 13: <the last lines of
+ * what it printed>" (or why it never ran or never ended). @rule 107.4
+ */
+// The launcher runs in its own process group, and a timeout (or the end of the run) signals the whole group: killing only the bash wrapper left process-day.mjs and its
+// model calls running after the check had reported it and deleted its scratch folder (Codex on #227). @rule 107.4
+function runGroup(cmd, args, { env, timeoutMs }) {
+  return new Promise((resolve) => {
+    let out = "", err = "", timedOut = false, done = false, child;
+    const finish = (r) => { if (!done) { done = true; resolve({ stdout: out, stderr: err, timedOut, ...r }); } };
+    try { child = spawn(cmd, args, { env, detached: true, stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { return finish({ error: e }); }
+    const group = (sig) => { try { process.kill(-child.pid, sig); } catch { /* the group is gone */ } };
+    child.stdout.on("data", (d) => { if (out.length < 8 * 1024 * 1024) out += d; });
+    child.stderr.on("data", (d) => { if (err.length < 8 * 1024 * 1024) err += d; });
+    const t = setTimeout(() => { timedOut = true; group("SIGTERM"); setTimeout(() => group("SIGKILL"), 5000).unref(); }, timeoutMs);
+    child.on("error", (e) => { clearTimeout(t); finish({ error: e }); });
+    child.on("close", (code, signal) => { clearTimeout(t); group("SIGKILL"); finish({ status: code, signal }); });
+  });
+}
+export async function launcherCheck(opts, log = () => {}) {
+  if (!opts.launcher) return null;
+  const real = realpathSync(tmpdir());
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), `supervisor-launch-${opts.slug}-`)));
+  try {
+    for (const f of [`${opts.slug}.state.json`, "register.json"]) { try { copyFileSync(join(opts.stateDir, f), join(scratch, f)); } catch { /* the live folder has none: the run starts as on a new machine */ } }
+    const r = await runGroup("/bin/bash", [opts.launcher, opts.slug, "--dry-run"], { timeoutMs: (opts.launchMin ?? LAUNCH_MIN) * 60_000,
+      env: { ...process.env, MODERATOR_STATE_DIR: scratch, MODERATOR_NOTIFY_DIR: join(scratch, "notify"), ...(opts.api ? { PROMPTOCRACY_API: opts.api } : {}) } });
+    const said = lastLines(r.stderr || r.stdout).join(" | ");
+    if (r.timedOut || r.signal) { const e = `it did not end in ${opts.launchMin ?? LAUNCH_MIN} minutes (killed by ${r.signal ?? "the timeout"})${said ? `: ${said}` : ""}`; log({ event: "launcher_check", ok: false, error: clip(e, 300) }); return { ok: false, code: null, error: e }; }
+    if (r.error) { const e = `it could not be started: ${r.error.message}`; log({ event: "launcher_check", ok: false, error: clip(e, 300) }); return { ok: false, code: null, error: e }; }
+    const ok = r.status === 0, error = ok ? undefined : `exit ${r.status}: ${said || "it printed nothing"}`;
+    log({ event: "launcher_check", ok, code: r.status, ...(error ? { error: clip(error, 300) } : {}) });
+    return { ok, code: r.status, ...(error ? { error } : {}) };
+  } finally { if (scratch.startsWith(real)) rmSync(scratch, { recursive: true, force: true }); }
+}
+/** The dry-run problem a failed launcher check is. It is not given to the model fixer: the moderator's own code is outside what a night fix may change. @rule 107.4 */
+export const launcherProblem = (c) => ({ kind: "moderator_start", error: `the moderator's own start failed (run.sh --dry-run): ${c.error}`, why: "the moderator's own code (moderator/run.sh, process-day.mjs) is outside what a night fix may change: it needs Chalant before midnight", attempts: 0 });
+
 // ---- the phases ------------------------------------------------------------------------------------------------------
 /** The dry run and its fixes for the night of day `n`. @rule 107.4 */
 export async function dryRun(opts, n, log) {
   const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
   try {
+    // First, the moderator's own start: what launchd runs at midnight, in its dry mode. A failure here is reported and retried like any dry-run problem; the game's own checks go on.
+    const launch = await launcherCheck(opts, log), lp = launch && !launch.ok ? launcherProblem(launch) : null;
+    if (lp) {
+      log({ event: "problem", kind: lp.kind, error: clip(lp.error, 300) });
+      // Chalant is told now, not at the 06:00 report (the night is over by then): one file per failing night (the name carries the day; one already waiting or already delivered is kept).
+      if (opts.notifyDir) {
+        const name = `moderator-launcher-failed-day-${n}`, told = (d) => { try { return readdirSync(d).some((f) => f.endsWith(`-promptocracy-${name}.md`)); } catch { return false; } };
+        if (!told(opts.notifyDir) && !told(join(opts.notifyDir, "delivered"))) notifyFile(opts.notifyDir, name, `Promptocracy ${opts.slug}: the evening start check failed (night ${n})`,
+          `The 21:00 dry run started the moderator's own launcher (run.sh --dry-run) and it failed: ${lp.error}. The real run at midnight will hit the same failure. The supervisor cannot change the moderator's own code: it needs a fix to moderator/ (or the environment) before midnight.`);
+      }
+    }
     const dir = cloneGame(opts, work);
     const state = opts.state ?? await nightStateFor({ api: opts.api, slug: opts.slug, token: opts.token, fetchImpl: opts.fetchImpl });
     const base = git(["rev-parse", "HEAD"], dir).trim();
-    const r = await fixLoop({ dir, state, seeds: opts.seeds ?? SEEDS, label: `before night ${n}`, model: opts.model, claude: opts.claude, log, until: opts.fixUntil ?? Infinity, now: opts.now, ...(Number.isFinite(opts.fixUntil) ? { budgetMs: FIX_MIN * 60_000 } : {}) });
+    const r0 = await fixLoop({ dir, state, seeds: opts.seeds ?? SEEDS, label: `before night ${n}`, model: opts.model, claude: opts.claude, log, until: opts.fixUntil ?? Infinity, now: opts.now, ...(Number.isFinite(opts.fixUntil) ? { budgetMs: FIX_MIN * 60_000 } : {}) });
+    const r = lp ? { ...r0, ok: false, found: [{ kind: lp.kind, error: clip(lp.error, 300) }, ...r0.found], left: [lp, ...r0.left] } : r0;
     let pub = null, patch = null;
     if (r.fixes.length) {
       patch = join(opts.stateDir, `${opts.slug}.night-${n}.fixes.patch`);
@@ -323,7 +382,7 @@ export async function dryRun(opts, n, log) {
       if (opts.now() > (opts.publishUntil ?? Infinity)) { pub = { published: false, sha: git(["rev-parse", "HEAD"], dir).trim(), why: "the fix was ready too close to the night to publish: it is a patch file, nothing was pushed" }; log({ event: "publish_too_late", night: n }); }
       else pub = await publish({ dir, opts, fixes: r.fixes, log });
     }
-    return { at: new Date(opts.now()).toISOString(), ok: r.ok, head: base, sim: { seeds: r.sim.seeds, nightRules: r.sim.nightRules ?? [], summary: simSummary(r.sim), approx: state.approx ?? [] }, found: r.found, fixes: r.fixes, left: r.left, ...(pub ? { publish: pub, patch } : {}) };
+    return { at: new Date(opts.now()).toISOString(), ok: r.ok, head: base, ...(launch ? { launcher: { ok: launch.ok, code: launch.code } } : {}), sim: { seeds: r.sim.seeds, nightRules: r.sim.nightRules ?? [], summary: simSummary(r.sim), approx: state.approx ?? [] }, found: r.found, fixes: r.fixes, left: r.left, ...(pub ? { publish: pub, patch } : {}) };
   } finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
 }
 
@@ -539,6 +598,7 @@ export function reportText(slug, n, night, gaps = []) {
   }
   if (night.carry_failed && !night.carried) L.push("", `NOT carried: ${night.carry_failed.numbers.join(", ")} (the carry route answered ${night.carry_failed.status}, ${night.carry_tries} tries). Carry by hand while the day is open: node scripts/carry-proposals.mjs <slug> <numbers> --apply`);
   if (night.restarts?.length) L.push("", `The moderator's run was found dead and started again ${night.restarts.length} time(s): ${night.restarts.join(", ")}.`);
+  if (night.restart_halt) L.push("", `NOT started a third time: the moderator's run died the same way on its last two restarts (exit ${night.restart_halt.code}: ${clip(night.restart_halt.line, 160)}). ${night.restart_halt.fix?.fixed ? `Fixed: ${clip(night.restart_halt.fix.what, 200)}` : `Not fixed: ${clip(night.restart_halt.fix?.why ?? "no fixer ran", 240)}`}`);
   if (gaps.length) L.push("", `The supervisor itself was down: ${gaps.map((g) => `${g.from} to ${g.to}`).join("; ")}.`);
   if (v && !v.live) L.push("", "The rulebook the site serves is NOT the one at the head of the game's repo: the last deploy is not live.");
   if (night.dry?.sim?.approx?.length) L.push("", `The simulation read the live board from the public pages; it could not see: ${night.dry.sim.approx.join("; ")}.`);
@@ -554,10 +614,52 @@ export function tickGaps(o, from, to, gapMin = TICK_GAP_MIN) {
   return gaps;
 }
 
+// ---- a moderator that dies the same way twice ---------------------------------------------------------------------------
+export const RESTART_CAP = 6;
+/**
+ * Starts the moderator's run again (run.sh, as launchd does) with its output and its exit code kept in files, so the next tick can tell HOW it died. Returns {log, exit}
+ * (the two paths); the exit file appears when the run ends. @rule 107.6
+ */
+export function startModeratorRun(opts) {
+  const log = join(opts.stateDir, `${opts.slug}.restart-${new Date(opts.now()).toISOString().replace(/[:.]/g, "-")}.log`);
+  spawn("/bin/bash", ["-c", 'bash "$1" "$2" > "$3" 2>&1; echo $? > "$3.exit"', "restart", join(HERE, "run.sh"), opts.slug, log], { detached: true, stdio: "ignore" }).unref();
+  return { log, exit: `${log}.exit` };
+}
+/** The first line of what a run printed that says what went wrong (an error, a warning, a refusal), else its first line; times and process ids are masked so two deaths read the same. @rule 107.6 */
+export function firstErrorLine(text) {
+  const lines = String(text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const line = lines.find((l) => /error|warning|unsettled|cannot|fatal|exception|refus|denied|not found|failed|moderator:/i.test(l)) ?? lines[0] ?? "";
+  return clip(line.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, "<time>").replace(/\((node|bun|deno):\d+\)/g, "($1:<pid>)").replace(/\b(pid|PID)[ =:]+\d+/g, "$1 <pid>"), 200);
+}
+/** How a restart's run ended: {code, line}, or null while it is still running, when it left nothing to read, or when it ended cleanly (exit 0 is not a crash). @rule 107.6 */
+export function deathOf(rec) {
+  try {
+    if (!rec?.exit || !rec.log || !existsSync(rec.exit)) return null;
+    const code = Number(readFileSync(rec.exit, "utf8").trim());
+    if (!Number.isInteger(code) || code === 0) return null;
+    return { code, line: firstErrorLine(existsSync(rec.log) ? readFileSync(rec.log, "utf8") : "") };
+  } catch { return null; }
+}
+/** {code, line} when the last two restarts both died, with the same exit code and the same first error line; else null. @rule 107.6 */
+export function repeatedDeath(runs) {
+  const [a, b] = (runs ?? []).slice(-2).map(deathOf);
+  return a && b && (runs?.length ?? 0) >= 2 && a.code === b.code && a.line === b.line ? b : null;
+}
+/**
+ * What the supervisor does about a moderator that dies at the same point every time. The fixers the supervisor has (the game's rules, the platform's engine and library)
+ * cannot change the moderator's own code (a night fix may touch only src/engine, src/lib, the bundler and tests), so the fix path here is Chalant: a notification file now (the
+ * always-on session delivers it within 30 minutes) rather than the report at 06:00. `opts.fixDeath` replaces this (tests; a later fixer for the moderator's code). @rule 107.6
+ */
+export async function defaultFixDeath({ opts, day, death }) {
+  const where = notifyFile(opts.notifyDir, `moderator-died-day-${day}`, `Promptocracy ${opts.slug}: the moderator's run cannot start (night ${day})`,
+    `The moderator's run was found dead and started again, and the restart died the same way: exit ${death.code}, "${death.line}". It is not started a third time. The supervisor cannot change the moderator's own code: it needs a fix to moderator/ (or the environment) before the night's deadline.`);
+  return { fixed: false, routed: "chalant", notice: where, why: "the moderator's own code is outside what a night fix may change: Chalant was told" };
+}
+
 // ---- one tick --------------------------------------------------------------------------------------------------------
 /**
  * opts: {slug, api, token, repoUrl, stateDir, notifyDir, tz, publish, restart, carry, model, claude, deploy, fetchImpl, now, seeds, state (a night state, for tests),
- * startModerator, reportNow}. Returns {status, did: [...]}. Never throws: a failure is logged and the next tick tries again. @rule 107.6
+ * startModerator (returns {log, exit}, the files the restart's output and exit code go to), fixDeath, launcher (run.sh: the dry run starts it), reportNow}. Returns {status, did: [...]}. Never throws: a failure is logged and the next tick tries again. @rule 107.6
  */
 export async function tick(optsIn) {
   const opts = { now: () => Date.now(), tz: "America/Los_Angeles", ...optsIn };
@@ -636,10 +738,24 @@ export async function tick(optsIn) {
         try { const pid = Number(readFileSync(mlock, "utf8").trim()); process.kill(pid, 0); alive = true; } catch (e) { alive = e.code === "EPERM"; }
         const waited = opts.now() - Date.parse(job.locked_at ?? 0);
         const lastRestart = Date.parse(night.restarts?.at(-1) ?? 0) || 0;
-        if (!alive && waited > 6 * 60_000 && opts.now() - lastRestart > 10 * 60_000 && (night.restarts?.length ?? 0) < 6) {
-          (opts.startModerator ?? (() => spawn("/bin/bash", [join(HERE, "run.sh"), opts.slug], { detached: true, stdio: "ignore" }).unref()))();
-          (night.restarts ??= []).push(new Date(opts.now()).toISOString());
-          did.push("restarted the moderator"); log({ event: "moderator_restarted", day: locked });
+        // The cap limits STARTS only: two identical deaths at the cap (restarts 5 and 6) still go to the fixer (Codex on #227).
+        if (!alive && waited > 6 * 60_000 && opts.now() - lastRestart > 10 * 60_000 && !night.restart_halt && (repeatedDeath(night.restart_runs) || (night.restarts?.length ?? 0) < RESTART_CAP)) {
+          // A restart that died the same way as the one before it (same exit code, same first error line) is a fault in the moderator's own code, which a third start would
+          // meet again (night 9, 2026-12-03: three restarts, three exit 13): no more starts, and the fault goes to the fixer.
+          const twice = repeatedDeath(night.restart_runs);
+          if (twice) {
+            night.restart_halt = { at: new Date(opts.now()).toISOString(), restarts: night.restarts?.length ?? 0, code: twice.code, line: twice.line };
+            log({ event: "moderator_death_repeated", day: locked, code: twice.code, line: twice.line });
+            try { night.restart_halt.fix = await (opts.fixDeath ?? defaultFixDeath)({ opts, day: locked, death: twice, log }); }
+            catch (e) { night.restart_halt.fix = { fixed: false, why: `the fixer could not run: ${clip(e?.message || e, 200)}` }; }
+            did.push(`the moderator died the same way on two restarts (exit ${twice.code}): not started again, sent to the fixer`);
+          } else {
+            const ran = (opts.startModerator ?? (() => startModeratorRun(opts)))();
+            (night.restarts ??= []).push(new Date(opts.now()).toISOString());
+            (night.restart_runs ??= []).push({ at: night.restarts.at(-1), ...(ran && typeof ran === "object" ? { log: ran.log ?? null, exit: ran.exit ?? null } : {}) });
+            did.push("restarted the moderator"); log({ event: "moderator_restarted", day: locked });
+          }
+          save();
         }
       }
       // (b) the board: an error that names a rule's night hook means the night's proposals are already enacted (the board step runs after them), so a new
@@ -779,7 +895,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const token = process.env[`PROMPTOCRACY_MODERATOR_TOKEN_${slug.toUpperCase().replace(/-/g, "_")}`];
   if (!token) { console.error("supervisor: no moderator token for this game in the environment"); process.exit(2); }
   const r = await tick({ slug, api: api0, token, repoUrl, stateDir, tz, notifyDir: process.env.MODERATOR_NOTIFY_DIR || join(chalant, "_notifications"),
-    ...flagsFor(args, entry), dryNow: args.includes("--dry-now"),
+    ...flagsFor(args, entry), dryNow: args.includes("--dry-now"), launcher: join(HERE, "run.sh"),
     // The real forge, builds reader and checkout update exist only here: a tick called from a test has none.
     forge: ghForge(entry?.platform_repo ?? PLATFORM_REPO), platformRepoUrl: process.env.PROMPTOCRACY_PLATFORM_REPO || `https://github.com/${entry?.platform_repo ?? PLATFORM_REPO}.git`, updateCheckout: () => updateCheckout(ROOT),
     ...(process.env.CLOUDFLARE_WORKERS_TOKEN && process.env.CLOUDFLARE_ACCOUNT_ID ? { builds: workerBuilds() } : {}), reportNow: args.includes("--report-now"), seeds: Number(opt("--seeds", SEEDS)) });
