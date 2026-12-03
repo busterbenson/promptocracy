@@ -17,14 +17,14 @@ export function turnBlock(
   day: DayRow | null,
   turn: DayTurn,
   player: { id: string; dead_day?: number | null; ghost_day?: number | null },
-  kind: "propose" | "move" | "end_turn" | "vote" | "give_heart" | "give_item" | "give_creature",
+  kind: "propose" | "move" | "end_turn" | "vote" | "give_heart" | "give_item" | "give_creature" | "strike",
   nowMs: number,
 ): Refusal | null {
   const gate = dayGate(game, day, turn, nowMs);
   if (gate) return gate;
   // Voting is the site's own (rule 104.3: the vote route checks the electorate); a move, a proposal and End turn are asked of the rules, which see the
   // acting player's state (rule 603.1: the dead have no turn, 202.5: a Ghost can't propose).
-  if (kind === "vote" || kind === "give_heart" || kind === "give_item" || kind === "give_creature") return null; // give_heart, give_item, give_creature: the route asks the rules itself, with its target (603.4, 704.1)
+  if (kind === "vote" || kind === "give_heart" || kind === "give_item" || kind === "give_creature" || kind === "strike") return null; // give_heart, give_item, give_creature, strike: the route asks the rules itself, with its target (603.4, 704.1, 601.3)
   return checkAction(game, lightContext(game, { moved: !!turn?.moved_at, gave: !!turn?.gave_at }, player as any), { ref: player.id }, { kind } as any);
 }
 

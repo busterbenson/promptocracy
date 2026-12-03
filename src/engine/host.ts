@@ -312,6 +312,26 @@ export function checkGiveCreature(game: any, ctx: any, giver: { ref: string }, c
   }
 }
 
+// Does the game have striking at all (a module for the strikeCreature hook, rule 601.3)? The day's answer offers it only then.
+/** @rule 601.3 */
+export const hasStrike = (game: any): boolean => rulesFor(game).implementers("strikeCreature").length > 0;
+
+// May `striker` strike the creature (its id) (rules 601.2, 601.3; capability `creature-strike`)? Every rule's actionAllowed may veto it, as any action; then the strikeCreature hook, which is opt-in and default
+// deny: it needs one rule that allows it, so a game with no rule for strikes refuses every strike. {ok, rule}: the rule that allowed it, or the refusal the route sends.
+/** @rule 601.3 */
+export function checkStrikeCreature(game: any, ctx: any, striker: { ref: string }, creature: number): { ok: true; rule: number } | Refusal {
+  const vetoed = checkAction(game, ctx, striker, { kind: "strike", creature });
+  if (vetoed) return vetoed;
+  try {
+    const r = rulesFor(game).strikeCreature(ctx, striker, creature);
+    return r.ok ? { ok: true, rule: r.rule } : { error: r.error, status: r.status, rule: r.rule };
+  } catch (e) {
+    if (!(e instanceof RuleError)) throw e;
+    console.error(e.message);
+    return { error: "A rule could not be checked. Try again later.", status: 500, rule: e.rule };
+  }
+}
+
 // Does the game have notes at all (a module for the postNote hook, rule 805.1)? The Notes page, its routes and the AI clients' tools exist only then.
 /** @rule 805.1 */
 export const hasNotes = (game: any): boolean => rulesFor(game).implementers("postNote").length > 0;
@@ -438,10 +458,11 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
     if (e.type === "eat" || e.type === "hurt") {
-      // Only the give's own batch guards a creature's hearts and holdings, and only the creature it was given to (src/routes/api-give-creature.ts); a move's batch guards neither, so these effects are
-      // not offered after any other action, and not for any other creature.
-      if (action?.kind !== "give_creature") throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect can be returned only after a give_creature action, not after ${action?.kind}`));
-      if (e.creature !== action.creature) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect can name only the creature that was given the item (${action.creature}), not creature ${e.creature}`));
+      // Only the give's own batch guards a creature's hearts and holdings, and only the creature it was given to (src/routes/api-give-creature.ts); a strike's batch guards a creature's hearts the same way
+      // (src/routes/api-strike.ts, so hurt, not eat, is offered after it); a move's batch guards neither, so these effects are not offered after any other action, and not for any other creature.
+      const after = e.type === "hurt" ? ["give_creature", "strike"] : ["give_creature"];
+      if (!after.includes(action?.kind)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect can be returned only after ${after.join(" or ")}, not after ${action?.kind}`));
+      if (e.creature !== action.creature) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect can name only the creature that was ${action.kind === "strike" ? "struck" : "given the item"} (${action.creature}), not creature ${e.creature}`));
       // The effect names a creature on the board (rule 704.1): the rule picked it from ctx, so a mismatch is the rule's bug.
       const c = (ctx.creatures ?? []).find((k: any) => k.id === e.creature);
       if (!c) throw new RuleError(0, "afterAction", new Error(`${e.type} names creature ${e.creature}, which is not on the board`));
