@@ -85,7 +85,6 @@
   import { createBallot } from "/js/ballot.js";
   import { mini, playerPill, hexOf } from "/js/people.js";
   import { insideOf, isBuilding, occupantsOf, stepOnto, visibleBuildingOf } from "/js/inside.js";
-import { rulingsHTML } from "/js/rulings.js";
 import { createWorkshop } from "/js/workshop.js";
   import { createYours } from "/js/yours.js";
   import { createHistory } from "/js/history.js";
@@ -298,7 +297,7 @@ import { createNotes } from "/js/notes.js";
         open: async n => { CARDS.close(); if (TAB !== "workshop") setTab("workshop"); await WS.open(n, false); } }),
       refresh: async () => { await refresh(); loadNotes(); } });
     YOURS = createYours({ api, me: () => ME, cardKey: p => PROP.cardKey(p) });
-    HIST = createHistory({ api, pill, rpill: n => PROP.rpill(n), pPill: p => PROP.pPill(p), wPill });
+    HIST = createHistory({ api, pill, rpill: n => PROP.rpill(n), pPill: p => PROP.pPill(p), wPill, rulings: () => (DATA && DATA.rulings) || [] });
     NB = createNotes({ api, me: () => (ME && ME.player ? ME : null), pill, rpill: n => PROP.rpill(n), when: whenText, panel: () => $("p-notes"), redraw: () => { drawTabs(); drawBook(); } });
     drawTabs(); drawBook();
     const meLoaded = loadMe();
@@ -317,6 +316,7 @@ import { createNotes } from "/js/notes.js";
     RULES_OK = true;
     drawTabs(); drawBook();
     if (location.hash.startsWith("#r-")) { setTab("rules"); BOOK.fromHash(); }
+    if (location.hash.startsWith("#ruling-")) openRulingFromHash();
     if (location.hash === "#yours") meLoaded.then(openYours);   // the not-applied notification's link
   }
 
@@ -373,6 +373,16 @@ import { createNotes } from "/js/notes.js";
     await (more ? HIST.more() : HIST.load());
     if (TAB === "history") drawBook();
   }
+  /** A link to #ruling-<day>-<n> lands on History with that ruling open (rule 106.5). */
+  async function openRulingFromHash() {
+    const m = /^#ruling-(\d+-\d+)$/.exec(location.hash);
+    if (!m || !HIST) return;
+    setTab("history"); await loadHistory(); HIST.open(m[1]); drawBook();
+    const el = $("ruling-" + m[1]);
+    if (el) el.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" });
+  }
+  window.addEventListener("hashchange", openRulingFromHash);
+  document.addEventListener("toggle", e => { if (HIST) HIST.toggled(e.target); }, true);   // toggle does not bubble: a ruling the reader opened stays open through a redraw
   /** The Your Stuff page: your own proposals and tickets in every state (yours.js), a tab of its own and in the account menu. */
   async function openYours() {
     if (!ME || !ME.player || !YOURS) return;
@@ -433,7 +443,7 @@ import { createNotes } from "/js/notes.js";
     else if (TAB === "workshop") $("p-workshop").innerHTML = WS ? WS.tabHTML() : "";
     else if (TAB === "yours") $("p-yours").innerHTML = YOURS ? YOURS.html() : "";
     else if (TAB === "notes") { const ae = document.activeElement; if (!(ae && ae.tagName === "TEXTAREA" && $("p-notes").contains(ae))) $("p-notes").innerHTML = NB ? NB.html() : ""; }   // a refresh never redraws under the caret
-    else if (TAB === "history") $("p-history").innerHTML = `<div class="hdays">${rulingsHTML(DATA && DATA.rulings, { esc, rpill: n => PROP.rpill(n) })}<div class="slot" data-slot="history-days">${HIST ? HIST.html() : ""}</div><ul class="log" id="log">${((DATA && DATA.events) || []).map(e => `<li><b>${esc(whenText(e.created_at) || String(e.created_at || "").slice(0, 10))}</b> · ${esc(e.text)}</li>`).join("")}</ul></div>`;
+    else if (TAB === "history") $("p-history").innerHTML = `<div class="hdays"><div class="slot" data-slot="history-days">${HIST ? HIST.html() : ""}</div><ul class="log" id="log">${((DATA && DATA.events) || []).map(e => `<li><b>${esc(whenText(e.created_at) || String(e.created_at || "").slice(0, 10))}</b> · ${esc(e.text)}</li>`).join("")}</ul></div>`;
   }
 
   // ---- the day: the strip at the top of the Summary --------------------------------------------------------------------
