@@ -310,6 +310,11 @@ await run("the evening's fixes end before the night begins (no push to the game'
   const t = await tick(o);
   const dry = readState(o).nights[3]?.dry;
   check("late: a fix ready after 23:50 is not published: no push, no tag, no deploy, no History line", t.status === "ok" && dry?.fixes.length === 1 && dry.publish?.published === false && /too close to the night/.test(dry.publish.why) && git(["rev-parse", "refs/heads/main"], g.bare).trim() === main0 && !git(["ls-remote", "--tags", g.bare], g.dir).includes("day-2.1") && deploys.length === 0 && s.posts.length === 0, JSON.stringify({ t, dry }).slice(0, 900));
+  { // rule 107.10: a passed proposal that is not applied (and not carried) is flagged as a failure in the report; a carried one, a built ticket and an applied one are not
+    const rep = reportText("g", 3, { closed: "the day closed", carried: ["P52"], verify: { live: true, items: [{ id: "P51", applied: false, reason: "it conflicts with rule 106, which prevails over it (rule 108.4)", rules: [] }, { id: "P52", applied: false, reason: "the night ran out of time", rules: [] }, { id: "W7", applied: false, reason: "failed", rules: [] }] } });
+    check("report: a passed proposal that is NOT applied and not carried is listed as a failure; a carried one and a ticket are not", /## Passed and NOT applied: a failure/.test(rep) && /- P51: it conflicts with rule 106[^\n]*failed to land it/.test(rep) && !/- P52: [^\n]*failed to land it/.test(rep) && !/- W7: [^\n]*failed to land it/.test(rep), rep);
+    check("report: with every proposal applied there is no failure section", !/Passed and NOT applied/.test(reportText("g", 3, { closed: "the day closed", verify: { live: true, items: [{ id: "P51", applied: true, rules: [] }] } })));
+  }
   check("late: it is kept as a patch, and the morning report says it was not published", existsSync(dry.patch) && /NOT published \(the fix was ready too close to the night/.test(reportText("g", 3, { closed: "the day closed", dry, verify: { live: true, items: [] } })));
   // Asked at 23:45: past the evening's last start for a fix, so the problem is found and reported and no fixer is started.
   const g2 = scratch("late2");
