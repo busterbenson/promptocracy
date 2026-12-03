@@ -37,3 +37,13 @@ export function landedFromArgs(args) {
   if (!a || typeof a !== "object" || !Number.isInteger(a.proposal)) return null;
   return { proposal: a.proposal, rule: String(a.rule ?? ""), tag: String(a.tag ?? ""), note: String(a.note ?? "") };
 }
+
+/**
+ * The rule numbers a change to an existing rule may have landed in: the rule its target names, or, when that rule was moved (the rules now hold the stub
+ * "[Moved to 410]" under the old number), the number it moved to. `book` is the parsed rules (parseBook).
+ */
+export function mayLandIn(book, target) {
+  const rule = String(target).split(".")[0];
+  const moved = /^\[Moved to (\d{3})\]$/.exec(String(book?.byNum?.[rule]?.title ?? ""));
+  return moved ? [rule, moved[1]] : [rule];
+}

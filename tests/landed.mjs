@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { ROOT, client, createGame, d1, freePort, join, migrate, newState, startPlaying, startRulesStub, startServer } from "./lib.mjs";
 import { outcomeNotice, outcomeSentence, plainReason, proposalSentence } from "../src/lib/history.js";
-import { landedLine, landedProblem } from "../src/lib/landed.js";
+import { landedLine, landedProblem, mayLandIn } from "../src/lib/landed.js";
 import { describe as describeLanded, run as runLanded } from "../scripts/landed-proposal.mjs";
 
 let pass = 0, fail = 0;
@@ -30,6 +30,9 @@ check("an enacted proposal with no landing says what it always did", outcomeSent
 check("the bell's notice says the same", outcomeNotice({ number: 51, name: "Ada", ...row }) === `P51 by Ada. A new rule 111. Passed; not applied the night it passed (it conflicts with rule 106, which prevails over it (108.4)); landed as rule 111 on day-9.1, interpreted: a creature may rest once a day.`, outcomeNotice({ number: 51, name: "Ada", ...row }));
 check("the History line for the follow-up", landedLine({ number: 51, ballotDay: 9, rule: "111", tag: "day-9.1", note: "a creature may rest once a day.", kind: "add" }) === "P51 passed on day 9 but was not applied that night. It landed as rule 111 on day-9.1 after the night, interpreted: a creature may rest once a day.");
 check("the landing's own fields: a rule number, a tag and a note", landedProblem({ rule: "111", tag: "day-9.1", note: "x" }) === null && /whole rule number/.test(landedProblem({ rule: "111.2", tag: "t", note: "x" })) && /tag/.test(landedProblem({ rule: "111", tag: "a b", note: "x" })) && /note/.test(landedProblem({ rule: "111", tag: "t", note: "  " })) && /at most 400/.test(landedProblem({ rule: "111", tag: "t", note: "x".repeat(401) })));
+
+const book = { byNum: { 402: { title: "Eras" }, 403: { title: "[Moved to 410]" } } };
+check("a change to an existing rule lands in that rule, or where it was moved to (the old number holds a '[Moved to 410]' stub)", J(mayLandIn(book, "402.1")) === '["402"]' && J(mayLandIn(book, "403")) === '["403","410"]' && J(mayLandIn(book, "999")) === '["999"]');
 
 const state = newState();
 const TOKEN = "landed-token-0123456789abcdefgh";
@@ -87,6 +90,8 @@ try {
   check("a rule number that is not in the live rules is refused (409), nothing written", unknown.status === 409 && /rule 999 is not in the game's rules/.test(unknown.data.problems[0]) && prop(51).status === "not_applied" && events().length === 0, J(unknown.data));
   const wrongRule = await mod("POST", "landed", body({ numbers: [55], rule: "404", apply: true }));
   check("a change to an existing rule can only land in that rule (P55 changed clause 402.1, not rule 404): refused, nothing written", wrongRule.status === 409 && /changed clause 402\.1, so it landed in rule 402, not rule 404/.test(wrongRule.data.problems[0]) && prop(55).status === "not_applied" && events().length === 0, J(wrongRule.data));
+  const rightRule = await mod("POST", "landed", body({ numbers: [55], rule: "402" }));
+  check("the same change lands fine in the rule it changed (dry run: ok, nothing written)", rightRule.status === 200 && rightRule.data.items[0].ok === true && prop(55).status === "not_applied", J(rightRule.data));
   check("a plain multi-sentence reason keeps its sentences; only the advice goes", plainReason("it hit rule 3. Rule 4 prevails. " + SUGG) === "it hit rule 3. Rule 4 prevails");
   const mixed = await mod("POST", "landed", body({ numbers: [51, 56], apply: true }));
   check("all or none: one that cannot land refuses the whole call", mixed.status === 409 && prop(51).status === "not_applied" && events().length === 0, J(mixed.data));
