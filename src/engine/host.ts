@@ -718,6 +718,43 @@ export async function enactStatements(env: Env, game: any, n: number, nowMs: num
 }
 
 
+// A proposal landed after its night (src/lib/landed.js, the moderator route `landed`): it passed but the night did not apply it, an operator committed it afterwards, and it
+// is enacted now. Its enactment takes effect exactly as the night's does (enactStatements): the game's onEnacted points (rule 401) and the end-of-day Era check (rule 402,
+// dayEnd), computed from the same hooks. Idempotency is the night's own: every statement is guarded by "this proposal is still not_applied" (the landing's status UPDATE comes
+// AFTER these in the batch and is what leaves that state), so a second or racing call pays nothing twice. `extra` is the route's all-or-none guard (binds appended).
+// The Era, if it ends, ends on the day it is landed (game.day). Returns the statements for ONE batch, to put before the status UPDATEs.
+/** @rule 107.2, 401, 402 */
+export async function landedEnactStatements(env: Env, game: any, ids: string[], nowMs: number, extra: { sql: string; binds: any[] }) {
+  if (!ids.length) return [];
+  const rows = (await env.DB.prepare(`SELECT id, number, player_id, target, kind FROM proposals WHERE game_id = ? AND id IN (${ids.map(() => "?").join(",")}) ORDER BY number`).bind(game.id, ...ids).all()).results as any[];
+  const now = nowIso(nowMs), n = game.day || 1;
+  const ctx = await nightContext(env, game, nowMs);
+  const rules = rulesFor(game);
+  const before: Record<string, number> = Object.fromEntries(ctx.players.map((p: any) => [p.ref, p.score]));
+  const known = new Set(Object.keys(before));
+  const given: { player: string; delta: number }[] = [];
+  const stmts: any[] = [];
+  const stillNotApplied = `EXISTS (SELECT 1 FROM proposals WHERE id = ? AND status = 'not_applied') AND ${extra.sql}`;
+  for (const q of rows) {
+    for (const e of rules.onEnacted(ctx, { number: q.number, player: q.player_id, target: q.target, kind: q.kind })) {
+      if (!known.has(e.player)) continue;
+      given.push({ player: e.player, delta: e.delta });
+      stmts.push(env.DB.prepare(`UPDATE players SET score = score + ? WHERE game_id = ? AND id = ? AND ${stillNotApplied}`).bind(e.delta, game.id, e.player, q.id, ...extra.binds));
+      stmts.push(env.DB.prepare(
+        `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id, night_seq)
+         SELECT ?, 'points', ?, ?, ?, 'night', 'points', json_object('proposal', ?, 'delta', ?, 'rule', ?), ?, ${NEXT_NIGHT_SEQ} WHERE ${stillNotApplied}`,
+      ).bind(game.id, `+${e.delta}: ${e.reason}`, now, n, q.number, e.delta, e.rule, e.player, game.id, n, q.id, ...extra.binds));
+    }
+  }
+  const champ = rules.dayEnd(ctx, { before, given, enacted: rows.map((q) => q.number) }).find((e: any) => known.has(e.player));
+  if (champ) {
+    const anyLeft = `EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND id IN (${ids.map(() => "?").join(",")}) AND status = 'not_applied') AND ${extra.sql}`;
+    stmts.push(...(await eraEndStatements(env, game, n, now, champ, before, given.map((g) => ({ ...g })), { sql: anyLeft, binds: [game.id, ...ids, ...extra.binds] })));
+  }
+  return stmts;
+}
+
+
 // ---- the night's board (rules 602, 603, 404) -------------------------------------------------------------------------------
 // The guard every board statement carries: the night's board has not run (days.board_at is empty) and the game is still playing.
 // Binds: game id, night, game id.

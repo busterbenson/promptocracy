@@ -2,6 +2,9 @@
 // counted proposal or commission was, how it came out and how the count went. src/routes/api-history.ts serves it; anything that
 // reports a result later (a notification) uses the same function, so the wording is written once. Only what is public once the
 // count has run (rule 104.4): it is given a row only after its ballot day has been counted.
+import { SUGGESTION, saysWhatNext } from "./votes.js";
+import { cleanNote } from "./landed.js";
+
 /** A count's words, for a row whose count sentence was not stored. @rule 104.1 */
 const countFallback = (r) => `${r.yes ?? 0} voted yes, ${r.no ?? 0} voted no, ${r.absent ?? 0} did not vote.`;
 
@@ -35,11 +38,31 @@ export function whatSentence(r, ticket, { block = false } = {}) {
   }
 }
 
+/**
+ * The moderator's reason a proposal was not applied, as history, without the advice to try again (it no longer applies to a proposal an operator landed
+ * afterwards): the generic suggestion is cut off, and so is any sentence that says to propose again. No trailing full stop. @rule 107.7
+ */
+export function plainReason(reason) {
+  const bare = SUGGESTION.replace(/\.$/, "");
+  const text = String(reason ?? "").split(bare).join(" ").replace(/\s+/g, " ").trim();
+  return text.split(/(?<=[.!?])\s+/).filter((sentence) => sentence && !saysWhatNext(sentence)).join(" ").trim().replace(/[.\s]+$/, "");
+}
+
+/**
+ * How a proposal the night did not apply turned out once an operator landed it (the moderator's `landed` route): not applied the night it passed, with the old
+ * reason kept as history, then where and how it landed. `r.landed` is {rule, tag, note}. @rule 107.2, 107.7
+ */
+export function landedOutcome(r) {
+  const reason = plainReason(r.not_applied_reason), l = r.landed;
+  const where = r.kind === "add" || r.kind === "move" ? `as rule ${l.rule}` : `in rule ${l.rule}`;
+  return `Passed; not applied the night it passed${reason ? ` (${reason})` : ""}; landed ${where}${l.tag ? ` on ${l.tag}` : ""}${l.note ? `, interpreted: ${cleanNote(l.note)}` : ""}`;
+}
+
 /** How it came out: "Passed and in the rules", "Failed", "Passed, not applied: <reason>", "Approved". @rule 104.5, 107.7 */
 export function outcomeSentence(r) {
   switch (r.status) {
     case "failed": return "Failed";
-    case "enacted": return "Passed and in the rules";
+    case "enacted": return r.landed ? landedOutcome(r) : "Passed and in the rules";
     case "not_applied": return `Passed, not applied${r.not_applied_reason ? `: ${r.not_applied_reason}` : ""}`;
     case "approved": return "Approved";
     case "passed": return "Passed";
