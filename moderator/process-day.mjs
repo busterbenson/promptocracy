@@ -2116,7 +2116,16 @@ export function openAuditPrWith({ platformRepo, gh = "gh" }) {
 }
 
 // ---- CLI --------------------------------------------------------------------------------------------------------
+// The run is an async function called WITHOUT a top-level await. supervisor.mjs imports this module and this run imports
+// supervisor.mjs: while an entry module is still awaiting at top level it has not finished evaluating, so the import of it
+// from supervisor.mjs waited forever, the event loop emptied, and Node quit with exit 13 before anything ran. Night 9
+// (2026-12-03 00:02) died that way, and the supervisor's restart died the same way at 00:10 (moderator/test.mjs runs this
+// file as the entry to hold it).
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => { console.error(e?.stack ?? String(e)); process.exit(1); });
+}
+
+async function main() {
   const args = process.argv.slice(2);
   const slug = args[args.indexOf("--slug") + 1];
   if (!slug || args.indexOf("--slug") < 0) { console.error("usage: process-day.mjs --slug <game> [--dry-run] [--no-audit]"); process.exit(2); }
