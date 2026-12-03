@@ -578,6 +578,12 @@ export function reportText(slug, n, night, gaps = []) {
       const rs = it.rules.map((r) => `rule ${r.rule}: ${r.live ? "live" : r.in_rulebook ? "in the repo, NOT live on the site" : "not in the rulebook"}; fires: ${r.fires}${r.on_action ? `; on a player's action: ${r.on_action}` : ""}${r.inert ? `; NOTHING TO ACT ON: no catalog entry is marked ${r.inert.join(", ")}` : ""}${r.waits ? `; WAITS FOR ${r.waits.join(", ")}, not in the catalog` : ""}`);
       L.push(`- ${it.id}: applied. ${rs.length ? rs.join(". ") : "It names no rule module."}`);
     }
+    // A passed proposal is never sent back (rule 107.10): one that is not applied, and not carried to tonight, is a failure of the night, not a result.
+    const dropped = items.filter((it) => !it.applied && /^P\d+$/.test(it.id ?? "") && !night.carried?.includes(it.id));
+    if (dropped.length) {
+      L.push("", "## Passed and NOT applied: a failure (rule 107.10: nothing that passed is returned)");
+      for (const it of dropped) L.push(`- ${it.id}: ${clip(it.reason ?? "no reason was recorded", 300)}. The night's apply failed to land it: it needs a fix to moderator/ or to the proposal's own text, and a retry by hand.`);
+    }
   } else L.push("", "No proposals or commissions were applied or built that night.");
   const fx = [...(night.dry?.fixes ?? []).map((f) => ({ ...f, when: "before midnight" })), ...(night.pre_claim?.fixes ?? []).map((f) => ({ ...f, when: "in the night, before the claim", publish: null })), ...(night.board ?? []).filter((b) => b.fixed).map((b) => ({ ...b, when: "during the night" }))];
   const caught = [...(night.dry?.found ?? []).map((p) => ({ ...p, when: "the evening dry run" })), ...(night.pre_claim?.found ?? []).map((p) => ({ ...p, when: "the check before the claim" })), ...(night.board ?? []).map((b) => ({ rule: b.rule, error: b.error, when: "the night's board" })), ...(night.moderator_errors ?? []).map((e) => ({ error: `${e.event}: ${e.what}`, when: "the moderator's run" }))];

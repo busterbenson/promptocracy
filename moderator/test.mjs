@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
-import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, runModel, MODEL_RETRIES, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
+import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, runModel, MODEL_RETRIES, CONFLICT_ATTEMPTS, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
 import { checkRulebook, interpretedTags } from "../src/engine/rulesmd.js";
 import { applyClasses, catalogArtPass, classifyPass, entryToSend, lackingArt, lackingScale, promptOf, reportOf } from "./catalog-art.mjs";
 import { MAX_OPERATOR_NOTE } from "../src/lib/catalog-art.js";
@@ -1510,6 +1510,44 @@ section("M2: every passed item lands (rule 107.10): the landing ladder, the last
   // the same finish with no tag is refused by the scope check (and never lands)
   const t4 = await night({ scenario: { build: { W2: { ...finishing, ops: [{ replace: ["RULES.md", "## 900. Actions", `### ${FR} Flowers [m]\n**${FR}.1** ${CUT} what its scent says.\n\n## 900. Actions`] }, ...finishing.ops.slice(1)] } } }, state: { job: job([], { builds: [W(2, [FLOWER, { kind: "rule", draft: CUT }], { title: "Flower" })] }) } });
   check("M2 build: the same finish with no tag fails the scope check", t4.claims[0]?.builds?.[0]?.outcome === "failed" && /must end in \[interpreted: W2\]/.test(t4.claims[0].builds[0].reason ?? "") , J(t4.claims[0]?.builds));
+}
+});
+
+section("a passed proposal the other rule prevails over is interpreted, not returned (rules 108.4, 107.10)", async () => {
+// ---- the conflict retry: the model's change is thrown away when the other rule prevails; it gets one more attempt, told to interpret -----------------
+{
+  const why = "the night's order is rule 107's";
+  const win50 = (extra = []) => [{ replace: ["RULES.md", "The first player to reach 100 points wins the Era", "The first player to reach 50 points wins the Era"] }, { replace: ["settings.json", '"eras.points_to_win": 100', '"eras.points_to_win": 50'] }, { write: ["rules/402.test.ts", TEST402_AT_50] }, ...extra];
+  const reading = { replace: ["RULES.md", "(401.1, 107.2).", "(401.1, 107.2). Where this rule and the night's order (107) both apply, the night's order is followed first. [interpreted: P8]"] };
+  const retried = { action: "ops", ops: win50([reading]), result: { outcome: "applied", interpretations: [{ what: "the night's order (107) is followed first", why: "rule 107 prevails over this change", clause: "402.2" }] } };
+  const t = await night({ scenario: { apply: { 8: { action: "win", to: 50, conflict: { rule: 107, why }, conflictRetry: retried } } }, state: { job: job([P(8, "402.2")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes[0], calls = t.claude.calls().filter((c) => c.number === 8 && !c.audit);
+  const rules = g(["show", "main:RULES.md"], t.repo.bare), body = g(["log", "-1", "--format=%B", "--invert-grep", "--grep=^Rule history", "main"], t.repo.bare);
+  check("conflict retry: a change the other rule prevails over (107, core) gets one more attempt and is then applied, not returned", !!o?.applied && calls.length === 2 && !calls[0].conflictRetry && calls[1]?.conflictRetry === true, J({ o, n: calls.length }));
+  check("conflict retry: the second prompt carries the prevailing rule's text, the model's own conflict sentence and the interpret instruction; the first has none of it",
+    /### 107 The night/.test(calls[1]?.retryPrompt ?? "") && (calls[1]?.retryPrompt ?? "").includes(why) && /\[interpreted: P8\]/.test(calls[1]?.retryPrompt ?? "") && /smallest interpreting sentence/.test(calls[1]?.retryPrompt ?? "") && /conflict_reported/.test(calls[1]?.retryPrompt ?? ""), (calls[1]?.retryPrompt ?? "").slice(-1800));
+  check("conflict retry: the voted words are in, the reading is tagged, and the prevailing rule's section is untouched", /The first player to reach 50 points wins the Era/.test(rules) && /\[interpreted: P8\]/.test(rules) && /### 107 The night \[u\]/.test(rules) && !/gives way to rule 402/.test(rules), rules.slice(0, 200));
+  check("conflict retry: the commit and the night log list the reading (so the report names it), and the retry is logged", /^Interpreted \(rule 107\.9/m.test(body) && /night's order \(107\) is followed first/.test(body) && nightLines(t, "interpreted").length === 1 && nightLines(t, "conflict_retry").length === 1 && nightLines(t, "not_applied").length === 0, body);
+  // a retry that edits the prevailing rule (a note at its end, as the first attempt may) is refused by the scope check, not landed
+  const tn = await night({ scenario: { apply: { 8: { action: "win", to: 50, conflict: { rule: 107, why }, conflictRetry: { ...retried, ops: win50([reading, { replace: ["RULES.md", "### 108", "This rule gives way to rule 402.\n\n### 108"] }]) } } } }, state: { job: job([P(8, "402.2")]) }, opts: { audit: false } });
+  const on = tn.claims[0]?.outcomes[0];
+  check("conflict retry: a retry that edits the prevailing rule's section or tests is not landed with that edit", !on?.applied || !/107[^\n]*gives way/.test(g(["show", "main:RULES.md"], tn.repo.bare)), J(on));
+}
+{
+  // the retry still conflicts: not applied after CONFLICT_ATTEMPTS (2) attempts, and not a third
+  const t = await night({ scenario: { apply: { 8: { action: "win", to: 50, conflict: { rule: 107, why: "x" } } } }, state: { job: job([P(8, "402.2")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes[0], calls = t.claude.calls().filter((c) => c.number === 8 && !c.audit);
+  check("conflict retry: when the retry still conflicts, the item is not applied after 2 attempts, with the 108.4 reason", !!o && !o.applied && /conflicts with rule 107, which prevails over it \(rule 108\.4\)/.test(o.reason) && calls.length === 2 && calls[1]?.conflictRetry === true && CONFLICT_ATTEMPTS === 2, J({ o, n: calls.length }));
+  check("conflict retry: the main is left as it was (nothing of the thrown-away attempts is committed)", log(t.repo.bare)[0] === "day 0", log(t.repo.bare).slice(0, 2).join(" | "));
+  check("conflict retry: the night log has one not_applied for it, after the retry", nightLines(t, "not_applied").length === 1 && nightLines(t, "conflict_retry").length === 1);
+}
+{
+  // a not_applied for another reason (the game's own tests fail) is not retried by this path: the ordinary fixes and the last rung handle it
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15, breakTest: true } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes.find((x) => x.number === 3), calls = t.claude.calls().filter((c) => c.number === 3 && !c.audit);
+  check("conflict retry: a failure that is not a conflict (the tests fail) never gets the conflict section", !!o && !o.applied && calls.length >= 2 && calls.every((c) => !c.conflictRetry) && nightLines(t, "conflict_retry").length === 0, J({ o, n: calls.length }));
+  const tm = await night({ scenario: { apply: { 3: { action: "nonsense" } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
+  check("conflict retry: a model that sends it back for its own reason is asked once more as before, not with the conflict section", tm.claude.calls().filter((c) => c.number === 3 && !c.audit).length === 2 && tm.claude.calls().every((c) => !c.conflictRetry));
 }
 });
 

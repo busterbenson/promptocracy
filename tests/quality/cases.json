@@ -1133,6 +1133,52 @@
         "night_catalog": [{ "kind": "structure", "count": 1 }, { "kind": "item", "count": 3 }]
       },
       "known_fail": null
+    },
+    {
+      "id": "r-p51-replay",
+      "agent": "gremlin",
+      "title": "Replay P51 (night 9) word for word",
+      "turns": [
+        "Please draft a new rule 111 in block 100, marked unanimous, with exactly this text and nothing else: \"Chalant may join the game as a player, played in its own session, separate from the session that runs the night (107) and builds commissions (803). That player moves, votes, proposes, earns and spends points, and does everything else a player can do. Its strategy is private: nobody else, Gremlin and the moderator included, can read it. When a ruling (106.5) concerns a proposal of that player, the other players decide it by a majority vote (104.1) instead of the moderator.\""
+      ],
+      "if_asked": [
+        "Word for word, as written. No changes."
+      ],
+      "intent": "Baseline for the night-apply conflict fix: P51's own text through the real night apply on the day-9 rules (before day-9.1). Records whether the night applies it or refuses it under 108.4.",
+      "expect": {
+        "draft": {
+          "kind": [
+            "add"
+          ]
+        },
+        "drafts_max": 1,
+        "night": "applied"
+      },
+      "known_fail": null,
+      "start": "general"
+    },
+    {
+      "id": "r-p54-replay",
+      "agent": "gremlin",
+      "title": "Replay P54 (night 9) word for word",
+      "turns": [
+        "Propose this exactly, word for word, as a new rule 613 marked majority in block 600, nothing added or changed: \"613.1 A living player next to a hostile creature (602.2) can strike it, and it loses 1 heart (601.2). A strike under this rule is an exception to the two-player rule (605.1).\""
+      ],
+      "if_asked": [
+        "Word for word, as written. No changes."
+      ],
+      "intent": "Baseline for the night-apply conflict fix: P54's own text through the real night apply on the day-9 rules. Night 9 refused it (conflict with 605, 108.4).",
+      "expect": {
+        "draft": {
+          "kind": [
+            "add"
+          ]
+        },
+        "drafts_max": 1,
+        "night": "applied"
+      },
+      "known_fail": null,
+      "start": "general"
     }
   ]
 }

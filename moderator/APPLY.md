@@ -88,7 +88,8 @@ script runs them after you and tells you what failed.
 7. If the change conflicts with another rule (they can't both be followed, rule 108.1), still make the change, add at
    the end of the overridden rule one sentence saying it gives way to this rule ("... gives way to rule 402."; cite, don't
    restate what that rule says), and report the conflict in the result file. The
-   script decides which rule prevails; if the other one does, your change is discarded.
+   script decides which rule prevails; if the other one does, your change is discarded and you get one more attempt (see "When the other rule
+   prevails", below), because nothing that passed is sent back.
 
 8. When the proposal is ambiguous, conflicts with another rule, or looks like a scam or a loophole, consult the Nomic
    library (`docs/nomic-library/index.md`; where your copy is, below) for precedent, and name each page you relied on in
@@ -126,6 +127,22 @@ script runs them after you and tells you what failed.
       operator is told it is owed. Use this only for the part no engine power covers: a dormant part is a debt, never a convenience.
     Write `outcome: "applied"` for both. `not_applied` is not an outcome you choose: a proposal that passed is in the rules. The one case the
     script itself sends back is an added rule whose number is already another rule's (the moderator renumbers and carries it).
+
+## When the other rule prevails (rule 108.4, 107.10)
+
+Only when the prompt below has a section named "The other rule prevails: interpret, don't return". It means your last attempt reported a conflict and the
+script found that the other rule prevails, so that attempt was thrown away. The proposal passed, so it is applied this time, with both rules standing.
+The section gives you the prevailing rule's text and the conflict you reported. Then:
+
+- Keep the voted words word for word, in the same place as before. Don't edit the prevailing rule: not its text, not its module, not its tests, and no
+  note at its end (the gives-way note of step 7 is only for a rule that is overridden).
+- Add the smallest interpreting sentence or two, in this proposal's own rule, that say how the two rules can both be followed (what the voted words
+  mean given the prevailing rule). End each with `[interpreted: P<n>]` and list each under `interpretations` in the result file, so the night's report
+  names it. A reading narrows or reconciles the voted words; it is never a way to dodge them.
+- Add nothing the voted words don't need (AGENTS.md hard rule 1, rule 107.10): no new mechanic, power, number or limit. If a part still needs a power the game
+  has no hook for, land that part dormant as step 11 says.
+- Write `conflict` in the result file only if, with your sentences in, the two rules still cannot both be followed. The script checks it the same way as
+  before; a conflict with the prevailing rule that is still there ends the proposal as not applied.
 
 ## The result file
 

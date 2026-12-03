@@ -246,7 +246,7 @@ check("esc handles quotes and ampersands", esc(`<a href="x">&'`) === "&lt;a href
   check("page with reps: one card a rep, buttons on rep 1 only, no blank line inside", rp.includes('id="case-a-r2"') && (rp.match(/class="qr-mark"/g) || []).length === 1 && !/\n\n/.test(rp.split("---\n").slice(2).join("---\n").trim()));
   const doc = JSON.parse(readFileSync(join(HERE, "cases.json"), "utf8"));
   const ids = doc.cases.map((c) => c.id);
-  check("cases: ids are unique and each new case carries a first_answer or turn_slip", new Set(ids).size === ids.length && doc.cases.filter((c) => c.id.startsWith("r-")).every((c) => c.expect.first_answer || c.expect.turn_slip));
+  check("cases: ids are unique and each new case carries a first_answer or turn_slip (a night replay, r-...-replay, carries its night expectation instead)", new Set(ids).size === ids.length && doc.cases.filter((c) => c.id.startsWith("r-") && !/-replay$/.test(c.id)).every((c) => c.expect.first_answer || c.expect.turn_slip) && doc.cases.filter((c) => /^r-.*-replay$/.test(c.id)).every((c) => c.expect.night === "applied"));
 }
 
 // #181 / P28: a landing whose rule names entries the catalog lacks fails, however green its own tests are
