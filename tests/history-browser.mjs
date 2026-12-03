@@ -38,6 +38,15 @@ try {
   prop("Ada", "enacted", 3, { kind: "add", target: "200", new_num: "204", title: "Connect an AI", yes: 2, no: 0, absent: 0, why: count });
   prop("Bo", "approved", 3, { kind: "commission", target: "", yes: 2, no: 0, absent: 0, why: count, ticket: "t1" });
   prop("Bo", "on_ballot", 4, { target: "402.3", title: "Not counted yet" });
+  // the night's rulings (rule 106.5): two under day 2, one under day 3, and one under day 1, which has no counted proposal
+  const ruling = (day, n, q, rel, text) => {
+    d1(state, `INSERT INTO chat_messages (game_id, player_id, agent, local_date, day, role, body, at) VALUES ('${gid}', '${pid("Ada")}', 'starling', '2026-11-10', ${day}, 'player', 'PRIVATE-CHAT-${day}-${n}', '2026-11-10T19:00:00.000Z')`);
+    d1(state, `INSERT INTO escalations (game_id, agent, player_id, chat_message_id, category, reason, local_date, created_at, ruling_owed_at, answered_at, ruling_path, ruling_question, ruling_relies_on, ruling_text) SELECT '${gid}', 'starling', player_id, id, 'ruling', 'PRIVATE-REASON', '2026-11-10', '2026-11-10T19:00:00.000Z', '2026-11-10T19:00:01.000Z', '2026-11-11T08:0${n}:00.000Z', 'rulings/${day}-${n}.md', '${q}', '${rel}', '${text}' FROM chat_messages WHERE body = 'PRIVATE-CHAT-${day}-${n}'`);
+  };
+  ruling(3, 1, "Does a new rule take effect on the night it passes or the day after, when two proposals on the same ballot touch the same block of rules?", '["204","107.2"]', "It takes effect the night it passes (107.2). Both proposals on a ballot are applied in order, and a rule added by the first is in the rules the second reads.");
+  ruling(2, 1, "Can a tie break to the older player?", '["104.3"]', "A tie is not a majority, so the proposal does not pass (104.3).");
+  ruling(2, 2, "Is a failed repeal counted as a vote against the next one?", '["403"]', "No. Each proposal is counted alone (104.1).");
+  ruling(1, 1, "Do Ghosts vote?", '[]', "No. A Ghost has no vote (604).");
   const cookie = [...ada.jar].find(([k]) => k === "s|/shop")[1];
   const r = await promisify(execFile)(PYTHON, [ROOT + "/tests/browser-history.py", srv.base, shots || "-", cookie], { timeout: 280000, maxBuffer: 1 << 24 });
   process.stdout.write(r.stdout);
