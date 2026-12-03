@@ -34,6 +34,7 @@
 //   GET  /<slug>/api/moderator/catalog-art/<id>  the stored picture of a drawn catalog entry (bytes), to look at it before it is committed
 //   GET  /<slug>/api/moderator/carry?numbers=20,27,28    what putting those not-applied proposals back to passed would do (each one's check, and a renumber of a new rule whose number is taken)
 //   POST /<slug>/api/moderator/carry   {numbers, apply?}  puts them back to passed so the next night applies them first, no new vote (src/lib/carry.js); dry run unless apply: true
+//   POST /<slug>/api/moderator/landed  {numbers, rule, tag, note, apply?}  a proposal the night did not apply and an operator landed afterwards (rule, tag): not_applied becomes enacted, History says how it turned out (src/lib/landed.js); dry run unless apply: true
 //   POST /<slug>/api/moderator/notice  {body}            one plain sentence in History from the moderator (an operator's rule commit, which no vote made)
 //   GET pending's job also lists `builds` there: every Building ticket in queue order (src/lib/builds.js pendingBuilds).
 import { KEEP_STATES, keepNewest, unkeptTickets } from "../lib/art";
@@ -51,6 +52,8 @@ import { localDate } from "../lib/day-gate.js";
 import { notificationText } from "../lib/escalate.js";
 import { BOARD_OPEN, NEXT_NIGHT_SEQ, bundleFor, itemEntriesOf, nightBoardStatements, nightState, orderPassed } from "../engine/host";
 import { carriedLine, noticeProblem, nightPending } from "../lib/carry.js";
+import { LANDED_MAX, cleanNote, landedFromArgs, landedLine, landedProblem } from "../lib/landed.js";
+import { noticeLink, outcomeNotice } from "../lib/history.js";
 import { parseBook, renumbered } from "../lib/proposals.js";
 import { grantStatements } from "../lib/items";
 import { Ctx, json, nowIso, readJson, sha256Hex } from "../lib/util";
@@ -337,6 +340,96 @@ export const carry = async (ctx: Ctx) => {
   // The day may have locked between the plan and the write: the guarded UPDATE then changed nothing, so say so instead of reporting a carry.
   if (after.some((r) => r.status !== "passed")) return json({ error: "Not everything was carried (the day locked while this ran).", applied: false, now: after }, 409);
   return json({ applied: true, day: plan.day, items: plan.items, now: after });
+};
+
+// ---- landing a proposal after its night (src/lib/landed.js) ---------------------------------------------------------------------------
+// Buster, 2026-12-03: History must show how a night's proposal actually turned out after a follow-up. A passed proposal the night sent back (not_applied) that an
+// operator then committed to the game's rules (the rule, the tag) becomes `enacted`: what History and the proposals API call applied. Nothing else about the
+// row is touched (its reason, decided_at and ballot stay as history); where and how it landed is the `proposal_landed` event's args, which History reads back.
+// The operator runs it (scripts/landed-proposal.mjs): dry run first, then --apply. Any day, day open or not: it writes no vote and no night work.
+
+/** What landing each number as `rule` on `tag` would do, in P-number order. `ok: false` rows say why not; `already` ones landed this same way before. @rule 107.2, 107.7 */
+async function landedPlan(ctx: Ctx, body: any) {
+  const { env } = ctx, game = ctx.data.game!;
+  const raw = Array.isArray(body?.numbers) ? body.numbers : [];
+  const numbers = [...new Set(raw.map((x: unknown) => Number(String(x).replace(/^P/i, ""))))].sort((a: any, b: any) => a - b) as number[];
+  if (!numbers.length || numbers.length > LANDED_MAX || numbers.some((x) => !Number.isInteger(x) || x < 1)) return { error: `Send numbers: 1 to ${LANDED_MAX} proposal numbers.` };
+  const problem = landedProblem({ rule: body?.rule, tag: body?.tag, note: body?.note });
+  if (problem) return { error: problem };
+  const rule = String(body.rule), tag = String(body.tag), note = cleanNote(body.note);
+  const book = parseBook(bundleFor(game).bundle.rulesMd);
+  const rows = (await env.DB.prepare(
+    `SELECT id, number, kind, status, day_ballot, new_num, not_applied_reason FROM proposals WHERE game_id = ? AND number IN (${numbers.map(() => "?").join(",")})`,
+  ).bind(game.id, ...numbers).all()).results as any[];
+  const byNum = new Map(rows.map((r) => [r.number, r]));
+  const before = new Map<number, any>();
+  for (const e of (await env.DB.prepare("SELECT args FROM events WHERE game_id = ? AND kind = 'proposal_landed' ORDER BY id").bind(game.id).all()).results as any[]) {
+    const l = landedFromArgs(e.args);
+    if (l) before.set(l.proposal, l);
+  }
+  return {
+    rule, tag, note, items: numbers.map((n) => {
+      const r = byNum.get(n), was = before.get(n);
+      if (!r) return { number: n, ok: false, why: `P${n} does not exist.` };
+      if (r.status === "enacted" && was) {
+        return was.rule === rule && was.tag === tag
+          ? { number: n, ok: true, already: true, id: r.id, kind: r.kind, rule, tag }
+          : { number: n, ok: false, why: `P${n} already landed as rule ${was.rule} on ${was.tag}; it is not landed again as rule ${rule} on ${tag}.` };
+      }
+      if (r.status !== "not_applied") return { number: n, ok: false, why: `P${n} is ${r.status}, not not_applied: only a proposal that passed and was sent back can be landed.` };
+      if (r.kind === "commission" || r.kind === "action") return { number: n, ok: false, why: `P${n} is ${r.kind === "action" ? "an action" : "a commission"}: it has no rule to land as.` };
+      // The rule must be in the rules that are live (the bundle this Worker runs), unless the change removed it.
+      if (r.kind !== "repeal" && book.byNum[rule]?.kind !== "rule") return { number: n, ok: false, why: `P${n}: rule ${rule} is not in the game's rules as they are live now (deploy the rules that hold it first).` };
+      return { number: n, ok: true, already: false, id: r.id, kind: r.kind, rule, tag, was: r.not_applied_reason, day_ballot: r.day_ballot, new_num: r.new_num ?? null };
+    }),
+  };
+}
+
+/** @rule 107.2, 107.7 */
+export const landed = async (ctx: Ctx) => {
+  if (!(await authorized(ctx))) return unauthorized();
+  const { env } = ctx, game = ctx.data.game!;
+  const body = await readJson(ctx.request);
+  const plan = await landedPlan(ctx, body);
+  if ("error" in plan) return json({ error: plan.error }, 400);
+  if (body?.apply !== true) return json({ applied: false, ...plan });
+  const bad = plan.items.filter((i: any) => !i.ok);
+  if (bad.length) return json({ error: "Nothing was landed.", problems: bad.map((i: any) => i.why), applied: false, ...plan }, 409);
+  const now = nowIso(await clockNow(env)), stmts: any[] = [];
+  for (const i of plan.items.filter((x: any) => !x.already) as any[]) {
+    // enacted, nothing else: the reason, decided_at (the night it was sent back, so the rule's age is that night's) and ballot day stay. Guarded by its status, so a second
+    // call or a racing one changes nothing. A new rule (add, move) takes the number it landed as; rev counts it as enactment does.
+    stmts.push(env.DB.prepare(
+      `UPDATE proposals SET status = 'enacted', fixes = NULL${i.kind === "add" || i.kind === "move" ? ", new_num = ?" : ""},
+         rev = 1 + (SELECT COUNT(*) FROM proposals e WHERE e.game_id = proposals.game_id AND e.status = 'enacted' AND e.kind != 'action'
+           AND CAST(CASE WHEN e.kind = 'add' THEN e.new_num ELSE e.target END AS INTEGER) = CAST(CASE WHEN proposals.kind = 'add' THEN ? ELSE proposals.target END AS INTEGER))
+       WHERE id = ? AND game_id = ? AND status = 'not_applied'`,
+    ).bind(...(i.kind === "add" || i.kind === "move" ? [i.rule] : []), i.rule, i.id, game.id));
+    // The History line, once per proposal (the guard: it is enacted now and has no landing line yet).
+    stmts.push(env.DB.prepare(
+      `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id)
+       SELECT q.game_id, 'proposal_landed', ?, ?, ?, ?, 'proposal_landed', json_object('proposal', q.number, 'rule', ?, 'tag', ?, 'note', ?), q.player_id FROM proposals q
+       WHERE q.id = ? AND q.status = 'enacted'
+         AND NOT EXISTS (SELECT 1 FROM events x WHERE x.game_id = q.game_id AND x.kind = 'proposal_landed' AND json_extract(x.args, '$.proposal') = q.number)`,
+    ).bind(landedLine({ number: i.number, ballotDay: i.day_ballot, rule: i.rule, tag: i.tag, note: plan.note, kind: i.kind }), now, game.day || null, game.day ? "day" : null, i.rule, i.tag, plan.note, i.id));
+  }
+  // Every player is told how it ended, in the same words as History (the night's own notice said "not applied"; it stays, true when it was written).
+  const told = (await env.DB.prepare(
+    `SELECT q.*, p.display_name AS name FROM proposals q JOIN players p ON p.game_id = q.game_id AND p.id = q.player_id WHERE q.game_id = ? AND q.id IN (${plan.items.filter((x: any) => !x.already).map(() => "?").join(",") || "''"})`,
+  ).bind(game.id, ...plan.items.filter((x: any) => !x.already).map((x: any) => x.id)).all()).results as any[];
+  for (const r of told) {
+    const row = { ...r, status: "enacted", new_num: r.kind === "add" || r.kind === "move" ? plan.rule : r.new_num, landed: { rule: plan.rule, tag: plan.tag, note: plan.note } };
+    stmts.push(env.DB.prepare(
+      `INSERT OR IGNORE INTO notifications (id, game_id, player_id, kind, body, link, created_at)
+       SELECT 'landed-' || ? || '-' || p.id, p.game_id, p.id, 'proposal_outcome', ?, ?, ? FROM players p
+       WHERE p.game_id = ? AND EXISTS (SELECT 1 FROM events x WHERE x.game_id = p.game_id AND x.kind = 'proposal_landed' AND json_extract(x.args, '$.proposal') = ?)`,
+    ).bind(r.id, outcomeNotice(row, null), noticeLink(game.slug, row, null), now, game.id, r.number));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  const after = (await env.DB.prepare(`SELECT number, status, new_num FROM proposals WHERE game_id = ? AND number IN (${plan.items.map(() => "?").join(",")}) ORDER BY number`).bind(game.id, ...plan.items.map((i: any) => i.number)).all()).results as any[];
+  // Another call may have moved one between the plan and the write: the guarded UPDATE then changed nothing, so say so instead of reporting a landing.
+  if (after.some((r) => r.status !== "enacted")) return json({ error: "Not everything was landed (something changed while this ran).", applied: false, now: after }, 409);
+  return json({ applied: true, rule: plan.rule, tag: plan.tag, items: plan.items, now: after });
 };
 
 /** One plain sentence in History from the moderator, for what no vote made (an operator's rule commit). Day phase, no player. @rule 107.2 */

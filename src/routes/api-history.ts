@@ -7,6 +7,7 @@
 //   `before` pages: the days older than that one; `next` is the day to pass as `before` for more, or null.
 import { getPlayer } from "../lib/auth";
 import { HISTORY_STATUSES, outcomeSentence, proposalSentence } from "../lib/history.js";
+import { landedFromArgs } from "../lib/landed.js";
 import { commissionsFor } from "../lib/ticket-view";
 import { Ctx, colorOf, json } from "../lib/util";
 import { bookFor } from "./api-proposals";
@@ -38,7 +39,16 @@ export const get = async (ctx: Ctx) => {
   ).bind(game.id, shown[0], shown[shown.length - 1]).all()).results as any[] : [];
   const tickets = await commissionsFor(env, game.id, rows.filter((r) => r.kind === "commission").map((r) => r.id));
   const book = (await bookFor(game)).book;
-  const item = (r: any) => {
+  // How a proposal the night did not apply turned out once an operator landed it (the moderator's `landed` route): its `proposal_landed` line says where and how.
+  const landed = new Map<number, any>();
+  if (rows.some((r) => r.status === "enacted")) {
+    for (const e of ((await env.DB.prepare("SELECT args FROM events WHERE game_id = ? AND kind = 'proposal_landed' ORDER BY id").bind(game.id).all()).results as any[])) {
+      const l = landedFromArgs(e.args);
+      if (l) landed.set(l.proposal, l);
+    }
+  }
+  const item = (row: any) => {
+    const r = row.status === "enacted" && landed.has(row.number) ? { ...row, landed: landed.get(row.number) } : row;
     const ticket = tickets.get(r.id);
     const block = r.kind === "mark" && book.byNum[r.target]?.kind === "block";
     return {
