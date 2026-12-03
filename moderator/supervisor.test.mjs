@@ -3,6 +3,7 @@
 // (createBoard, the rules' night hooks), the bundler's checks and the game's tests, the guards, git, the tick. What is scripted: the fixer (a function standing in for
 // `claude -p`, so the suite needs no model), the site (a function standing in for fetch) and the deploy trigger. Nothing here can reach the live game.
 //   node moderator/supervisor.test.mjs [--only <substring>]
+import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,8 +11,8 @@ import { RESULT_FILE, ROOT, checkGame, commitRuleHistory, git } from "./process-
 import { checkTree } from "../scripts/bundle-games.mjs";
 import { makersOf, ownAttrProblems } from "../src/lib/catalog.js";
 import { actionVerdict, nightStateFor, simActions, simNight, stateFromModerator, stateFromPages } from "./night-sim.mjs";
-import { BOARD_KEYS, LIGHT_KEYS } from "./sim-contexts.mjs";
-import { waitsFor, deployFix } from "./supervisor.mjs";
+import { BOARD_KEYS, LIGHT_KEYS, NIGHT_KEYS } from "./sim-contexts.mjs";
+import { waitsFor, deployFix, dryRun, deathOf, firstErrorLine, launcherCheck, repeatedDeath, RESTART_CAP } from "./supervisor.mjs";
 import { PLATFORM_BUDGET_MIN, appliedGuard, buildLogError, fixPlatform, platformDiffProblem, platformPathProblem, platformStep, rollupState, workerBuilds } from "./night-platform.mjs";
 import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps, verify } from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
@@ -790,6 +791,133 @@ await run("fault 12: a failure only the platform can fix (the night engine refus
     rollupState([{ ...R("fast", "COMPLETED", "CANCELLED"), startedAt: "2026-12-02T23:36:10Z" }, { ...R("fast", "COMPLETED", "SUCCESS"), startedAt: "2026-12-02T23:38:00Z" }]).state === "success"
     && rollupState([{ ...R("fast", "COMPLETED", "SUCCESS"), startedAt: "2026-12-02T23:36:10Z" }, { ...R("fast", "COMPLETED", "FAILURE"), startedAt: "2026-12-02T23:38:00Z" }]).state === "failure");
   check("platform units: the switch is the manifest's, and the command line wins", flagsFor([], { supervisor: { platform: true } }).platform === true && flagsFor(["--no-platform"], { supervisor: { platform: true } }).platform === false && flagsFor([], { supervisor: { publish: true } }).platform === false);
+});
+
+// ---- 1. the dry run starts what launchd starts --------------------------------------------------------------------------------------------------------------------
+// Night 9 (2026-12-03 00:02): process-day.mjs died at import with exit 13; the dry run ran supervisor.mjs as ITS entry and was green. The launcher below is a fixture
+// (a bash script that stands in for run.sh); the last two checks run the REAL run.sh (and, through it, the real process-day.mjs) against a dead API.
+await run("the dry run starts the moderator's own launcher in its dry mode, against a scratch state folder", async () => {
+  const dirs = join(TMP, "launchers"); mkdirSync(dirs, { recursive: true });
+  const launcher = (name, body) => { const p = join(dirs, `${name}.sh`); writeFileSync(p, `#!/bin/bash\n${body}\n`); return p; };
+  const g = scratch("launcher");
+  const o0 = base(g, { model: fixer([{}]).model, now: () => at("21:00", "2026-12-02") });
+  mkdirSync(o0.stateDir, { recursive: true });
+  writeFileSync(join(o0.stateDir, `${SLUG}.state.json`), JSON.stringify({ settled: [7] })); writeFileSync(join(o0.stateDir, "register.json"), "{}");
+  const seen = join(dirs, "seen.txt");
+  const good = launcher("good", `echo "$@" > ${seen}; echo "$MODERATOR_STATE_DIR" >> ${seen}; echo "$MODERATOR_NOTIFY_DIR" >> ${seen}; cat "$MODERATOR_STATE_DIR/${SLUG}.state.json" >> ${seen}; echo "x" > "$MODERATOR_STATE_DIR/${SLUG}.lock"; echo "x" > "$MODERATOR_STATE_DIR/${SLUG}.night.jsonl"; echo '{"status":"idle"}'`);
+  const crash = launcher("crash", `echo "(node:123) Warning: Detected unsettled top-level await at file:///x/process-day.mjs:2148" >&2; echo "const sup = await import('./supervisor.mjs');" >&2; exit 13`);
+  const f = fixer([{}]);
+  const live0 = readdirSync(o0.stateDir).sort().join();
+
+  const ok = await dryRun({ ...o0, model: f.model, launcher: good }, 3, () => {});
+  const args = existsSync(seen) ? readFileSync(seen, "utf8").split("\n") : [];
+  check("launcher: the dry run starts it with the game's slug and --dry-run", args[0] === `${SLUG} --dry-run`, args[0]);
+  check("launcher: its state and notification folders are scratch ones, with the live state file copied in", args[1] && !args[1].startsWith(o0.stateDir) && args[2] && args[2].startsWith(args[1]) && args[3] === JSON.stringify({ settled: [7] }), args.join(" | "));
+  check("launcher: what it wrote (lock, night log) is gone with the scratch folder and the live folder is as it was", readdirSync(o0.stateDir).sort().join() === live0 && !existsSync(args[1]), readdirSync(o0.stateDir).join());
+  check("launcher: a start that exits 0 leaves the dry run green, with no model call", ok.ok === true && ok.launcher?.ok === true && f.calls.length === 0, JSON.stringify(ok).slice(0, 400));
+
+  const bad = await dryRun({ ...o0, model: f.model, launcher: crash }, 3, () => {});
+  const lp = bad.left.find((p) => p.kind === "moderator_start");
+  check("launcher: a start that dies (exit 13) fails the dry run, naming the exit code and the stderr tail", bad.ok === false && lp && /exit 13/.test(lp.error) && /unsettled top-level await/.test(lp.error) && /import\('\.\/supervisor\.mjs'\)/.test(lp.error), JSON.stringify(bad.left));
+  check("launcher: it is found (for the report) and not given to the model fixer", bad.found[0]?.kind === "moderator_start" && f.calls.length === 0 && /needs Chalant/.test(lp.why), JSON.stringify([bad.found, f.calls.length]));
+  const rep = reportText(SLUG, 3, { dry: bad, closed: "the day closed" });
+  check("launcher: the morning report lists it among what was caught and NOT fixed", /the evening dry run: .*moderator's own start failed.*exit 13/.test(rep) && /## NOT fixed/.test(rep) && /needs Chalant/.test(rep), rep);
+
+  const none = await dryRun({ ...o0, model: f.model, launcher: join(dirs, "does-not-exist.sh") }, 3, () => {});
+  check("launcher: a launcher that is not there fails the dry run too (exit 127)", none.ok === false && /exit 127/.test(none.left[0]?.error ?? ""), JSON.stringify(none.left));
+  const hung = launcherCheck({ ...o0, launcher: launcher("hang", "sleep 30"), launchMin: 0.02 });
+  check("launcher: a start that does not end in time is killed and fails", hung.ok === false && /did not end/.test(hung.error), JSON.stringify(hung));
+  check("launcher: a tick with no launcher (a test's) starts nothing", launcherCheck(o0) === null && (await dryRun({ ...o0, model: f.model }, 3, () => {})).launcher === undefined);
+
+  // The tick: at 21:00 the failing start is a dry-run problem, retried on the next ticks like any other (4 tries a night), and never run against the live folder.
+  const s = site(() => ({ game: { day: 3 }, job: null, processed: [{ n: 2, status: "done" }], not_applied: [] }), { rules: null });
+  let clock = at("21:00", "2026-12-02");
+  const o = base(scratch("launcher-tick"), { fetchImpl: s.fetchImpl, model: f.model, now: () => clock, launcher: crash });
+  const t = await tick(o);
+  check("launcher: the tick at 21:00 says the dry run has a problem left", /dry run: 1 problem\(s\) left/.test(t.did.join()) && readState(o).nights[3].dry.left[0].kind === "moderator_start", JSON.stringify({ t, dry: readState(o).nights[3]?.dry?.left }));
+});
+
+await run("run.sh --dry-run: the real launcher runs the real entry in its dry mode, keeps its exit code, and starts no supervisor tick", async () => {
+  const home = join(TMP, "home-runsh");
+  mkdirSync(join(home, "chalantbot"), { recursive: true });
+  writeFileSync(join(home, "chalantbot", ".env"), "CLAUDE_API_KEY=sk-ant-oat01-not-a-real-token\nPROMPTOCRACY_MODERATOR_TOKEN_ENTRY_TEST=t\n");
+  const envFor = (stateDir) => ({ PATH: process.env.PATH, HOME: home, MODERATOR_NODE: process.execPath, MODERATOR_STATE_DIR: stateDir, MODERATOR_NOTIFY_DIR: join(stateDir, "notify"), PROMPTOCRACY_API: "http://127.0.0.1:9", PROMPTOCRACY_GAME_REPO_ENTRY_TEST: join(stateDir, "no-such-repo.git") });
+  const go = (script, stateDir, extra = []) => spawnSync("/bin/bash", [script, "entry-test", ...extra], { encoding: "utf8", timeout: 120_000, env: envFor(stateDir) });
+  // The real entry, against a dead API: the dry run gets as far as the site's pending route (exit 1), and nothing else the launcher does at midnight is started.
+  const st1 = join(TMP, "runsh-real"); mkdirSync(st1, { recursive: true });
+  const r1 = go(join(ROOT, "moderator", "run.sh"), st1, ["--dry-run"]);
+  check("run.sh --dry-run: the real process-day.mjs is started and reaches the run (exit 1 from the dead API, not 13)", r1.status === 1 && !/unsettled top-level await/i.test(r1.stderr), `exit ${r1.status}: ${r1.stderr.split("\n").slice(0, 3).join(" | ")}`);
+  check("run.sh --dry-run: no supervisor tick is started and no reschedule flag is touched", !existsSync(join(st1, "entry-test.supervisor.jsonl")) && !existsSync(join(st1, "reschedule.flag")), readdirSync(st1).join());
+  // A stand-in entry that dies at import: its exit code comes out of run.sh as it is (it used to be collapsed to 1).
+  const stub = join(TMP, "runsh-stub"); mkdirSync(stub, { recursive: true });
+  cpSync(join(ROOT, "moderator", "run.sh"), join(stub, "run.sh"));
+  writeFileSync(join(stub, "process-day.mjs"), 'console.error("Warning: Detected unsettled top-level await at file:///x/process-day.mjs:2148"); process.exit(13);\n');
+  const st2 = join(TMP, "runsh-stub-state"); mkdirSync(st2, { recursive: true });
+  const r2 = go(join(stub, "run.sh"), st2, ["--dry-run"]);
+  check("run.sh: the exit code of a start that dies is kept (13), with its stderr", r2.status === 13 && /unsettled top-level await/.test(r2.stderr), `exit ${r2.status}: ${r2.stderr}`);
+});
+
+// ---- 2. a moderator that dies the same way twice is a fixer case ---------------------------------------------------------------------------------------------
+await run("a restart that dies the same way twice is not restarted a third time: it goes to the fixer", async () => {
+  const runs = join(TMP, "restart-runs"); mkdirSync(runs, { recursive: true });
+  const job = { day: 3, status: "processing", locked_at: new Date(at("00:01")).toISOString(), passed: [], builds: [] };
+  const pend = { game: { day: 3 }, processed: [{ n: 2, status: "done" }], not_applied: [], job, night: { day: 3, status: "processing", last_error: null } };
+  /** A moderator that dies on each restart as `deaths[n]` says (in turn, round and round; {code, text}; null: no exit recorded); the clock steps ten minutes at a time. */
+  async function night(name, deaths, { realFixer = false, steps = 7 } = {}) {
+    const g = scratch(name), s = site(pend);
+    let clock = at("00:09"), n = 0; const fixed = [];
+    const o = base(g, { fetchImpl: s.fetchImpl, restart: true, now: () => clock, ...(realFixer ? {} : { fixDeath: async (a) => { fixed.push(a.death); return { fixed: false, why: "a stand-in fixer" }; } }),
+      startModerator: () => { const d = deaths[n % deaths.length], log = join(runs, `${name}-${n}.log`), exit = `${log}.exit`; n++; if (d) { writeFileSync(log, d.text); writeFileSync(exit, `${d.code}\n`); } return { log, exit }; } });
+    const ticks = [];
+    for (let i = 0; i < steps; i++) { ticks.push(await tick(o)); clock += 11 * 60_000; }
+    return { o, started: n, fixed, ticks, night: readState(o).nights[3] };
+  }
+  const TLA = (at) => ({ code: 13, text: `(node:99) Warning: Detected unsettled top-level await at file:///x/process-day.mjs:2148 on ${at}\nconst sup = await import("./supervisor.mjs");\n` });
+  // The night-9 shape: every restart dies of the same exit 13.
+  const same = await night("same", [TLA("2026-12-03T00:09:11.000Z"), TLA("2026-12-03T00:20:42.000Z")]);
+  check("restart: two restarts that die the same way (exit 13, the same first line, the times differing) are the last: no third start", same.started === 2 && same.night.restarts.length === 2, `started ${same.started}`);
+  check("restart: the fixer is invoked once, with the exit code and the line", same.fixed.length === 1 && same.fixed[0].code === 13 && /unsettled top-level await/.test(same.fixed[0].line), JSON.stringify(same.fixed));
+  check("restart: the halt is recorded for the report, and the tick says so", same.night.restart_halt?.code === 13 && same.night.restart_halt.restarts === 2 && same.night.restart_halt.fix?.why === "a stand-in fixer" && same.ticks.some((t) => /died the same way on two restarts/.test(t.did.join())), JSON.stringify(same.night.restart_halt));
+  const rep = reportText(SLUG, 3, same.night);
+  check("restart: the report says it was not started a third time, why, and that it is not fixed", /started again 2 time/.test(rep) && /NOT started a third time/.test(rep) && /exit 13/.test(rep) && /Not fixed: a stand-in fixer/.test(rep), rep);
+  // A death that differs (another exit code, or another line) is not "the same": the restarts go on, up to the cap.
+  const code = await night("diff-code", [TLA("a"), { code: 1, text: "Error: connect ECONNREFUSED\n" }, { code: 2, text: "SyntaxError: x\n" }, { code: 3, text: "Error: y\n" }, { code: 4, text: "Error: z\n" }, { code: 5, text: "Error: w\n" }], { steps: 9 });
+  check("restart: deaths that differ keep being restarted, up to the cap, and the fixer is not called", code.started === RESTART_CAP && code.fixed.length === 0 && !code.night.restart_halt, `started ${code.started}`);
+  const line = await night("diff-line", [{ code: 13, text: "Error: one\n" }, { code: 13, text: "Error: two\n" }], { steps: 5 });
+  check("restart: the same exit code with another first line is not the same death", line.started >= 3 && line.fixed.length === 0, `started ${line.started}`);
+  const none = await night("no-exit", [null], { steps: 5 });
+  check("restart: a restart that left no exit code (still running, or killed) is not a death to compare", none.started >= 3 && none.fixed.length === 0, `started ${none.started}`);
+  const one = await night("alternate", [TLA("2026-12-03T00:09:00.000Z"), { code: 1, text: "Error: other\n" }, TLA("2026-12-03T00:31:00.000Z"), TLA("2026-12-03T00:42:00.000Z")], { steps: 8 });
+  check("restart: the two LATEST deaths are the ones compared (13, 1, 13, 13: halted after the fourth start, not before)", one.started === 4 && one.fixed.length === 1, `started ${one.started}`);
+  // The default fixer: Chalant is told now (a file in the notifications folder), not at the 06:00 report.
+  const dflt = await night("default-fixer", [TLA("a")], { realFixer: true, steps: 5 });
+  const told = existsSync(dflt.o.notifyDir) ? readdirSync(dflt.o.notifyDir).filter((x) => /moderator-died-day-3/.test(x)) : [];
+  check("restart: with no other fixer the supervisor writes a notification file at once, and the record says Chalant was told", told.length === 1 && dflt.night.restart_halt?.fix?.routed === "chalant" && /exit 13/.test(readFileSync(join(dflt.o.notifyDir, told[0]), "utf8")), JSON.stringify([told, dflt.night.restart_halt]));
+  // Units
+  check("restart: first error line: the error, warning or refusal, not the first line printed; times are masked", firstErrorLine("starting\n(node:1) Warning: x at 2026-12-03T00:09:11.123Z\nmore") === "(node:1) Warning: x at <time>" && firstErrorLine("a\nb") === "a" && firstErrorLine("") === "");
+  const mk = (code, text) => { const log = join(runs, `unit-${seq++}.log`); writeFileSync(log, text); writeFileSync(`${log}.exit`, String(code)); return { log, exit: `${log}.exit` }; };
+  check("restart: deathOf reads the exit file and the log; exit 0, no file, or no paths is not a death", deathOf(mk(13, "Error: a\n"))?.code === 13 && deathOf(mk(0, "Error: a\n")) === null && deathOf({ log: join(runs, "none.log"), exit: join(runs, "none.log.exit") }) === null && deathOf({}) === null && deathOf(undefined) === null);
+  check("restart: repeatedDeath needs two restarts with the same death", repeatedDeath([mk(13, "Error: a\n"), mk(13, "Error: a\n")])?.code === 13 && repeatedDeath([mk(13, "Error: a\n")]) === null && repeatedDeath([mk(13, "Error: a\n"), mk(1, "Error: a\n")]) === null && repeatedDeath([{}, mk(13, "Error: a\n")]) === null && repeatedDeath(undefined) === null);
+});
+
+// ---- 3. the night simulation's context is the Worker's ----------------------------------------------------------------------------------------------------------
+await run("the night simulation's context has the keys of the Worker's night context (host.ts nightBoardStatements)", async () => {
+  const hostSrc = readFileSync(join(ROOT, "src", "engine", "host.ts"), "utf8");
+  /** The top-level keys of the object literal that opens right after `from` (`...book` is the spellbook's three). */
+  const keysOf = (from) => {
+    const parts = []; let depth = 0, cur = "";
+    for (let k = from; k < hostSrc.length; k++) { const c = hostSrc[k]; if ("([{".includes(c)) depth++; if (")]}".includes(c)) { if (depth === 0) break; depth--; } if (c === "," && depth === 0) { parts.push(cur); cur = ""; } else cur += c; }
+    return [...parts, cur].map((x) => x.trim()).filter((x) => x && x !== "...base").flatMap((x) => (x === "...book" ? ["firstFinders", "itemNames", "spells"] : [/^([A-Za-z]+)/.exec(x)[1]]));
+  };
+  const fn = hostSrc.indexOf("function nightBoardStatements(");
+  const after = (needle) => hostSrc.indexOf(needle, fn) + needle.length;
+  check("night keys: the anchors are in host.ts (the test would otherwise compare nothing)", fn > 0 && after("const base = {") > fn && after("const full = makeContext({") > fn);
+  const real = [...new Set([...keysOf(after("const base = {")), ...keysOf(after("const full = makeContext({"))])].sort();
+  const same = (list) => real.join() === [...list].sort().join();
+  check("night keys: NIGHT_KEYS is the option keys of the night's `base` and `full` contexts in host.ts", same(NIGHT_KEYS), `host.ts: ${real.join()}\nNIGHT_KEYS: ${[...NIGHT_KEYS].sort().join()}`);
+  check("night keys: a key left out of NIGHT_KEYS, or one the Worker does not have, is noticed", !same(NIGHT_KEYS.slice(1)) && !same(NIGHT_KEYS.filter((k) => k !== "visits")) && !same([...NIGHT_KEYS, "extra"]));
+  const child = readFileSync(join(ROOT, "moderator", "night-sim-child.mjs"), "utf8");
+  check("night keys: night-sim-child.mjs builds every context it hands a night rule through pick(NIGHT_KEYS), and nowhere else", /pick\(NIGHT_KEYS, o\)/.test(child) && (child.match(/makeContext\(/g) ?? []).length === 1 && (child.match(/\bnight\(\{/g) ?? []).length === 4);
 });
 
 console.log(`\nsupervisor: ${pass} passed, ${fail} failed`);

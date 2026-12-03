@@ -82,7 +82,7 @@ export function simNight({ gameDir, state, seeds = 200, prefix = "sim", timeoutM
     for (const name of readdirSync(gameDir)) if (name !== ".git" && name !== "node_modules") cpSync(join(gameDir, name), join(copy, name), { recursive: true });
     const staged = stageEngine(copy);
     cpSync(join(ROOT, "src", "engine", "board-night.js"), join(staged, "src", "engine", "board-night.js"));
-    cpSync(join(HERE, "night-sim-child.mjs"), join(staged, "scripts", "night-sim-child.mjs"));
+    for (const f of ["night-sim-child.mjs", "sim-contexts.mjs"]) cpSync(join(HERE, f), join(staged, "scripts", f));
     mkdirSync(join(copy, ".sim"), { recursive: true });
     const stateFile = join(copy, ".sim", "state.json");
     writeFileSync(stateFile, JSON.stringify(state));

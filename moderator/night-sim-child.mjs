@@ -8,8 +8,11 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { NIGHT_KEYS, pick } from "./sim-contexts.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+// The night's context is made from the Worker's own option keys (NIGHT_KEYS: moderator/sim-contexts.mjs, held against src/engine/host.ts by moderator/supervisor.test.mjs),
+// so the simulation cannot hand a rule a context the Worker does not, nor leave out one the Worker does.
 const eng = (f) => import(pathToFileURL(join(HERE, "..", "src", f)).href);
 const [gameDir, stateFile, seedsArg, prefix = "sim"] = process.argv.slice(2);
 const out = { seeds: Number(seedsArg) || 50, rules: {}, clean: [], final: {}, nightRules: [] };
@@ -35,6 +38,7 @@ try {
   const settings = settingsLib.getSettings(JSON.parse(readFileSync(join(gameDir, "settings.json"), "utf8")));
   out.nightRules = modules.filter((m) => typeof m?.night === "function").map((m) => m.rule);
   for (const n of out.nightRules) out.rules[n] = { fails: [], failSeeds: [], effects: {}, sig: {}, ops: {}, opsSig: {} };
+  const night = (o) => hooks.makeContext(pick(NIGHT_KEYS, o));
   const sigOf = (list) => createHash("sha1").update(JSON.stringify(list)).digest("hex").slice(0, 10);
   out.empty = sigOf([]);   // what "the rule did nothing" looks like in `sig`
   const day = state.day ?? 1;
@@ -55,9 +59,9 @@ try {
         leftToday: state.leftToday ?? [], today: state.today ?? undefined, visits: state.visits ?? [], firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {} };
       const players = () => state.players.map((p) => ({ ...p, items: { ...(p.items ?? {}) } }));
       const nextId = state.nextCreatureId ?? 100000;
-      const placed = fresh.length ? placement.choosePlacements({ entries: fresh, ask: (e) => rules.placement(hooks.makeContext({ ...base, players: players(), creatures: state.creatures, structures: state.structures }), e),
-        ctx: hooks.makeContext({ ...base, players: players(), creatures: state.creatures, structures: state.structures }), nextId }) : { effects: [], creatures: [], structures: [] };
-      const ctx = hooks.makeContext({ ...base, spells: state.spells ?? [], players: players(), creatures: [...state.creatures, ...placed.creatures], structures: [...state.structures, ...placed.structures], nextCreatureId: nextId + placed.creatures.length });
+      const placed = fresh.length ? placement.choosePlacements({ entries: fresh, ask: (e) => rules.placement(night({ ...base, players: players(), creatures: state.creatures, structures: state.structures }), e),
+        ctx: night({ ...base, players: players(), creatures: state.creatures, structures: state.structures }), nextId }) : { effects: [], creatures: [], structures: [] };
+      const ctx = night({ ...base, spells: state.spells ?? [], players: players(), creatures: [...state.creatures, ...placed.creatures], structures: [...state.structures, ...placed.structures], nextCreatureId: nextId + placed.creatures.length });
       // n is the night being simulated, the same number the context carries: nightBoardStatements gives both the day that is ending (the game's day moves on only
       // when the next day opens), so a death or a spell of this night is dated as the real night dates it.
       const board = bn.createBoard({ n: day, tiles, catalog, nextId, structures: state.structures, granted: state.granted ?? [], maxHearts: settings["hearts.start"] ?? 3, spells: state.spells ?? [],
@@ -71,7 +75,7 @@ try {
           const had = board.result().ops.length;
           try { board.apply(effects); } catch (e) { e.refusedBy = rule; throw e; }
           seen.set(rule, effects.map(({ rule: _r, ...e }) => e)); wrote.set(rule, board.result().ops.slice(had));
-          return hooks.makeContext({ ...base, ...board.snapshot() });
+          return night({ ...base, ...board.snapshot() });
         });
         const final = board.result();
         // A clean pass for the rules still in: their effects on this seed are what the fix guard compares.
