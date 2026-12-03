@@ -16,6 +16,8 @@
 // publish (push a guarded fix to the game's main, tag it day-N.K, deploy it, one History line), restart (start a dead moderator run again), carry (carry what the
 // night had no time for). `--publish` / `--no-publish` (and the same for the other two) on the command line win over the manifest. With publish off a fix is made in a
 // scratch clone, kept as a patch file and reported; nothing is pushed, tagged, deployed or posted. A game with no "supervisor" entry is only watched.
+// A fourth switch, `platform` (moderator/night-platform.mjs): a failure only the platform can fix is fixed there, as a pull request the supervisor itself merges on green
+// CI and waits to see deployed. And with `publish`, a claimed night whose deploy's build fails is fixed in the game and the claim moved to the fix (deployFix).
 /** @rule 107.4, 107.6, 107.8 */
 import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -24,6 +26,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { RESULT_FILE, ROOT, changedPaths, checkGame, commitRuleHistory, discard, fence, git, modelCopy, runModel, sections, syncBack, triggerDeploy } from "./process-day.mjs";
 import { actionVerdict, nightStateFor, simActions, simNight, simSummary, stateFromPublic } from "./night-sim.mjs";
+import { PLATFORM_PER_NIGHT, PLATFORM_REPO, fixPlatform, ghForge, platformStep, updateCheckout, workerBuilds } from "./night-platform.mjs";
 import { HISTORY_FILE, generateRuleHistory } from "../scripts/rule-history.mjs";
 import { NIGHT_EFFECTS } from "../src/engine/hooks.js";
 import { DEADLINE_REASON } from "../src/lib/votes.js";
@@ -274,10 +277,10 @@ export async function redeploy(opts, pub, fixes, log = () => {}) {
   return { ...rest, deployed: true };
 }
 
-/** What a tick may do for a game: its manifest entry's "supervisor" object, then the command line (`--publish` on, `--no-publish` off; the same for restart and carry). @rule 107.8 */
+/** What a tick may do for a game: its manifest entry's "supervisor" object, then the command line (`--publish` on, `--no-publish` off; the same for restart, carry and platform). @rule 107.8 */
 export function flagsFor(args, entry) {
   const set = entry?.supervisor && typeof entry.supervisor === "object" ? entry.supervisor : {};
-  return Object.fromEntries(["publish", "restart", "carry"].map((k) => [k, args.includes(`--no-${k}`) ? false : args.includes(`--${k}`) ? true : set[k] === true]));
+  return Object.fromEntries(["publish", "restart", "carry", "platform"].map((k) => [k, args.includes(`--no-${k}`) ? false : args.includes(`--${k}`) ? true : set[k] === true]));
 }
 
 async function api(opts, method, path, body) {
@@ -346,6 +349,46 @@ export async function boardFix(opts, n, error, log) {
     }
     return { at: new Date(opts.now()).toISOString(), rule, error: clip(error, 300), reproduced, fixed: !!r.fixed, what: r.what, why: r.why, attempts: r.attempts, ...(r.needsPlatform ? { needsPlatform: r.needsPlatform } : {}), ...(pub ? { publish: pub, patch } : {}) };
   } finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
+}
+
+// The deploy of a claimed night: its build is read after 4 minutes; 3 fixes a night at most; a claim that did not move is asked again on 6 ticks.
+export const DEPLOY_CHECK_MIN = 4, DEPLOY_FIXES = 3, RECLAIM_TRIES = 6;
+/**
+ * A claimed night whose deploy's build FAILED (rule 107.8; Rickshaw day-8.8: a dynamic import in a test file, 2026-12-02): the game's head goes through the fix loop (the
+ * bundler's checks and tests, the rule history, the simulated night), the fix is published like any other (main, tag day-N.K, a new build, History), and the claim is
+ * moved to the fixed commit (`POST days/N/reclaim {sha, replaces, tag}`: the Worker takes the night when the deployed bundle is THAT commit). When the game passes here
+ * the build is only started again. `build` is {id, log} from `opts.builds`. Never past 8 minutes before the deploy deadline (a build takes a few). @rule 107.8
+ */
+export async function deployFix(opts, n, job, build, log) {
+  const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
+  try {
+    const dir = cloneGame(opts, work);
+    const head = git(["rev-parse", "HEAD"], dir).trim();
+    const state = opts.state ?? await nightStateFor({ api: opts.api, slug: opts.slug, token: opts.token, fetchImpl: opts.fetchImpl });
+    const until = Date.parse(job.deploy_deadline_at ?? "") - 8 * 60_000;
+    const rec = { at: new Date(opts.now()).toISOString(), build: build.id ?? null, error: clip(build.log, 500), claimed: job.commit_sha, head };
+    if (Number.isFinite(until) && opts.now() >= until) return { ...rec, fixed: false, why: "the deploy deadline is too near to publish a fix" };
+    const r = await fixLoop({ dir, state, seeds: opts.seeds ?? SEEDS, label: `night ${n}, after the claim`, model: opts.model, claude: opts.claude, log, until: Number.isFinite(until) ? until : Infinity, now: opts.now, budgetMs: FIX_MIN * 60_000 });
+    if (!r.found.length) {
+      // The game passes here: the build's failure is not one this supervisor can find in the game (a build that broke by itself, or the platform's own). Start it again, once per failed build.
+      let again = false;
+      try { await (opts.deploy ?? triggerDeploy)({ slug: opts.slug, day: n, sha: head }); again = true; } catch (e) { log({ event: "deploy_trigger_failed", day: n, error: clip(e?.message || e, 200) }); }
+      return { ...rec, fixed: false, retriggered: again, why: "the build failed, but the game's checks, tests and simulated night pass here: the build was started again" };
+    }
+    if (!r.ok || !r.fixes.length) return { ...rec, fixed: false, found: r.found, left: r.left, why: r.left[0]?.needsPlatform ?? r.left[0]?.why ?? "the game's head still fails", ...(r.left[0]?.needsPlatform ? { needsPlatform: r.left[0].needsPlatform } : {}) };
+    const patch = join(opts.stateDir, `${opts.slug}.night-${n}.deploy-fix.patch`);
+    writeFileSync(patch, git(["format-patch", "--stdout", `${head}..HEAD`], dir));
+    const pub = await publish({ dir, opts, fixes: r.fixes, log });
+    const out = { ...rec, fixed: true, found: r.found, fixes: r.fixes, publish: pub, patch, reclaimed: false };
+    return pub.published ? reclaim(opts, n, out, log) : out;
+  } finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
+}
+/** Moves the night's claim to a published deploy fix; the record says whether the Worker took it (tried again on later ticks, RECLAIM_TRIES at most). @rule 107.8 */
+export async function reclaim(opts, n, rec, log = () => {}) {
+  let status = 0;
+  try { status = (await api(opts, "POST", `days/${n}/reclaim`, { sha: rec.publish.sha, replaces: rec.claimed, tag: rec.publish.tag })).status; } catch (e) { log({ event: "reclaim_failed", day: n, error: clip(e?.message || e, 200) }); }
+  log({ event: "reclaimed", day: n, sha: rec.publish.sha, replaces: rec.claimed, status });
+  return { ...rec, reclaimed: status === 200, reclaim_status: status, reclaim_tries: (rec.reclaim_tries ?? 0) + 1 };
 }
 
 /**
@@ -487,6 +530,13 @@ export function reportText(slug, n, night, gaps = []) {
   if (pubOff.length) L.push("", `A fix was made but NOT published (${pubOff[0].why}). Patch: ${night.dry?.patch ?? (night.board ?? []).find((b) => b.patch)?.patch}`);
   const left = [...(night.dry?.left ?? []).map((p) => ({ ...p, when: "the dry run" })), ...(night.board ?? []).filter((b) => !b.fixed).map((b) => ({ ...b, when: "the board" }))];
   if (left.length) { L.push("", "## NOT fixed"); for (const p of left) L.push(`- ${p.when}: ${p.rule ? `rule ${p.rule}: ` : ""}${clip(p.error, 200)}. ${p.needsPlatform ? `It needs the platform: ${p.needsPlatform}` : p.why ? `Why: ${clip(p.why, 200)}` : ""}`); }
+  for (const f of night.deploy_fixes ?? []) L.push("", f.fixed ? `The deploy's build failed after the claim (${clip(f.error, 200)}). Fixed: ${(f.fixes ?? []).map((x) => x.what).join(" ")}${f.publish?.published ? ` Published as ${f.publish.tag}; ${f.reclaimed ? "the claim was moved to it" : `the claim did NOT move (the route answered ${f.reclaim_status})`}.` : ` NOT published (${f.publish?.why ?? ""}).`}`
+    : `The deploy's build failed after the claim (${clip(f.error, 200)}) and was NOT fixed: ${clip(f.why, 200)}`);
+  if (night.platform?.length) {
+    L.push("", "## The platform");
+    for (const p of night.platform) L.push(p.stage === "live" ? `- FIXED and live: ${p.what} ${p.pr?.url ?? ""} (merged as ${String(p.merged).slice(0, 9)}; the mini's checkout: ${p.checkout}).`
+      : `- NOT fixed${p.rule ? ` (rule ${p.rule})` : ""}: ${clip(p.error, 160)}. ${p.stage === "ci" || p.stage === "deploying" ? `Still under way at "${p.stage}"` : clip(p.why, 240)}${p.pr?.url ? ` The pull request: ${p.pr.url}${p.merged ? " (MERGED)" : " (open, not merged)"}` : ""}${p.needsMigration ? " It needs a migration: do it by day." : ""}`);
+  }
   if (night.carry_failed && !night.carried) L.push("", `NOT carried: ${night.carry_failed.numbers.join(", ")} (the carry route answered ${night.carry_failed.status}, ${night.carry_tries} tries). Carry by hand while the day is open: node scripts/carry-proposals.mjs <slug> <numbers> --apply`);
   if (night.restarts?.length) L.push("", `The moderator's run was found dead and started again ${night.restarts.length} time(s): ${night.restarts.join(", ")}.`);
   if (gaps.length) L.push("", `The supervisor itself was down: ${gaps.map((g) => `${g.from} to ${g.to}`).join("; ")}.`);
@@ -536,7 +586,7 @@ export async function tick(optsIn) {
     // A fix that went out (pushed, tagged) while the deploy trigger was down is not live yet: ask for its deploy again before anything else, so a held board gets its
     // fixed rules as soon as the trigger is back. The two newest nights only.
     if (opts.publish) for (const n of Object.keys(st.nights).map(Number).sort((a, b) => b - a).slice(0, 2)) {
-      for (const rec of [st.nights[n].dry, ...(st.nights[n].board ?? [])]) {
+      for (const rec of [st.nights[n].dry, ...(st.nights[n].board ?? []), ...(st.nights[n].deploy_fixes ?? [])]) {
         const p = rec?.publish;
         if (!p?.published || p.deployed !== false || !p.sha || p.day === undefined || (p.deploy_tries ?? 0) >= DEPLOY_TRIES) continue;
         rec.publish = await redeploy(opts, p, rec.fixes ?? [{ rule: rec.rule, what: rec.what }], log);
@@ -544,6 +594,34 @@ export async function tick(optsIn) {
         save();
       }
     }
+    // The platform fixes that are pull requests (night-platform.mjs): one step each a tick (CI, the merge, the deploy). One that goes live gives the dry run it came
+    // from one more try; a held board needs nothing, the Worker runs it again by itself.
+    if (opts.platform && opts.forge) for (const n of Object.keys(st.nights).map(Number).sort((a, b) => b - a).slice(0, 2)) {
+      const list = st.nights[n].platform ?? [];
+      for (let i = 0; i < list.length; i++) {
+        if (!["ci", "deploying"].includes(list[i].stage)) continue;
+        const was = list[i].stage;
+        list[i] = await platformStep(opts, list[i], log);
+        if (list[i].stage !== was) {
+          did.push(`platform fix ${list[i].pr?.url ?? ""}: ${list[i].stage}`);
+          if (list[i].stage === "live") {
+            try { await api(opts, "POST", "notice", { body: clip(`Chalant fixed the platform at night: ${list[i].what}`, 280) }); } catch (e) { log({ event: "notice_failed", error: clip(e?.message || e, 200) }); }
+            if (list[i].from === "dry") st.nights[n].dry_tries = Math.max(0, (st.nights[n].dry_tries ?? 1) - 1);
+          }
+        }
+        save();
+      }
+    }
+    // A failure only the platform can fix: one fix per failure, PLATFORM_PER_NIGHT a night, and only for a game whose supervisor may (`platform`).
+    const startPlatform = async (night, n, problem, from) => {
+      if (!opts.platform || !opts.forge) return;
+      const k = clip(`${problem.rule ?? ""}:${problem.error}`, 120);
+      if ((night.platform ?? []).length >= PLATFORM_PER_NIGHT || (night.platform ?? []).some((p) => p.key === k)) return;
+      const rec = await fixPlatform(opts, n, problem, log);
+      (night.platform ??= []).push({ key: k, from, ...rec });
+      did.push(rec.stage === "ci" ? `opened a platform fix: ${rec.pr?.url}` : `the platform was not fixed: ${clip(rec.why, 120)}`);
+      save();
+    };
 
     if (locked !== null) {
       const night = N(locked);
@@ -573,10 +651,32 @@ export async function tick(optsIn) {
           const r = await boardFix(opts, locked, err, log);
           (night.board ??= []).push({ key: k, ...r });
           did.push(r.fixed ? `fixed rule ${r.rule} for the board` : `board error not fixed: ${r.why ?? ""}`);
+          save();
+          if (!r.fixed && (r.platform || r.needsPlatform)) await startPlatform(night, locked, r.rule ? { kind: "night_rule", rule: r.rule, error: r.error, needsPlatform: r.needsPlatform } : { kind: "board", error: err }, "board");
         }
       }
       // (c) a claim whose deploy is not live after 15 minutes: say so once, with what the checks say about the head.
-      if (job?.status === "deploying" && job.deploy_live === false) { night.deploying_since ??= new Date(opts.now()).toISOString(); if (opts.now() - Date.parse(night.deploying_since) > 15 * 60_000 && !night.deploy_slow) { night.deploy_slow = new Date(opts.now()).toISOString(); did.push("deploy not live after 15 minutes"); log({ event: "deploy_slow", day: locked }); } }
+      if (job?.status === "deploying" && job.deploy_live === false) {
+        night.deploying_since ??= new Date(opts.now()).toISOString();
+        // A deploy fix that is published but whose claim did not move (the route answered something else): asked again.
+        for (let i = 0; i < (night.deploy_fixes ?? []).length; i++) {
+          const f = night.deploy_fixes[i];
+          if (f.publish?.published && !f.reclaimed && (f.reclaim_tries ?? 0) < RECLAIM_TRIES && job.commit_sha !== f.publish.sha) { night.deploy_fixes[i] = await reclaim(opts, locked, f, log); did.push(night.deploy_fixes[i].reclaimed ? "moved the claim to the deploy fix" : `the claim did not move (${night.deploy_fixes[i].reclaim_status})`); save(); }
+        }
+        // The build of the claimed night, read from the Worker's builds once the deploy has had DEPLOY_CHECK_MIN minutes: a failed one is fixed (deployFix), each build once.
+        if (opts.publish && opts.builds && opts.now() - Date.parse(night.deploying_since) > DEPLOY_CHECK_MIN * 60_000 && (night.deploy_fixes?.length ?? 0) < DEPLOY_FIXES) {
+          let b = null;
+          try { b = await opts.builds({ since: job.locked_at ?? night.deploying_since }); } catch (e) { log({ event: "builds_unread", day: locked, error: clip(e?.message || e, 200) }); }
+          if (b?.state === "failed" && !(night.deploy_fixes ?? []).some((x) => x.build === b.id)) {
+            log({ event: "deploy_build_failed", day: locked, build: b.id, error: clip(b.log, 400) });
+            const r = await deployFix(opts, locked, job, b, log);
+            (night.deploy_fixes ??= []).push(r);
+            did.push(r.fixed ? `fixed the failed deploy (${r.publish?.tag ?? "not published"})${r.reclaimed ? " and moved the claim to it" : "; the claim has NOT moved"}` : r.retriggered ? "the deploy's build failed with a game that passes here: started again" : `the deploy's build failed and is not fixed: ${clip(r.why, 120)}`);
+            save();
+          }
+        }
+        if (opts.now() - Date.parse(night.deploying_since) > 15 * 60_000 && !night.deploy_slow) { night.deploy_slow = new Date(opts.now()).toISOString(); did.push("deploy not live after 15 minutes"); log({ event: "deploy_slow", day: locked }); }
+      }
       save();
     } else {
       const today = Number(game?.day) || 0;
@@ -590,6 +690,9 @@ export async function tick(optsIn) {
         N(today).dry = { ...d, found: [...(prev?.found ?? []), ...d.found], fixes: [...(prev?.fixes ?? []), ...d.fixes] };
         did.push(d.ok ? `dry run green${d.fixes.length ? ` after ${d.fixes.length} fix(es)` : ""}` : `dry run: ${d.left.length} problem(s) left`);
         save();
+        // What the game's fixer says only the platform can give: a platform fix, started while the evening still has room for it (not past DRY_FIX_STOP).
+        const np = d.left.find((p) => p.needsPlatform);
+        if (np && (!evening || opts.now() < (opts.fixUntil ?? msAtLocal(opts.now(), opts.tz, DRY_FIX_STOP)))) await startPlatform(N(today), today, np, "dry");
       }
       // Last night: verify, carry, report.
       const last = processed.map((d) => d.n).sort((a, b) => b - a)[0];
@@ -658,7 +761,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const args = process.argv.slice(2);
   const opt = (k, d = null) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
   const slug = opt("--slug");
-  if (!slug) { console.error("usage: supervisor.mjs --slug <game> (--tick [--[no-]publish] [--[no-]restart] [--[no-]carry] [--dry-now] [--report-now] | --status | --sim)"); process.exit(2); }
+  if (!slug) { console.error("usage: supervisor.mjs --slug <game> (--tick [--[no-]publish] [--[no-]restart] [--[no-]carry] [--[no-]platform] [--dry-now] [--report-now] | --status | --sim)"); process.exit(2); }
   const chalant = join(homedir(), "chalantbot");
   const stateDir = process.env.MODERATOR_STATE_DIR || join(chalant, "logs", "promptocracy-moderator");
   let tz = "America/Los_Angeles";
@@ -676,7 +779,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const token = process.env[`PROMPTOCRACY_MODERATOR_TOKEN_${slug.toUpperCase().replace(/-/g, "_")}`];
   if (!token) { console.error("supervisor: no moderator token for this game in the environment"); process.exit(2); }
   const r = await tick({ slug, api: api0, token, repoUrl, stateDir, tz, notifyDir: process.env.MODERATOR_NOTIFY_DIR || join(chalant, "_notifications"),
-    ...flagsFor(args, entry), dryNow: args.includes("--dry-now"), reportNow: args.includes("--report-now"), seeds: Number(opt("--seeds", SEEDS)) });
+    ...flagsFor(args, entry), dryNow: args.includes("--dry-now"),
+    // The real forge, builds reader and checkout update exist only here: a tick called from a test has none.
+    forge: ghForge(entry?.platform_repo ?? PLATFORM_REPO), platformRepoUrl: process.env.PROMPTOCRACY_PLATFORM_REPO || `https://github.com/${entry?.platform_repo ?? PLATFORM_REPO}.git`, updateCheckout: () => updateCheckout(ROOT),
+    ...(process.env.CLOUDFLARE_WORKERS_TOKEN && process.env.CLOUDFLARE_ACCOUNT_ID ? { builds: workerBuilds() } : {}), reportNow: args.includes("--report-now"), seeds: Number(opt("--seeds", SEEDS)) });
   console.log(JSON.stringify({ at: new Date().toISOString(), slug, ...r }));
   process.exit(r.status === "failed" ? 1 : 0);
 }

@@ -224,6 +224,10 @@ async function route(request: Request, env: Env, execCtx: ExecutionContext): Pro
     ctx.params.n = segs[4];
     return run({ post: apiModerator.claim }, method, ctx);
   }
+  if (sub === "api" && segs.length === 6 && segs[2] === "moderator" && segs[3] === "days" && segs[5] === "reclaim" && /^\d{1,6}$/.test(segs[4])) {
+    ctx.params.n = segs[4];
+    return run({ post: apiModerator.reclaim }, method, ctx);
+  }
   // /api/proposals/<id>/confirm and /withdraw (rule 103)
   if (sub === "api" && segs.length === 5 && segs[2] === "proposals" && (segs[4] === "confirm" || segs[4] === "withdraw")) {
     ctx.params.id = segs[3];
