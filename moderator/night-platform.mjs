@@ -99,6 +99,25 @@ export function platformInstall(plat) {
 
 // ---- the fix -------------------------------------------------------------------------------------------------------
 /**
+ * What the board DID, not only what the rules returned (`simGuard`'s `sig` hashes the effects a rule returns, so a platform change that drops or alters what the board
+ * writes for an effect leaves it unchanged). Two comparisons, both only where both simulations have the hash: (1) any rule on any seed where it returned the SAME effects
+ * and the board wrote different records for them; (2) on every night that was wholly clean before, the board's whole result. A rule that failed on every seed has no
+ * clean night to compare, and is covered by (1) only for the rules whose effects did not move. @rule 107.4
+ */
+export function appliedGuard(before, after) {
+  if (before?.fatal || after?.fatal) return [];
+  const out = [];
+  for (const [n, b] of Object.entries(before.rules ?? {})) {
+    const a = after.rules?.[n];
+    const moved = Object.keys(b.opsSig ?? {}).filter((s) => a?.opsSig?.[s] !== undefined && a.sig?.[s] === b.sig?.[s] && a.opsSig[s] !== b.opsSig[s]);
+    if (moved.length) out.push(`what the board writes for rule ${n} differs on ${moved.length} seeds where the rule returned the same effects (e.g. seed ${moved[0]}): a fix may only change what failed`);
+  }
+  const differs = (before.clean ?? []).filter((s) => before.final?.[s] !== undefined && after.final?.[s] !== undefined && after.final[s] !== before.final[s]);
+  if (differs.length) out.push(`the board's result differs on ${differs.length} nights that already worked (e.g. seed ${differs[0]}, of ${after.seeds}): a fix may only change what failed`);
+  return out;
+}
+
+/**
  * One failure, fixed in a scratch clone of the platform and opened as a pull request, or not. `problem`: {kind: "night_rule", rule, error, needsPlatform?} (a rule the
  * night refuses or breaks on, which the game's fixer says the game cannot fix), {kind: "check", error} (the bundler refuses the game) or {kind: "board", error} (the
  * Worker's board failed and named no rule). Returns the record the next ticks walk: {stage: "ci", pr: {number, url}, branch, sha, what, started} when the pull request is
@@ -166,7 +185,7 @@ export async function fixPlatform(opts, n, problem, log = () => {}) {
       // Held to the simulation twice: as a fix of the failing rule (it no longer fails, it does the same where it worked), and as a change of the platform under every
       // rule (none does anything different on a night that was already clean).
       const sg = [...(!a.check.ok && before.check.ok ? [`the game's checks fail on the patched platform: ${clip(a.check.out, 400)}`] : []), ...(fails(a) ? ["the failure is still there on the patched platform"] : []),
-        ...new Set([...simGuard(before.sim, a.sim, p), ...(p.kind === "night_rule" ? simGuard(before.sim, a.sim, { kind: "check" }) : [])])];
+        ...new Set([...simGuard(before.sim, a.sim, p), ...(p.kind === "night_rule" ? simGuard(before.sim, a.sim, { kind: "check" }) : []), ...appliedGuard(before.sim, a.sim)])];
       // The rule the night refused must now DO something on a night where it used to fail (the board writes a record for it on at least one of those nights): a
       // platform that drops what the rule returns has hidden the failure. (`ops` is the simulation's count of the board's records per rule and seed.)
       const was = p.kind === "night_rule" ? before.sim.rules[p.rule].failSeeds : [], is = a.sim.rules?.[p.rule];

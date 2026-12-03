@@ -12,7 +12,7 @@ import { makersOf, ownAttrProblems } from "../src/lib/catalog.js";
 import { actionVerdict, nightStateFor, simActions, simNight, stateFromModerator, stateFromPages } from "./night-sim.mjs";
 import { BOARD_KEYS, LIGHT_KEYS } from "./sim-contexts.mjs";
 import { waitsFor, deployFix } from "./supervisor.mjs";
-import { PLATFORM_BUDGET_MIN, buildLogError, fixPlatform, platformDiffProblem, platformPathProblem, platformStep, rollupState, workerBuilds } from "./night-platform.mjs";
+import { PLATFORM_BUDGET_MIN, appliedGuard, buildLogError, fixPlatform, platformDiffProblem, platformPathProblem, platformStep, rollupState, workerBuilds } from "./night-platform.mjs";
 import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps, verify } from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
 import { DEADLINE_REASON } from "../src/lib/votes.js";
@@ -752,6 +752,13 @@ await run("fault 12: a failure only the platform can fix (the night engine refus
     outside.r.stage === "ci" && outside.r.rule === 710 && /may change only/.test(outside.whys[0]) && /no test was added/.test(outside.whys[1]) && outside.fx.calls.length === 3 && /thrown away/.test(outside.fx.calls[1].prompt), JSON.stringify({ r: outside.r, whys: outside.whys }).slice(0, 700));
   const drop = await tryFix([{ ...good, edit: [["src/engine/board-night.js", (x) => x.replace(HEAL_BAD, HEAL_DROP)]] }]);
   check("platform guard: a platform that drops what the rule does (no error, no heal) has hidden the failure: refused, no pull request", drop.r.stage === "not_fixed" && /does nothing on every night where it used to fail/.test(drop.whys.join()) && drop.fgx.calls.length === 0, JSON.stringify({ r: drop.r, whys: drop.whys }).slice(0, 700));
+  // What the board writes, not only what the rules return (Codex on #222): the heal is fixed, and the board's record of rule 712's place is changed for effects that came back the same.
+  const PLACE = "          ops.push({ ...o, tmp: tmpId });\n";
+  const rewrote = await tryFix([{ ...good, edit: [...good.edit, ["src/engine/board-night.js", (y) => { if (!y.includes(PLACE)) throw new Error("the place case moved"); return y.replace(PLACE, "          ops.push({ ...o, tmp: tmpId, note: \"INJECTED\" });\n"); }]] }]);
+  check("platform guard: a fix that also changes what the board writes for effects a rule returned unchanged is refused, though the effects (the rules' own output) are identical", rewrote.r.stage === "not_fixed" && /what the board writes for rule 712 differs/.test(rewrote.whys.join()) && rewrote.fgx.calls.length === 0, JSON.stringify({ r: rewrote.r, whys: rewrote.whys }).slice(0, 700));
+  check("platform units: appliedGuard compares only what both simulations carry", appliedGuard({ rules: { 1: { sig: { 0: "a" }, opsSig: { 0: "x" } } }, clean: [0], final: { 0: "f" } }, { rules: { 1: { sig: { 0: "a" }, opsSig: { 0: "x" } } }, final: { 0: "f" } }).length === 0
+    && appliedGuard({ rules: { 1: { sig: { 0: "a" }, opsSig: { 0: "x" } } }, clean: [0], final: { 0: "f" } }, { rules: { 1: { sig: { 0: "a" }, opsSig: { 0: "y" } } }, final: { 0: "g" } }).length === 2
+    && appliedGuard({ rules: { 1: { sig: { 0: "a" }, opsSig: { 0: "x" } } }, clean: [0], final: { 0: "f" } }, { rules: { 1: { sig: { 0: "b" }, opsSig: { 0: "y" } } }, final: {} }).length === 0 && appliedGuard({ rules: { 1: { sig: {} } }, clean: [0] }, { rules: {}, final: {} }).length === 0);
   const sql = await tryFix([{ ...good, edit: [...good.edit, ["src/engine/host.ts", (x) => `${x}\n// db.exec("ALTER TABLE creatures ADD COLUMN mood TEXT")\n`]] }]);
   check("platform guard: a fix that changes the shape of the database is refused (never a migration at night)", sql.r.stage === "not_fixed" && /shape of the database/.test(sql.whys.join()) && sql.fgx.calls.length === 0, JSON.stringify(sql.whys));
   const mig = await tryFix([{ result: { fixed: false, needs_migration: "creatures need a mood column" } }]);
