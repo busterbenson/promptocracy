@@ -181,7 +181,7 @@ check("rngFor (the one seam for ctx.rng): unset is the real random source; a see
   return J(run("s", "g:night 1")) === J(run("s", "g:night 1")) && J(run("s", "g:night 1")) !== J(run("s", "g:night 2")) && J(run("s", "g:night 1")) !== J(run("t", "g:night 1"))
     && real.every((v) => v >= 0 && v < 1) && J(real) !== J(again) && f() === 0.04 && f() === 0.04 && rngFor("fixed:1", "x")() < 1;
 })());
-check("the action kinds are move, propose, vote, end_turn, give_heart, give_item, give_creature; and deepFreeze is idempotent", J(ACTION_KINDS) === '["move","propose","vote","end_turn","give_heart","give_item","give_creature"]' && deepFreeze(deepFreeze({ a: { b: 1 } })).a.b === 1);
+check("the action kinds are move, propose, vote, end_turn, give_heart, give_item, give_creature, strike; and deepFreeze is idempotent", J(ACTION_KINDS) === '["move","propose","vote","end_turn","give_heart","give_item","give_creature","strike"]' && deepFreeze(deepFreeze({ a: { b: 1 } })).a.b === 1);
 
 console.log("effects");
 check("a chart effect needs integer tiles inside the world, at most 500", validateEffect({ type: "chart", tiles: [{ x: 1, y: 2, z: 0 }] }) === null && validateEffect({ type: "chart", tiles: [{ x: 1.5, y: 0 }] }) !== null && validateEffect({ type: "chart", tiles: [{ x: 2e6, y: 0 }] }) !== null && validateEffect({ type: "chart", tiles: Array.from({ length: 501 }, () => ({ x: 0, y: 0 })) }) !== null && validateEffect({ type: "chart" }) !== null);
@@ -387,7 +387,7 @@ check("hookClaimProblems: every hook the LOADED module has must be a tagged func
 }
 
 console.log("how rules share a hook");
-check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","onJoin":"sequence","postNote":"veto","nameItem":"veto","writeSpell":"veto"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
+check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","strikeCreature":"veto","onJoin":"sequence","postNote":"veto","nameItem":"veto","writeSpell":"veto"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
 check("championChange (402.4): a game with no module for it has no Champion's change (a refusal); with one it is allowed; any module may refuse, with its rule named; a bad answer is a RuleError", (() => {
   const none = assembleRules([one, order]).championChange(ctx, A);
   const yes = assembleRules([one, order, m(402, { championChange: () => null })]).championChange(ctx, A);
@@ -794,6 +794,40 @@ console.log("built entries are placed, structures, a creature's drawing, protect
     return J(got) === '["a",{"kind":"comment","note":4,"to":"gremlin"}]' && r.ok === true;
   })());
   check("a game with a postNote module is a game with notes (hasNotes is the implementers list); postNote is a wired veto hook", assembleRules([one, order, m(805, { postNote: () => null })]).implementers("postNote").length === 1 && assembleRules([one, order]).implementers("postNote").length === 0 && HOOKS.postNote.mode === "veto" && HOOKS.postNote.wired === true);
+}
+
+{
+  console.log("creature-strike: a player strikes a creature; default deny; hurt after a strike (rules 601.2, 601.3, 603.2)");
+  const cat = [{ id: "C1", kind: "creature", name: "Blob", attrs: { temper: "hostile", hearts: 3 } }];
+  const world = () => makeContext({ now: "t", settings: DEFAULT_SETTINGS, catalog: cat, tiles: makeTiles([]), rng: seededRng("k"),
+    players: [{ ref: "a", x: 0, y: 0 }], creatures: [{ id: 1, entry: "C1", x: 1, y: 0, hearts: 3 }, { id: 2, entry: "C1", x: 5, y: 5, hearts: 1 }] });
+  const strikeBy = (mods, c = world(), id = 1) => assembleRules([one, order, ...mods]).strikeCreature(c, A, id);
+  check("strikeCreature: no module at all is a refusal 'The game's rules have no striking.' (409, rule 0): default deny", (() => {
+    const r = strikeBy([]);
+    return r.ok === undefined && r.error === "The game's rules have no striking." && r.status === 409 && r.rule === 0 && assembleRules([one, order]).implementers("strikeCreature").length === 0;
+  })());
+  check("strikeCreature: a module that only says undefined is a refusal too ('No rule lets you strike that.'); null allows and names the rule", (() => {
+    const silent = strikeBy([m(618, { strikeCreature: () => undefined })]), yes = strikeBy([m(618, { strikeCreature: () => null })]);
+    return silent.error === "No rule lets you strike that." && silent.status === 409 && silent.rule === 0 && yes.ok === true && yes.rule === 618;
+  })());
+  check("strikeCreature: a refusal wins over an earlier allow and keeps its rule and status; a creature not on the board is refused; a bad answer is a RuleError naming the rule", (() => {
+    const wins = strikeBy([m(618, { strikeCreature: () => null }), m(619, { strikeCreature: () => refuse("not today", 409) })]);
+    const gone = strikeBy([m(618, { strikeCreature: () => null })], world(), 99);
+    const bad = throws(() => strikeBy([m(618, { strikeCreature: () => ({ status: 409 }) })])), bad2 = throws(() => strikeBy([m(618, { strikeCreature: () => true })]));
+    return wins.error === "not today" && wins.status === 409 && wins.rule === 619 && gone.error === "That creature isn't on the board." && gone.rule === 618
+      && bad instanceof RuleError && bad.rule === 618 && bad2 instanceof RuleError;
+  })());
+  check("strikeCreature passes the striker and the creature's id to the rule (nothing else: the engine asks nothing about adjacency, temper or hearts)", (() => {
+    let got = null;
+    const r = strikeBy([m(618, { strikeCreature: (c, s, id) => { got = [s.ref, id, c.creatures.length]; return null; } })], world(), 2);
+    return J(got) === '["a",2,2]' && r.ok === true;
+  })());
+  check("a game with a strikeCreature module is a game with striking (hasStrike is the implementers list); strike is an action kind and strikeCreature a wired veto hook", assembleRules([one, order, m(618, { strikeCreature: () => null })]).implementers("strikeCreature").length === 1
+    && ACTION_KINDS.includes("strike") && HOOKS.strikeCreature.mode === "veto" && HOOKS.strikeCreature.wired === true);
+  check("afterAction gets {kind: 'strike', creature} and may return hurt for the struck creature; hurt is on the applied list and still not a night effect", (() => {
+    const after = assembleRules([one, order, m(618, { afterAction: (c, a, act) => (act.kind === "strike" ? [effects.hurt(act.creature, 1)] : []) })]).afterAction(world(), A, { kind: "strike", creature: 1 });
+    return J(after) === J([effects.hurt(1, 1)]) && APPLIED_EFFECTS.includes("hurt") && !NIGHT_EFFECTS.includes("hurt");
+  })());
 }
 
 {

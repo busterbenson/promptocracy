@@ -1,6 +1,6 @@
 // The action simulation's inside half (rule 107.8: "can it fire?" for a rule a PLAYER triggers). It runs GAME CODE, so moderator/night-sim.mjs starts it sandboxed,
 // like the night simulation's child:   node action-sim-child.mjs <game dir> <state file> <rule numbers, comma separated, or "all">
-// For each rule's action hooks (actionAllowed, afterAction, giveItem, giveCreature, giveHeart, nameItem, writeSpell, postNote, championChange) it tries the actions a
+// For each rule's action hooks (actionAllowed, afterAction, giveItem, giveCreature, strikeCreature, giveHeart, nameItem, writeSpell, postNote, championChange) it tries the actions a
 // player could take against the board in the state file: a move onto every neighbouring tile and onto one tile of every tile entry, structure and creature (also right
 // after a piece left that tile, with the turn's move already used, and holding one of every item); every item given to another player and to every kind of creature
 // (holding it, standing next to the creature); a heart to a dead player; naming and spell-writing with every item; a note and a comment; the turn guard's kinds. Each
@@ -16,7 +16,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const eng = (f) => import(pathToFileURL(join(HERE, "..", "src", f)).href);
 const [gameDir, stateFile, rulesArg = "all"] = process.argv.slice(2);
 const out = { trials: 0, rules: {} };
-const VETO = ["actionAllowed"], OPT_IN = ["giveHeart", "championChange"], ANSWER = ["giveItem", "giveCreature", "nameItem", "writeSpell", "postNote"];
+const VETO = ["actionAllowed"], OPT_IN = ["giveHeart", "championChange"], ANSWER = ["giveItem", "giveCreature", "strikeCreature", "nameItem", "writeSpell", "postNote"];
 const ACTION_HOOKS = [...VETO, "afterAction", ...OPT_IN, ...ANSWER];
 
 try {
@@ -46,9 +46,9 @@ try {
   const turn0 = { round: state.round ?? 1, turn: state.turn ?? 1, moved: false, gave: false, given: [] };
   const items = catalog.filter((e) => e.kind === "item"), allItems = Object.fromEntries(items.map((e) => [e.id, 1]));
   const clone = (p) => ({ ...p, items: { ...(p.items ?? {}) } });
-  /** The board context, as boardContext makes it; `o` changes the players, the day's record or the turn for one trial. */
+  /** The board context, as boardContext makes it; `o` changes the players, the creatures, the day's record or the turn for one trial. */
   const boardCtx = (o = {}) => hooks.makeContext(pick(BOARD_KEYS, { day, now, settings, players: (o.players ?? state.players).map(clone), leftToday: o.leftToday ?? left0, today: o.today ?? today0,
-    visits: state.visits ?? [], firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {}, spells: state.spells ?? [], creatures: state.creatures, structures: state.structures, catalog, tiles, turn: o.turn ?? turn0,
+    visits: state.visits ?? [], firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {}, spells: state.spells ?? [], creatures: o.creatures ?? state.creatures, structures: state.structures, catalog, tiles, turn: o.turn ?? turn0,
     rng: hooks.seededRng("actions"), biteRules: modules }));
   /** The light context, as lightContext makes it: no board, and only the acting player. */
   const lightCtx = (me, turn = turn0) => hooks.makeContext(pick(LIGHT_KEYS, { day, now, settings, turn, players: me ? [clone(me)] : [], catalog }));
@@ -91,6 +91,16 @@ try {
         }
       }
       for (const [w, c] of [["", plain], [" (holding it)", have]]) { add("nameItem", c, [actor, it.id], `${p.ref} names ${it.name ?? it.id} (${it.id})${w}`); add("writeSpell", c, [actor, it.id], `${p.ref} writes a spell with ${it.name ?? it.id} (${it.id})${w}`); }
+    }
+    // ---- a strike on each kind of creature (capability creature-strike): from where the player stands, and from next to it, with the creature on its last heart too
+    for (const cr of creatureKinds) {
+      const beside = around(cr)[0] ?? { x: cr.x, y: cr.y, z: cr.z };
+      const near = lazy({ players: withMe(p, () => ({ ...beside })) });
+      const last = lazy({ players: withMe(p, () => ({ ...beside })), creatures: state.creatures.map((x) => (x.id === cr.id && typeof x.hearts === "number" ? { ...x, hearts: 1 } : x)) });
+      for (const [w, c] of [["", lazy({})], [" (standing next to it)", near], [" (standing next to it, on its last heart)", last]]) {
+        const action = { kind: "strike", creature: cr.id }, name = `${p.ref} strikes the ${cr.entry} at ${at(cr)}${w}`;
+        add("actionAllowed", c, [actor, action], name); add("strikeCreature", c, [actor, cr.id], name); add("afterAction", c, [actor, action], name);
+      }
     }
     // ---- a heart to a dead player (one of the others counted as dead when nobody is)
     const fallen = dead.length ? dead.slice(0, 2).map((d) => [d, lazy({})]) : others.slice(0, 1).map((q) => [q, lazy({ players: state.players.map((x) => (x.ref === q.ref ? { ...x, state: "dead", hearts: 0, deadDay: day } : x)) })]);

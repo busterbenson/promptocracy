@@ -612,7 +612,7 @@ import { createNotes } from "/js/notes.js";
     const reason = why || (tg.tile && canMoveTo(tg.tile) ? "" : tg.reason || "Too far");
     return `<button type="button" class="btn small stepbtn" data-stepto="${esc(o.id)}"${reason ? " disabled" : ""}>${label}</button>${reason ? ` <span class="mnote">${esc(reason)}</span>` : ""}`;
   }
-  /** @rule 602.1, 602.3, 602.4, 602.5, 601, 704.1 */
+  /** @rule 602.1, 602.3, 602.4, 602.5, 601, 601.3, 704.1 */
   function creatureRows(c, chip, row) {
     const hostile = c.temper === "hostile";
     const rows = [];
@@ -625,6 +625,9 @@ import { createNotes } from "/js/notes.js";
     if (holds) rows.push(holds);
     for (const [id, g] of Object.entries((DAY && DAY.you && DAY.you.give_creature && DAY.you.give_creature[c.id]) || {}))
       rows.push(`<div class="cs"><dt>Give</dt><dd><button type="button" class="btn small givebtn" data-givecreature="${esc(c.id)}" data-item="${esc(id)}"${g.allowed ? "" : " disabled"}>Give ${esc(c.name)} a ${esc(g.name)}</button></dd><span class="rr">${chip(esc(String(g.rule || "704.1")))}</span>${g.allowed ? "" : `<p>${esc(g.reason || "")}</p>`}</div>`);
+    // Strike (rules 601.2, 601.3): a button only when the day's answer says the signed-in player may strike this creature now (the rules were asked); nothing at all for a viewer who can't, and no reason text.
+    const sk = DAY && DAY.you && DAY.you.strike && DAY.you.strike[c.id];
+    if (sk) rows.push(`<div class="cs"><dt>Strike</dt><dd><button type="button" class="btn small givebtn strikebtn" data-strike="${esc(c.id)}">Strike ${esc(c.name)}</button></dd><span class="rr">${chip(esc(String(sk.rule || "601.3")))}</span></div>`);
     return rows;
   }
   /** The card of a thing on the board, from its catalog entry's kind: the drawing, name, kind and temper, a state, the kind's rows and the entry link. */
@@ -832,6 +835,15 @@ import { createNotes } from "/js/notes.js";
     if (gc && !gc.disabled) {
       await hold(gc, async () => {
         const r = await api("/api/give-creature", { creature: Number(gc.dataset.givecreature), entry: gc.dataset.item });
+        await refresh(); await loadDay();
+        if (!r.ok) { const c = $("mroot").querySelector(".mcard dl"); if (c) c.insertAdjacentHTML("beforeend", `<p class="notice err" role="alert">${esc((r.data && r.data.error) || "Something went wrong.")}</p>`); }
+      });
+      return;
+    }
+    const sk = e.target.closest("[data-strike]");
+    if (sk && !sk.disabled) {
+      await hold(sk, async () => {
+        const r = await api("/api/strike", { creature: Number(sk.dataset.strike) });
         await refresh(); await loadDay();
         if (!r.ok) { const c = $("mroot").querySelector(".mcard dl"); if (c) c.insertAdjacentHTML("beforeend", `<p class="notice err" role="alert">${esc((r.data && r.data.error) || "Something went wrong.")}</p>`); }
       });

@@ -74,7 +74,9 @@ export type Action =
   /** Give another player an item of the catalog (rule 704.1). target: the receiver's ref; entry: the item's catalog id. */
   | { kind: "give_item"; target?: string; entry?: string }
   /** Give a creature on the board an item of the catalog (rule 704.1; capability creature-items). creature: its id; entry: the item's catalog id. afterAction is called with it once the give is allowed. */
-  | { kind: "give_creature"; creature?: number; entry?: string };
+  | { kind: "give_creature"; creature?: number; entry?: string }
+  /** Strike a creature on the board (rules 601.2, 601.3; capability creature-strike). creature: its id. afterAction is called with it once the strike is allowed; a rule's hurt effect is how it costs the creature hearts. */
+  | { kind: "strike"; creature?: number };
 /** A refusal. status is 400 (default), 403, 409 or 500. */
 export type Refusal = { error: string; status?: 400 | 403 | 409 | 500 };
 export type Effect =
@@ -95,7 +97,7 @@ export type Effect =
   | { type: "champion"; player: string; reason: string }
   /** afterAction after a give_creature only, and only for the creature that was given the item (capability creature-items): the creature's count of the item `entry` goes down by 1 (rule 704.1). It must hold one, counting a give in the same action; otherwise the effect is refused. */
   | { type: "eat"; creature: number; entry: string }
-  /** afterAction after a give_creature only, and only for the creature that was given the item (capability creature-items): the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts (601.2) loses none. */
+  /** afterAction after a give_creature or a strike only, and only for the creature that was given the item or struck (capability creature-items): the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts (601.2) loses none. */
   | { type: "hurt"; creature: number; hearts: number }
   | { type: "appear"; entry: string; tile: Tile }
   /** night only: a structure entry onto the board, `tile` its lowest x and y. Every tile of its footprint must be charted, with no piece or creature on it and no other structure. Refused (the night fails) otherwise. */
@@ -151,6 +153,11 @@ export type Hooks = {
    *  the giver loses one, and afterAction is called with { kind: "give_creature", creature, entry }. The engine checks that the creature is on the board and that the giver holds one; adjacency, temper
    *  and whether the giver is living are the rule's to ask (there is no once-a-day for gives to creatures: ctx.turn.given lists only gives to players). A game with no module for this hook has no giving to creatures. Every module's actionAllowed is asked first. */
   giveCreature?(ctx: Ctx, giver: Actor, creature: number, entry: string): Refusal | null | undefined;
+  /** Whether `striker` may strike the creature `creature` (its id) (rules 601.2, 601.3; capability creature-strike). `refuse(...)` refuses, `null` allows, `undefined` says nothing (the rule is not about this creature);
+   *  a strike needs one rule that answers null and none that refuses, so a game with no such rule refuses every strike (default deny). A strike costs no move and is a public History line; afterAction is then called
+   *  with { kind: "strike", creature } and can return hurt(creature, n) for the struck creature only. The engine checks that the creature is on the board; whether the striker is living, next to it, hostile, or on its
+   *  last heart is the rules' to ask. Every module's actionAllowed is asked first, with { kind: "strike", creature }. */
+  strikeCreature?(ctx: Ctx, striker: Actor, creature: number): Refusal | null | undefined;
   /** Whether `poster` may leave a note or a comment on the site (rule 805.1; capability notes). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined` says nothing; a post needs one rule that
    *  answers null and none that refuses. The text is never passed and a rule can't read posts. A game with no module for this hook has no Notes page. A post is not a turn action: actionAllowed is not asked. */
   postNote?(ctx: Ctx, poster: Actor, post: NotePost): Refusal | null | undefined;
@@ -201,7 +208,7 @@ export const effects: {
   showCard(player: string, entry: string, text: string): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature eats one of the item `entry` it holds (rule 704.1; capability creature-items). Refused when it holds none, counting a give in the same action. */
   eat(creature: number, entry: string): Effect;
-  /** afterAction after a give_creature only, for the creature given the item: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */
+  /** afterAction after a give_creature or a strike only, for the creature given the item or struck: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */
   hurt(creature: number, hearts: number): Effect;
   step(creature: number, to: { x: number; y: number; z?: number }): Effect;
   /** night only: move this living player's (or Ghost's) piece to a charted, unoccupied tile (rule 504.2's guards). A refused move is skipped and logged; it does not chart. */
