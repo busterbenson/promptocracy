@@ -102,6 +102,26 @@ try {
   await cron();
   check("deploying, not yet live: the lock stays, no points", day(2).status === "deploying" && game().phase === "locked" && score("Ana") === 0);
 
+  console.log("the claim moved to a fix (the claimed commit's build failed; rule 107.8)");
+  const SHAR = "7".repeat(40);
+  const rc = (body, token = TOKEN) => mod("POST", "days/2/reclaim", body, token, true);
+  const rcBad = [await rc({ sha: SHA1, replaces: SHA1 }), await rc({ sha: "nope", replaces: SHA1 }), await rc({ sha: SHAR }), await rc({ sha: SHAR, replaces: SHA1, tag: "day-3.1" })];
+  const rcWrong = await rc({ sha: SHAR, replaces: SHA2 }), rcNoToken = await rc({ sha: SHAR, replaces: SHA1 }, "wrong");
+  check("a re-claim needs two different 40-hex commits and a tag of its own day (400), the moderator's token (401), and names the commit the day is waiting for (409): nothing moved",
+    rcBad.every((r) => r.status === 400) && rcNoToken.status === 401 && rcWrong.status === 409 && day(2).commit_sha === SHA1 && day(2).tag === "day-2", J([rcBad.map((r) => r.status), rcNoToken.status, rcWrong.status, day(2)]));
+  const rcOk = await rc({ sha: SHAR, replaces: SHA1, tag: "day-2.1" }), rcAgain = await rc({ sha: SHAR, replaces: SHA1, tag: "day-2.1" });
+  check("the re-claim: 200, the day still deploying, now on the fix and its tag; the same re-claim again is a 200 (repeat); P1 keeps its own commit",
+    rcOk.status === 200 && rcOk.data.commit_sha === SHAR && rcOk.data.replaced === SHA1 && rcAgain.status === 200 && rcAgain.data.repeat === true && day(2).status === "deploying" && day(2).commit_sha === SHAR && day(2).tag === "day-2.1" && prop(p1).commit_sha === SHA1, J([rcOk, rcAgain, day(2), prop(p1)]));
+  dev("bundle_sha:mod", SHA1);
+  await cron();
+  check("the commit first claimed going live no longer takes the night: still deploying, locked, no points", day(2).status === "deploying" && game().phase === "locked" && score("Ana") === 0);
+  dev("bundle_sha:mod", SHAR);
+  const rcLive = await rc({ sha: SHA2, replaces: SHAR });
+  check("a claim whose commit is deployed cannot be moved (409)", rcLive.status === 409 && day(2).commit_sha === SHAR, J(rcLive));
+  d1(state, "DELETE FROM dev_controls WHERE key = 'bundle_sha:mod'");
+  const rcBack = await rc({ sha: SHA1, replaces: SHAR, tag: "day-2" });
+  check("a second re-claim moves it again (a fix of the fix); here back to the first commit, for the rest of this suite", rcBack.status === 200 && day(2).commit_sha === SHA1 && day(2).tag === "day-2", J(rcBack));
+
   console.log("the unlock: the deployed rules are the claimed commit");
   dev("bundle_sha:mod", SHA1);
   await cron();
@@ -124,6 +144,8 @@ try {
   await cron();
   check("past 3 am but within the hour the deploy gets (55 minutes in): still waiting, locked", c3.status === 200 && day(3).status === "deploying" && game().phase === "locked");
   dev("clock", plus(d3.deadline_at, DEPLOY_GRACE_MINUTES + 1));
+  const rcLate = await mod("POST", "days/3/reclaim", { sha: "7".repeat(40), replaces: SHA2 }, TOKEN, true);
+  check("a re-claim past the deploy deadline is refused (409): the claim stays", rcLate.status === 409 && day(3).commit_sha === SHA2, J(rcLate));
   await cron();
   check("an hour past the deadline and never live: not applied (the reason says so), no points, the lock ends (timed_out)", prop(p4).status === "not_applied" && prop(p4).not_applied_reason === DEPLOY_REASON && score("Cy") === 0 && day(3).status === "timed_out" && game().phase === "open" && game().day === 4 && game().rules_day === 2, J([prop(p4), day(3), game()]));
   check("Cy is told, with the reason", notes("Cy").some((x) => x.body.includes(DEPLOY_REASON)));

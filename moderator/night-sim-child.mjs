@@ -1,7 +1,7 @@
 // The night simulation's inside half. It runs GAME CODE, so moderator/night-sim.mjs starts it sandboxed (Node's permission model, a scrubbed environment)
 // from a staged copy of the engine inside a copy of the game's folder: node_modules/promptocracy/scripts/night-sim-child.mjs.
 //   node night-sim-child.mjs <game dir> <state file> <seeds> [seed prefix]
-// Prints ONE JSON line: {seeds, rules: {<n>: {fails: [{seed, kind, error}], failSeeds: [..], effects: {<type>: count}, sig: {<seed>: hash}}}, clean: [seeds], empty, fatal?}.
+// Prints ONE JSON line: {seeds, rules: {<n>: {fails: [{seed, kind, error}], failSeeds: [..], effects: {<type>: count}, sig: {<seed>: hash}, ops: {<seed>: the records the board wrote for it}}}, clean: [seeds], empty, fatal?}.
 // A rule whose night hook throws, or returns an effect the night or the board refuses, is recorded, taken out of that seed and the seed is run again, so one seed
 // names every failing rule, not only the first (rule 602.6: the rest of the night runs as if that rule had done nothing).
 import { createHash } from "node:crypto";
@@ -34,7 +34,7 @@ try {
   const catalog = read.entries.map((e) => ({ ...e, requester: state.requesters?.[e.madeBy] ?? null }));
   const settings = settingsLib.getSettings(JSON.parse(readFileSync(join(gameDir, "settings.json"), "utf8")));
   out.nightRules = modules.filter((m) => typeof m?.night === "function").map((m) => m.rule);
-  for (const n of out.nightRules) out.rules[n] = { fails: [], failSeeds: [], effects: {}, sig: {} };
+  for (const n of out.nightRules) out.rules[n] = { fails: [], failSeeds: [], effects: {}, sig: {}, ops: {} };
   const sigOf = (list) => createHash("sha1").update(JSON.stringify(list)).digest("hex").slice(0, 10);
   out.empty = sigOf([]);   // what "the rule did nothing" looks like in `sig`
   const day = state.day ?? 1;
@@ -62,14 +62,15 @@ try {
       // when the next day opens), so a death or a spell of this night is dated as the real night dates it.
       const board = bn.createBoard({ n: day, tiles, catalog, nextId, structures: state.structures, granted: state.granted ?? [], maxHearts: settings["hearts.start"] ?? 3, spells: state.spells ?? [],
         players: players(), creatures: state.creatures.map((c) => ({ restsNight: null, ...c })) });
-      const seen = new Map();
+      const seen = new Map(), wrote = new Map();   // per rule: the effects it returned, and how many records the board wrote for them (ops)
       let current = null;
       try {
         board.apply(placed.effects);
         rules.night(ctx, { applied: state.applied ?? [] }, (effects, rule) => {
           current = rule;
+          const had = board.result().ops.length;
           try { board.apply(effects); } catch (e) { e.refusedBy = rule; throw e; }
-          seen.set(rule, effects.map(({ rule: _r, ...e }) => e));
+          seen.set(rule, effects.map(({ rule: _r, ...e }) => e)); wrote.set(rule, board.result().ops.length - had);
           return hooks.makeContext({ ...base, ...board.snapshot() });
         });
         board.result();
@@ -77,7 +78,7 @@ try {
         for (const n of out.nightRules) {
           if (skipped.has(n)) continue;
           const list = seen.get(n) ?? [];
-          out.rules[n].sig[s] = sigOf(list);
+          out.rules[n].sig[s] = sigOf(list); out.rules[n].ops[s] = wrote.get(n) ?? 0;
           for (const e of list) out.rules[n].effects[e.type] = (out.rules[n].effects[e.type] ?? 0) + 1;
         }
         if (!skipped.size) out.clean.push(s);

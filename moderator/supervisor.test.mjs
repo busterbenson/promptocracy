@@ -3,15 +3,16 @@
 // (createBoard, the rules' night hooks), the bundler's checks and the game's tests, the guards, git, the tick. What is scripted: the fixer (a function standing in for
 // `claude -p`, so the suite needs no model), the site (a function standing in for fetch) and the deploy trigger. Nothing here can reach the live game.
 //   node moderator/supervisor.test.mjs [--only <substring>]
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { RESULT_FILE, ROOT, checkGame, commitRuleHistory, git } from "./process-day.mjs";
 import { checkTree } from "../scripts/bundle-games.mjs";
 import { makersOf, ownAttrProblems } from "../src/lib/catalog.js";
 import { actionVerdict, nightStateFor, simActions, simNight, stateFromModerator, stateFromPages } from "./night-sim.mjs";
 import { BOARD_KEYS, LIGHT_KEYS } from "./sim-contexts.mjs";
-import { waitsFor } from "./supervisor.mjs";
+import { waitsFor, deployFix } from "./supervisor.mjs";
+import { PLATFORM_BUDGET_MIN, buildLogError, fixPlatform, platformDiffProblem, platformPathProblem, platformStep, rollupState, workerBuilds } from "./night-platform.mjs";
 import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps, verify } from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
 import { DEADLINE_REASON } from "../src/lib/votes.js";
@@ -453,8 +454,8 @@ await run("units", async () => {
   check("tickGaps: one hole, 00:10 to 00:40", gaps.length === 1 && gaps[0].from === new Date(at("00:10")).toISOString());
   check("simGuard: a rule that fails now and did not before is refused", simGuard({ rules: { 5: { failSeeds: [], sig: { 0: "a" }, effects: {} } }, clean: [0], seeds: 1 }, { rules: { 5: { failSeeds: [0], fails: [{ error: "x" }], sig: {}, effects: {} } }, seeds: 1 }, { kind: "check" }).length === 1);
   check("stateFromPages: the public pages become a night state, and it says what it cannot see", (() => { const s = stateFromPages({ board: { pieces: [{ name: "A", color: { key: "teal" }, score: 1, at: { x: 0, y: 0, z: 0 }, hearts: 3, state: "living", dead_day: null }], creatures: [{ id: 4, entry: "C1", at: { x: 1, y: 0, z: 0 }, hearts: 2, resting: false, items: [] }], structures: [], tiles: [{ x: 0, y: 0, z: 0, entry: null }] }, game: { game: { day: 9 }, players: [{ name: "A", items: [{ entry: "I1", count: 2 }] }] }, tickets: { tickets: [{ number: 4, by: "A" }] } }); return s.day === 9 && s.players[0].items.I1 === 2 && s.requesters.W4 === "A" && s.approx.length > 0 && s.nextCreatureId > 4; })());
-  check("flagsFor: a game with no supervisor entry is only watched; its entry turns each power on; the command line wins both ways", JSON.stringify(flagsFor([], { repo: "a/b" })) === '{"publish":false,"restart":false,"carry":false}' && JSON.stringify(flagsFor([], { supervisor: { publish: true, restart: true, carry: true } })) === '{"publish":true,"restart":true,"carry":true}' && JSON.stringify(flagsFor(["--no-publish", "--no-carry"], { supervisor: { publish: true, restart: true, carry: true } })) === '{"publish":false,"restart":true,"carry":false}' && JSON.stringify(flagsFor(["--publish"], undefined)) === '{"publish":true,"restart":false,"carry":false}' && flagsFor([], { supervisor: { publish: "yes" } }).publish === false);
-  check("the manifest: rickshaw-1's supervisor may publish, restart and carry (Buster, 2026-12-02)", JSON.stringify(flagsFor([], JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games["rickshaw-1"])) === '{"publish":true,"restart":true,"carry":true}');
+  check("flagsFor: a game with no supervisor entry is only watched; its entry turns each power on; the command line wins both ways", JSON.stringify(flagsFor([], { repo: "a/b" })) === '{"publish":false,"restart":false,"carry":false,"platform":false}' && JSON.stringify(flagsFor([], { supervisor: { publish: true, restart: true, carry: true } })) === '{"publish":true,"restart":true,"carry":true,"platform":false}' && JSON.stringify(flagsFor(["--no-publish", "--no-carry"], { supervisor: { publish: true, restart: true, carry: true } })) === '{"publish":false,"restart":true,"carry":false,"platform":false}' && JSON.stringify(flagsFor(["--publish"], undefined)) === '{"publish":true,"restart":false,"carry":false,"platform":false}' && flagsFor([], { supervisor: { publish: "yes" } }).publish === false);
+  check("the manifest: rickshaw-1's supervisor may publish, restart, carry and fix the platform (Buster, 2026-12-02)", JSON.stringify(flagsFor([], JSON.parse(readFileSync(join(ROOT, "games.manifest.json"), "utf8")).games["rickshaw-1"])) === '{"publish":true,"restart":true,"carry":true,"platform":true}');
   check("wrangler.toml: production holds the board 150 minutes for a fix, and the tests' servers blank it", /^NIGHT_HOLD_MINUTES = "150"$/m.test(readFileSync(join(ROOT, "wrangler.toml"), "utf8")) && /"MAIL_FROM", "SITE_URL", "NIGHT_HOLD_MINUTES"/.test(readFileSync(join(ROOT, "tests", "lib.mjs"), "utf8")));
   check("simGuard: the fixed rule is compared on every seed where it worked, also when another rule fails on every seed", (() => {
     const before = { seeds: 3, clean: [], empty: "e", rules: { 5: { failSeeds: [0], fails: [{ error: "x" }], sig: { 1: "a", 2: "b" }, effects: {} }, 6: { failSeeds: [0, 1, 2], fails: [{ error: "y" }], sig: {}, effects: {} } } };
@@ -606,6 +607,182 @@ await run("can fire: a rule a player triggers is tried against the board", async
   check("can fire: verify no longer says 'not simulated' for a rule that acts on a player's action", !/not simulated/.test(r711.fires) && /^(yes|not seen|NO)/.test(r711.fires), JSON.stringify(r711));
   const text = reportText(SLUG, 3, { closed: "the day closed", verify: v });
   check("can fire: the morning report carries the action verdict and the mark that is missing", /on a player's action: yes: when ana moves/.test(text) && /NOTHING TO ACT ON: no catalog entry is marked warm/.test(text), text);
+});
+
+// ---- a deploy whose build fails after the claim (rule 107.8; Rickshaw day-8.8) ------------------------------------------
+await run("fault 11: the deploy's build fails after the claim (a dynamic import in a test file, day-8.8)", async () => {
+  const g = scratch("deploy-build");
+  const BAD = '\nconst fs = await import("node:fs");\n';
+  edit(g.dir, "rules/710.test.ts", (x) => x + BAD); commit(g.dir, "night 3: the proposals, and a test the build refuses");
+  git(["push", "-q", "origin", "HEAD:main"], g.dir); git(["tag", "day-3"], g.dir); git(["push", "-q", "origin", "refs/tags/day-3"], g.dir);
+  const claimed = git(["rev-parse", "HEAD"], g.dir).trim(), isoAt = (t, d) => new Date(at(t, d)).toISOString();
+  const pend = { game: { day: 3 }, processed: [], not_applied: [], night: { day: 3, status: "deploying", last_error: null },
+    job: { day: 3, status: "deploying", locked_at: isoAt("00:00"), deadline_at: isoAt("03:00"), deploy_deadline_at: isoAt("03:30"), commit_sha: claimed, deploy_live: false, passed: [] } };
+  let refuse = 1;   // the re-claim route answers 503 once
+  const s = site(() => pend, { postStatus: (path) => (path === "days/3/reclaim" && refuse-- > 0 ? 503 : 200) });
+  const f = fixer([{ edit: [["rules/710.test.ts", (x) => x.replace(BAD, "")]], result: { fixed: true, what: "A test file loaded a module in a way the build refuses." } }]);
+  const LOG = "12:00 Running custom build\n  'lint failed:\\n' +\n  '  warmed (day-3) rules/710.test.ts: line 9 uses a dynamic import()\\n',\nFailed: error occurred while running deploy command";
+  const asked = [], deploys = [];
+  const builds = async (q) => { asked.push(q); return { state: "failed", id: "build-1", log: buildLogError(LOG) }; };
+  let clock = at("00:20");
+  const o0 = base(g, { fetchImpl: s.fetchImpl, model: f.model, publish: true, deploy: async (d) => { deploys.push(d); return true; }, now: () => clock });
+  await tick(o0); clock = at("00:40");
+  const before = await tick(o0);
+  check("deploy build, BEFORE (no reader of the Worker's builds, as #216 ran): the tick only says the deploy is slow; nothing is fixed, published or re-claimed",
+    before.did.join() === "deploy not live after 15 minutes" && f.calls.length === 0 && deploys.length === 0 && s.posts.length === 0, JSON.stringify(before));
+  const o = { ...o0, builds };
+  clock = at("00:45");
+  const t1 = await tick(o), fx = readState(o).nights[3].deploy_fixes?.[0];
+  const main = git(["rev-parse", "refs/heads/main"], g.bare).trim();
+  check("deploy build: the failed build is read (the newest since the night's lock), its cause is found in the game's own checks and fixed", t1.status === "ok" && asked[0]?.since === pend.job.locked_at && fx?.fixed && /dynamic import/.test(fx.error) && fx.found[0]?.kind === "check" && f.calls.length === 1, JSON.stringify({ t1, fx }).slice(0, 900));
+  check("deploy build: the fix is on the game's main, tagged day-3.1, a new build is started, and History is told", main !== claimed && fx.publish?.sha === main && fx.publish.tag === "day-3.1" && git(["ls-remote", "--tags", g.bare], g.dir).includes("refs/tags/day-3.1") && deploys.length === 1 && s.posts.some((x) => x.path === "notice"), JSON.stringify(fx?.publish));
+  check("deploy build: the game at the new head passes the bundler's checks", checkGame((git(["pull", "-q", "origin", "main"], g.dir), g.dir), "after").ok);
+  const rc = s.posts.filter((x) => x.path === "days/3/reclaim");
+  check("deploy build: the claim is moved to the fix (sha, the commit it replaces, the tag); a route that answers 503 is not taken for a yes", rc.length === 1 && rc[0].body.sha === main && rc[0].body.replaces === claimed && rc[0].body.tag === "day-3.1" && fx.reclaimed === false && fx.reclaim_status === 503, JSON.stringify({ rc, fx }).slice(0, 600));
+  clock = at("00:50");
+  const t2 = await tick(o), fx2 = readState(o).nights[3].deploy_fixes;
+  check("deploy build: the next tick asks for the re-claim again and it lands; the same failed build is not fixed twice", s.posts.filter((x) => x.path === "days/3/reclaim").length === 2 && fx2.length === 1 && fx2[0].reclaimed === true && f.calls.length === 1 && deploys.length === 1 && /moved the claim/.test(t2.did.join()), JSON.stringify({ t2, fx2 }).slice(0, 600));
+  pend.job = { ...pend.job, commit_sha: main };
+  clock = at("00:55");
+  const t3 = await tick(o);
+  check("deploy build: once the Worker waits for the fix, nothing more is asked of it", t3.did.length === 0 && s.posts.filter((x) => x.path === "days/3/reclaim").length === 2, JSON.stringify(t3));
+  check("deploy build: the morning report says what failed, what was fixed and that the claim moved", /The deploy's build failed after the claim/.test(reportText(SLUG, 3, readState(o).nights[3])) && /Published as day-3\.1; the claim was moved to it/.test(reportText(SLUG, 3, readState(o).nights[3])), reportText(SLUG, 3, readState(o).nights[3]));
+  // A build that failed while the game passes here: started again, nothing changed, no re-claim. And never a fix the deploy deadline leaves no time for.
+  const g2 = scratch("deploy-build-clean"), head2 = git(["rev-parse", "HEAD"], g2.dir).trim(), s2 = site({}), d2 = [];
+  const job2 = { ...pend.job, commit_sha: head2 };
+  const r2 = await deployFix(base(g2, { fetchImpl: s2.fetchImpl, publish: true, deploy: async (d) => { d2.push(d); return true; }, now: () => at("00:45") }), 3, job2, { id: "build-2", log: "the build machine ran out of disk" }, () => {});
+  check("deploy build: a build that failed with a game that passes here is started again, and nothing is changed or re-claimed", r2.fixed === false && r2.retriggered === true && d2.length === 1 && s2.posts.length === 0 && git(["rev-parse", "refs/heads/main"], g2.bare).trim() === head2, JSON.stringify(r2));
+  const r3 = await deployFix(base(g, { fetchImpl: s2.fetchImpl, publish: true, deploy: async () => true, now: () => at("03:25") }), 3, pend.job, { id: "build-3", log: "x" }, () => {});
+  check("deploy build: no fix is started 8 minutes or less before the deploy deadline", r3.fixed === false && /deadline is too near/.test(r3.why), JSON.stringify(r3));
+  // The reader of the Worker's builds, on a scripted API: the newest build of main since the lock, a pull request's build left out, the log's failing lines kept.
+  const api = (builds) => async (url) => { const u = String(url); const body = /\/workers\/services\//.test(u) ? { default_environment: { script: { tag: "tag-1" } } } : /\/logs$/.test(u) ? { lines: LOG.split("\n").map((l, i) => [i, l]) } : builds; return { ok: true, status: 200, json: async () => ({ result: body }) }; };
+  const env = { CLOUDFLARE_WORKERS_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "a" }, B = (id, created_on, status, build_outcome, extra = {}) => ({ build_uuid: id, created_on, status, build_outcome, build_trigger_metadata: { branch: "main" }, ...extra });
+  const rd = (list) => workerBuilds({ env, fetchImpl: api(list) })({ since: isoAt("00:00") });
+  const failed = await rd([B("old", isoAt("23:50", "2026-12-02"), "stopped", "success"), B("mine", isoAt("00:12"), "stopped", "fail"), B("pr", isoAt("00:30"), "stopped", "success", { pull_request: { number: 9 } })]);
+  check("builds: the newest build of main since the lock is the failed one, with the lines of its log that say why", failed.state === "failed" && failed.id === "mine" && /dynamic import/.test(failed.log) && /lint failed/.test(failed.log), JSON.stringify(failed));
+  check("builds: running, green and none are told apart; without its keys the reader throws", (await rd([B("r", isoAt("00:12"), "running", null)])).state === "running" && (await rd([B("g", isoAt("00:12"), "stopped", "success")])).state === "success" && (await rd([B("old", isoAt("23:50", "2026-12-02"), "stopped", "fail")])).state === "none"
+    && await workerBuilds({ env: {}, fetchImpl: api([]) })({ since: isoAt("00:00") }).then(() => false, () => true));
+});
+
+// ---- a failure only the platform can fix (rule 107.4; Buster 2026-12-02: "that's what you MUST do") ------------------------
+/** A scratch platform: this checkout's files as their own repo with a local bare remote, after `inject` changed them. */
+function scratchPlatform(name, inject) {
+  const base = join(TMP, `${++seq}-${name}`), seed = join(base, "seed"), bare = join(base, "platform.git");
+  mkdirSync(seed, { recursive: true });
+  for (const f of git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], ROOT).split("\0").filter(Boolean)) {
+    if (!existsSync(join(ROOT, f))) continue;
+    mkdirSync(dirname(join(seed, f)), { recursive: true }); cpSync(join(ROOT, f), join(seed, f));
+  }
+  inject(seed);
+  git(["init", "-q", "-b", "main"], seed); git(["add", "-A"], seed); git(["commit", "-q", "-m", "the platform"], seed);
+  git(["clone", "-q", "--bare", seed, bare], base);
+  git(["config", "gc.auto", "0"], bare);   // a push must not start a repack behind the next clone's back
+  return { bare };
+}
+// The clone gets this checkout's packages (the bundler's lint needs them), kept out of git's sight.
+const linkPackages = (plat) => { symlinkSync(join(ROOT, "node_modules"), join(plat, "node_modules")); appendFileSync(join(plat, ".git", "info", "exclude"), "\nnode_modules\n"); };
+/** A scripted forge on the bare remote: a merge moves its main to the branch's commit. `script`: what checks and deployed answer, in order (then success). */
+function forge(bare, script = {}) {
+  const calls = [], prs = [];
+  return { calls, prs,
+    openPr: async (x) => { calls.push("openPr"); prs.push(x); return { number: 7, url: "https://forge.invalid/pull/7" }; },
+    checks: async () => { calls.push("checks"); return script.checks?.shift() ?? { state: "success" }; },
+    dispatch: async () => { calls.push("dispatch"); },
+    merge: async ({ sha }) => { calls.push("merge"); git(["update-ref", "refs/heads/main", sha], bare); return { sha }; },
+    deployed: async () => { calls.push("deployed"); return script.deployed?.shift() ?? "success"; } };
+}
+const HEAL = '        case "heal": {\n', HEAL_BAD = `${HEAL}          if (e.hearts === 2) throw new Error("heal: the night gives one heart at a time");   // INJECTED\n`;
+const HEAL_DROP = `${HEAL}          if (e.hearts === 2) break;   // INJECTED: dropped\n`;
+const A_TEST = ["tests/night-heal-two.mjs", "// a heal of two hearts at night\n"];
+
+await run("fault 12: a failure only the platform can fix (the night engine refuses what a rule's voted words do)", async () => {
+  const g = scratch("platform");
+  git(["push", "-q", "origin", "HEAD:main"], g.dir);
+  const plat = scratchPlatform("platform-repo", (seed) => edit(seed, "src/engine/board-night.js", (x) => { if (!x.includes(HEAL)) throw new Error("the heal case moved"); return x.replace(HEAL, HEAL_BAD); }));
+  const ERR = "rule 710 (night) failed: heal: the night gives one heart at a time";
+  const pend = { game: { day: 3 }, job: null, processed: [], not_applied: [], night: { day: 3, status: "processing", last_error: ERR, board_at: null } };
+  const decline = { result: { fixed: false, needs_platform: "The night must take a heal of two hearts." } };
+  const good = { edit: [["src/engine/board-night.js", (x) => x.replace(HEAL_BAD, HEAL)]], write: [A_TEST], result: { fixed: true, what: "The night refused a heal of two hearts." } };
+  // BEFORE (the supervisor without the platform switch, as #216 ran): the game's fixer says it needs the platform, and that is where it ends.
+  const s0 = site(pend), f0 = fixer([decline]), fg0 = forge(plat.bare);
+  const o0 = base(g, { fetchImpl: s0.fetchImpl, model: f0.model, publish: true, deploy: async () => true, now: () => at("00:40"), stateDir: join(g.dir, "..", "state-before"), forge: fg0, platformRepoUrl: plat.bare });
+  const b1 = await tick(o0), n0 = readState(o0).nights[3];
+  check("platform, BEFORE (the switch off): the board's failure is reported as the platform's and nothing is done about it", b1.status === "ok" && n0.board?.[0]?.needsPlatform && !n0.platform && fg0.calls.length === 0 && /It needs the platform/.test(reportText(SLUG, 3, n0)), JSON.stringify({ b1, n0 }).slice(0, 700));
+  // AFTER: the same night with the switch on.
+  let clock = at("00:40");
+  const s = site(pend), f = fixer([decline, good]), checksRan = [];
+  const fg = forge(plat.bare, { checks: [{ state: "none" }, { state: "none" }, { state: "pending" }], deployed: ["pending"] });
+  const updated = [];
+  const o = base(g, { fetchImpl: s.fetchImpl, model: f.model, publish: true, platform: true, deploy: async () => true, now: () => clock, forge: fg, platformRepoUrl: plat.bare, platformInstall: linkPackages,
+    platformChecks: async (dir, changed) => { checksRan.push(changed); return { ok: true, out: "the scripted checks" }; }, updateCheckout: async (rec) => { updated.push(rec.merged); return "updated (scripted)"; } });
+  const t1 = await tick(o);
+  let rec = readState(o).nights[3].platform?.[0];
+  check("platform: the failure is reproduced on the platform's main, fixed there, and opened as a pull request (nothing merged yet)", t1.status === "ok" && rec?.stage === "ci" && rec.rule === 710 && rec.pr?.number === 7 && fg.calls.join() === "openPr" && f.calls.length === 2 && /opened a platform fix/.test(t1.did.join()), JSON.stringify({ t1, rec }).slice(0, 900));
+  check("platform: the fixer was shown the failure, what the game needs and the rule's own code", /one heart at a time/.test(f.calls[1].prompt) && /The night must take a heal of two hearts/.test(f.calls[1].prompt) && /weakest/.test(f.calls[1].prompt));
+  const branchSha = rec ? git(["rev-parse", `refs/heads/${rec.branch}`], plat.bare, { allowFail: true })?.trim() : null;
+  check("platform: the branch is pushed with one commit that changes only the engine file and its test; the platform's main is untouched; the patch is kept", branchSha === rec?.sha && rec.files.sort().join() === "src/engine/board-night.js,tests/night-heal-two.mjs" && git(["show", "refs/heads/main:src/engine/board-night.js"], plat.bare).includes("INJECTED") && existsSync(join(o.stateDir, `${SLUG}.night-3.platform-fix.patch`)) && checksRan.length === 1, JSON.stringify({ branchSha, rec }).slice(0, 500));
+  check("platform: the pull request's first line names the platform and who merges", /^\*\*Platform: Worker \(night engine\)\.\*\* Merging: the night supervisor merges this itself once CI is green/.test(fg.prs[0]?.body ?? "") && /Night-Platform-Fix: rule 710/.test(git(["log", "-1", "--format=%B", rec.sha], plat.bare)));
+  const step = async (hhmm) => { clock = at(hhmm); const t = await tick(o); rec = readState(o).nights[3].platform[0]; return t; };
+  await step("00:45");
+  check("platform: CI has not started and it is early: wait", rec.stage === "ci" && !rec.dispatched && fg.calls.join() === "openPr,checks");
+  await step("00:50");
+  check("platform: CI still has not started after 6 minutes: it is started by hand, once", rec.stage === "ci" && !!rec.dispatched && fg.calls.filter((c) => c === "dispatch").length === 1);
+  await step("00:55");
+  check("platform: CI is running: nothing is merged", rec.stage === "ci" && !fg.calls.includes("merge"));
+  await step("01:00");
+  check("platform: CI is green: merged (the platform's main is the fix), now waiting for the deploy", rec.stage === "deploying" && rec.merged === rec.sha && git(["rev-parse", "refs/heads/main"], plat.bare).trim() === rec.sha && !s.posts.some((x) => x.path === "notice"));
+  await step("01:05");
+  check("platform: the deploy of the merge is not live yet: wait, History not told", rec.stage === "deploying" && !s.posts.some((x) => x.path === "notice"));
+  const t7 = await step("01:10");
+  check("platform: the deploy is live: History is told once, the mini's checkout is moved to the fix, and the board is left to the Worker's own retry", rec.stage === "live" && s.posts.filter((x) => x.path === "notice" && /fixed the platform at night: The night refused a heal of two hearts/.test(x.body.body)).length === 1 && updated.join() === rec.merged && rec.checkout === "updated (scripted)" && /live/.test(t7.did.join()), JSON.stringify({ t7, rec }).slice(0, 600));
+  check("platform: the fixed platform's main no longer has the fault", !git(["show", "refs/heads/main:src/engine/board-night.js"], plat.bare).includes("INJECTED"));
+  const t8 = await step("01:15");
+  check("platform: nothing is done twice (no second fix, merge or notice)", t8.did.length === 0 && fg.calls.filter((c) => c === "merge").length === 1 && f.calls.length === 2 && s.posts.filter((x) => x.path === "notice").length === 1, JSON.stringify(t8));
+  check("platform: the morning report says it was fixed and is live, with the pull request", /## The platform\n- FIXED and live: The night refused a heal of two hearts\. https:\/\/forge\.invalid\/pull\/7/.test(reportText(SLUG, 3, readState(o).nights[3])), reportText(SLUG, 3, readState(o).nights[3]));
+
+  // The guards, on the platform as it was (with the fault): each bad fix is thrown away and the fixer is told why.
+  const plat2 = scratchPlatform("platform-guards", (seed) => edit(seed, "src/engine/board-night.js", (x) => x.replace(HEAL, HEAL_BAD)));
+  const tryFix = async (steps, problem = { kind: "night_rule", rule: 710, error: ERR }, extra = {}) => {
+    const fx = fixer(steps), fgx = forge(plat2.bare), logs = [];
+    const r = await fixPlatform(base(g, { fetchImpl: s.fetchImpl, model: fx.model, now: () => at("00:40"), forge: fgx, platformRepoUrl: plat2.bare, platformInstall: linkPackages, platformChecks: async () => ({ ok: true, out: "scripted" }), ...extra }), 3, problem, (e) => logs.push(e));
+    return { r, fx, fgx, logs, whys: logs.filter((e) => e.event === "platform_fix_attempt").map((e) => e.why) };
+  };
+  const outside = await tryFix([{ ...good, edit: [...good.edit, ["wrangler.toml", (x) => `${x}\n# night\n`]] }, { ...good, write: [] }, good], { kind: "board", error: "the board failed and named no rule" }, { platformAttempts: 3 });
+  check("platform guard: a failure that names no rule is found in the simulation (rule 710); a fix that touches wrangler.toml, then one with no test, are thrown away; the third is taken",
+    outside.r.stage === "ci" && outside.r.rule === 710 && /may change only/.test(outside.whys[0]) && /no test was added/.test(outside.whys[1]) && outside.fx.calls.length === 3 && /thrown away/.test(outside.fx.calls[1].prompt), JSON.stringify({ r: outside.r, whys: outside.whys }).slice(0, 700));
+  const drop = await tryFix([{ ...good, edit: [["src/engine/board-night.js", (x) => x.replace(HEAL_BAD, HEAL_DROP)]] }]);
+  check("platform guard: a platform that drops what the rule does (no error, no heal) has hidden the failure: refused, no pull request", drop.r.stage === "not_fixed" && /does nothing on every night where it used to fail/.test(drop.whys.join()) && drop.fgx.calls.length === 0, JSON.stringify({ r: drop.r, whys: drop.whys }).slice(0, 700));
+  const sql = await tryFix([{ ...good, edit: [...good.edit, ["src/engine/host.ts", (x) => `${x}\n// db.exec("ALTER TABLE creatures ADD COLUMN mood TEXT")\n`]] }]);
+  check("platform guard: a fix that changes the shape of the database is refused (never a migration at night)", sql.r.stage === "not_fixed" && /shape of the database/.test(sql.whys.join()) && sql.fgx.calls.length === 0, JSON.stringify(sql.whys));
+  const mig = await tryFix([{ result: { fixed: false, needs_migration: "creatures need a mood column" } }]);
+  check("platform guard: a fixer that says it needs a migration ends it: reported, nothing opened", mig.r.stage === "declined" && /mood column/.test(mig.r.needsMigration) && mig.fgx.calls.length === 0 && /It needs a migration: do it by day/.test(reportText(SLUG, 3, { platform: [mig.r] })), JSON.stringify(mig.r));
+  const redChecks = await tryFix([good], undefined, { platformChecks: async () => ({ ok: false, out: "node scripts/ci-shard.mjs --fast failed" }), platformAttempts: 1 });
+  check("platform guard: a fix the platform's own fast tests refuse is thrown away", redChecks.r.stage === "not_fixed" && /platform's checks fail/.test(redChecks.whys.join()) && redChecks.fgx.calls.length === 0);
+  const noRepro = await tryFix([good], { kind: "night_rule", rule: 712, error: "rule 712 (night) failed: something the simulation does not show" });
+  check("platform guard: a failure the simulation does not show on the platform's main is not fixed blind (the fixer is never called)", noRepro.r.stage === "not_reproduced" && noRepro.fx.calls.length === 0 && noRepro.fgx.calls.length === 0, JSON.stringify(noRepro.r));
+  // The walk's other ends: red CI is never merged; the budget ends it; a step that throws is tried again on the next tick.
+  const open = { stage: "ci", night: 3, started: new Date(at("00:40")).toISOString(), pr: { number: 7, url: "u" }, sha: "x", what: "w" };
+  const red = forge(plat2.bare, { checks: [{ state: "failure", failed: ["fast"] }] });
+  const r1 = await platformStep({ forge: red, now: () => at("00:50") }, open);
+  const late = forge(plat2.bare);
+  const r2 = await platformStep({ forge: late, now: () => at("00:40") + (PLATFORM_BUDGET_MIN + 1) * 60_000 }, open);
+  const r3 = await platformStep({ forge: { checks: async () => { throw new Error("gh: 502"); } }, now: () => at("00:50") }, open);
+  check("platform walk: red CI ends it unmerged; past its budget nothing more is merged; a forge error is one failed step, not the end", r1.stage === "failed" && /CI failed on the fix \(fast\)/.test(r1.why) && !red.calls.includes("merge") && r2.stage === "timeout" && late.calls.length === 0 && r3.stage === "ci" && r3.step_errors === 1, JSON.stringify([r1, r2, r3]).slice(0, 600));
+  const builtRed = await platformStep({ forge: forge(plat2.bare, { deployed: ["failure"] }), now: () => at("01:00") }, { ...open, stage: "deploying", merged: "m" });
+  check("platform walk: a merge whose build fails is reported as NOT live, and the report says the pull request is merged", builtRed.stage === "failed" && /NOT live/.test(builtRed.why) && /\(MERGED\)/.test(reportText(SLUG, 3, { platform: [builtRed] })), JSON.stringify(builtRed));
+  // Units.
+  check("platform units: paths", platformPathProblem(["src/engine/a.js", "tests/a.mjs"]) === null && /may change only/.test(platformPathProblem(["migrations/0042.sql", "tests/a.mjs"])) && /may change only/.test(platformPathProblem(["moderator/supervisor.mjs", "tests/a.mjs"])) && /only tests/.test(platformPathProblem(["tests/a.mjs"])) && /no test/.test(platformPathProblem(["src/lib/day.ts"])));
+  check("platform units: the diff (size outside tests, the database's shape)", platformDiffProblem("+++ b/src/engine/a.js\n+const a = 1;\n-const a = 2;\n") === null && /shape of the database/.test(platformDiffProblem("+++ b/src/engine/host.ts\n+  CREATE TABLE x (id)")) && platformDiffProblem("+++ b/tests/a.mjs\n+  CREATE TABLE x (id)") === null
+    && /lines outside tests/.test(platformDiffProblem(`+++ b/src/engine/a.js\n${"+x\n".repeat(121)}`)) && platformDiffProblem(`+++ b/tests/a.mjs\n${"+x\n".repeat(500)}`) === null);
+  const R = (name, status, conclusion, workflowName = "test") => ({ name, status, conclusion, workflowName });
+  check("platform units: GitHub's rollup (none until an Actions run exists; red at once; green only when all have ended)", rollupState([]).state === "none" && rollupState([{ name: "Workers Builds: promptocracy", status: "COMPLETED", conclusion: "SUCCESS" }]).state === "none"
+    && rollupState([R("fast", "IN_PROGRESS", "")]).state === "pending" && rollupState([R("fast", "COMPLETED", "SUCCESS"), R("test", "QUEUED", "")]).state === "pending" && rollupState([R("fast", "COMPLETED", "FAILURE"), R("test", "QUEUED", "")]).state === "failure"
+    && rollupState([R("fast", "COMPLETED", "SUCCESS"), R("test", "COMPLETED", "SKIPPED")]).state === "success" && rollupState([R("fast", "COMPLETED", "SKIPPED")]).state === "none");
+  // Seen for real on #221 (2026-12-02): the run of the draft push was cancelled when the pull request was marked ready, and both runs of `fast` are in the rollup.
+  check("platform units: a run that a newer run of the same check replaced does not count (cancelled, then green: green; green, then red: red)",
+    rollupState([{ ...R("fast", "COMPLETED", "CANCELLED"), startedAt: "2026-12-02T23:36:10Z" }, { ...R("fast", "COMPLETED", "SUCCESS"), startedAt: "2026-12-02T23:38:00Z" }]).state === "success"
+    && rollupState([{ ...R("fast", "COMPLETED", "SUCCESS"), startedAt: "2026-12-02T23:36:10Z" }, { ...R("fast", "COMPLETED", "FAILURE"), startedAt: "2026-12-02T23:38:00Z" }]).state === "failure");
+  check("platform units: the switch is the manifest's, and the command line wins", flagsFor([], { supervisor: { platform: true } }).platform === true && flagsFor(["--no-platform"], { supervisor: { platform: true } }).platform === false && flagsFor([], { supervisor: { publish: true } }).platform === false);
 });
 
 console.log(`\nsupervisor: ${pass} passed, ${fail} failed`);

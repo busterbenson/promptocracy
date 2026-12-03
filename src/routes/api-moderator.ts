@@ -21,6 +21,8 @@
 //   POST /<slug>/api/moderator/escalations/:id/answer       {body, usage?, ruling?: true}: Chalant's answer, plain text up to 2000 characters, posted in the
 //                                                ticket's thread (or, for a chat turn, in that player's private chat); once only. ruling: true posts it and
 //                                                leaves the escalation open with a ruling owed
+//   POST /<slug>/api/moderator/days/:n/reclaim    {sha, replaces, tag?}: the claim moved to a fix of the claimed commit whose deploy failed to build (only while
+//                                                 the day is deploying on `replaces`, not live, before the deploy deadline)
 //   POST /<slug>/api/moderator/days/:n/claim      {sha, outcomes: [{number, seq, applied: true, commit} | {number, seq,
 //                                                applied: false, reason}], notes?: [{number, body}], builds?: [...]}: accepted only while
 //                                                day n is processing and before its deadline (107.6); the day goes to
@@ -218,6 +220,37 @@ export const claim = async (ctx: Ctx) => {
   const after: any = await env.DB.prepare("SELECT status, commit_sha, deadline_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
   if (after?.status !== "deploying" || after.commit_sha !== body.sha) return json({ error: `Day ${n} was not claimed (the deadline passed or another claim landed first).` }, 409);
   return json({ status: "deploying", deploy_deadline_at: nowIso(deployDeadline(Date.parse(after.deadline_at))) });
+};
+
+/**
+ * The claim of a night moved to a FIX of it (rule 107.8): the claimed commit's deploy failed to build (Rickshaw day-8.8, 2026-12-02: the bundler refused a test file),
+ * the night supervisor fixed the game on top of that commit and published it, and the deployed bundle will be the fix, never the commit that was claimed. Only the
+ * commit the night waits for changes (and its tag): every outcome of the claim stands, since the fix is a commit on top of them. Allowed only while the day is
+ * `deploying` on exactly the commit named in `replaces`, that commit is not what is deployed, and the deploy deadline has not passed. The same re-claim again is a 200.
+ * @rule 107.8
+ */
+export const reclaim = async (ctx: Ctx) => {
+  if (!(await authorized(ctx))) return unauthorized();
+  const { env } = ctx;
+  const game = ctx.data.game!;
+  const n = Number(ctx.params.n);
+  const body = await readJson(ctx.request);
+  if (!Number.isInteger(n) || n < 1) return json({ error: "Bad day." }, 400);
+  if (!body || typeof body.sha !== "string" || !SHA.test(body.sha) || typeof body.replaces !== "string" || !SHA.test(body.replaces) || body.sha === body.replaces) return json({ error: "Send {sha, replaces}: two different commits." }, 400);
+  const tag = body.tag === undefined ? null : body.tag;
+  if (tag !== null && (typeof tag !== "string" || !new RegExp(`^day-${n}(\\.\\d{1,4})?$`).test(tag))) return json({ error: `The tag must be day-${n} or day-${n}.K.` }, 400);
+  const nowMs = await clockNow(env);
+  const day: any = await env.DB.prepare("SELECT status, commit_sha, deadline_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
+  if (!day) return json({ error: "No such day." }, 404);
+  const deadline = nowIso(deployDeadline(Date.parse(day.deadline_at)));
+  if (day.status === "deploying" && day.commit_sha === body.sha) return json({ status: "deploying", commit_sha: body.sha, deploy_deadline_at: deadline, repeat: true });
+  if (day.status !== "deploying" || day.commit_sha !== body.replaces) return json({ error: `Day ${n} is not waiting for the deploy of ${body.replaces.slice(0, 9)} (it is ${day.status}).` }, 409);
+  if (!(nowMs < deployDeadline(Date.parse(day.deadline_at)))) return json({ error: `Too late: the deploy deadline for day ${n} has passed (rule 107.6).` }, 409);
+  if ((await deployedSha(env, game)) === day.commit_sha) return json({ error: "The claimed commit is deployed: there is nothing to replace." }, 409);
+  await env.DB.prepare("UPDATE days SET commit_sha = ?, tag = COALESCE(?, tag) WHERE game_id = ? AND n = ? AND status = 'deploying' AND commit_sha = ?").bind(body.sha, tag, game.id, n, body.replaces).run();
+  const after: any = await env.DB.prepare("SELECT status, commit_sha FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
+  if (after?.status !== "deploying" || after.commit_sha !== body.sha) return json({ error: `Day ${n}'s claim was not moved (the day closed, or another claim landed first).` }, 409);
+  return json({ status: "deploying", commit_sha: body.sha, replaced: body.replaces, deploy_deadline_at: deadline });
 };
 
 
