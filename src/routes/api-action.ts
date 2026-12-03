@@ -13,7 +13,8 @@
 // read, otherwise it violates NOT NULL and the whole batch rolls back (two simultaneous requests: one wins, one gets a
 // 409; a move racing the midnight lock gets a 409 too, never a write after the lock). The same statement also guards the
 // tiles left today (capability `departures`): the destination's count of departures today must still be what the rules saw,
-// so a move racing someone leaving that tile gets the 409 too. The batch records the tile this piece leaves (tile_departures).
+// so a move racing someone leaving that tile gets the 409 too. The batch records the tile this piece leaves (tile_departures). The log line carries the destination (template 'walked', args {to}),
+// which is what ctx.visitsTo counts across days (capability `visits`).
 import { getPlayer } from "../lib/auth";
 import { RuleError, afterActionStatements, boardContext, checkAction } from "../engine/host";
 import { ensureTiles } from "../lib/board";
@@ -78,18 +79,18 @@ export const post = async (ctx: Ctx) => {
   const text = `${who(player.display_name, player.color)} moved to ${tileLabel(x, y, z)}.`;
   const stmts = [
     env.DB.prepare(
-      `INSERT INTO events (game_id, kind, text, created_at, day, phase, player_id)
+      `INSERT INTO events (game_id, kind, text, created_at, day, phase, player_id, template, args)
        SELECT g.id, 'piece_moved', CASE WHEN ${dayOpenSql}
               AND COALESCE((SELECT t.moved_at FROM day_turns t WHERE t.game_id = g.id AND t.day = g.day AND t.player_id = ?), '') = ?
               AND EXISTS (SELECT 1 FROM players p WHERE p.game_id = g.id AND p.id = ? AND p.x = ? AND p.y = ? AND p.z = ?)
               AND EXISTS (SELECT 1 FROM tiles t WHERE t.game_id = g.id AND t.x = ? AND t.y = ? AND t.z = ?)
               AND (SELECT COUNT(*) FROM players o WHERE o.game_id = g.id AND o.id != ? AND o.x = ? AND o.y = ? AND o.z = ?) = ?
               AND (SELECT COUNT(*) FROM tile_departures d WHERE d.game_id = g.id AND d.day = g.day AND d.x = ? AND d.y = ? AND d.z = ?) = ?
-              THEN ? ELSE NULL END, ?, g.day, 'day', ?
+              THEN ? ELSE NULL END, ?, g.day, 'day', ?, 'walked', json_object('to', json_object('x', ?, 'y', ?, 'z', ?))
        FROM games g WHERE g.id = ?`,
     ).bind(
       ...dayOpenBinds(game.day, nowMs, player.id), player.id, movedAt ?? "", player.id, at.x, at.y, at.z, x, y, z,
-      player.id, x, y, z, sharing, x, y, z, leftHere, text, now, player.id, game.id,
+      player.id, x, y, z, sharing, x, y, z, leftHere, text, now, player.id, x, y, z, game.id,
     ),
     // The tile this piece leaves, as the rules saw it (rule 504.2; ctx.leftToday tomorrow's moves read). A refused move rolls the batch back, so it leaves no row.
     env.DB.prepare("INSERT INTO tile_departures (game_id, day, player_id, x, y, z, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(game.id, game.day, player.id, at.x, at.y, at.z, now),

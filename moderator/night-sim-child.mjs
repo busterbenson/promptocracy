@@ -52,7 +52,7 @@ try {
       const rules = hooks.assembleRules(modules.map((m) => { if (!skipped.has(m.rule)) return m; const { night: _n, ...rest } = m; return rest; }));
       const tiles = hooks.makeTiles(state.tiles);
       const base = { day, now: state.now ?? "2026-01-01T08:00:00.000Z", settings, catalog, tiles, rng: hooks.seededRng(`${prefix}-${s}`), biteRules: modules, eraEnded: state.eraEnded ?? null,
-        leftToday: state.leftToday ?? [], today: state.today ?? undefined, firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {} };
+        leftToday: state.leftToday ?? [], today: state.today ?? undefined, visits: state.visits ?? [], firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {} };
       const players = () => state.players.map((p) => ({ ...p, items: { ...(p.items ?? {}) } }));
       const nextId = state.nextCreatureId ?? 100000;
       const placed = fresh.length ? placement.choosePlacements({ entries: fresh, ask: (e) => rules.placement(hooks.makeContext({ ...base, players: players(), creatures: state.creatures, structures: state.structures }), e),

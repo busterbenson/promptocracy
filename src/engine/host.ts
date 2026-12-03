@@ -20,7 +20,7 @@ import { endGameStatements } from "../lib/end";
 import { grantStatements } from "../lib/items";
 import { effectLabel, itemLabel, loadSpellbook } from "../lib/spellbook";
 import { eatStatements, hurtStatements } from "../lib/creature-items";
-import { tileLabel } from "../lib/geometry.js";
+import { parseLabel, tileLabel } from "../lib/geometry.js";
 import { APPLIED_EFFECTS, NO_RULE_GIVES, RuleError, assembleRules, makeContext, makeTiles, rngFor } from "./hooks.js";
 
 export { RuleError, NO_RULE_GIVES };
@@ -98,7 +98,7 @@ const creaturesOf = (rows: CreatureRow[], tonight: number | null, held: Record<n
 function catalogOf(game: { slug: string }, requesters: Map<number, string> = new Map()) {
   const { bundle } = bundleFor(game);
   return ((bundle as any).catalog ?? []).map((e: any) => ({ id: e.id, kind: e.kind, name: e.name ?? null, madeBy: e.madeBy ?? null,
-    requester: (ticketNumberOf(e.madeBy) !== null ? requesters.get(ticketNumberOf(e.madeBy)!) : null) ?? null, attrs: e.attrs ?? {} }));
+    requester: (ticketNumberOf(e.madeBy) !== null ? requesters.get(ticketNumberOf(e.madeBy)!) : null) ?? null, attrs: e.attrs ?? {}, day: e.day ?? null }));
 }
 /**
  * The catalog with each entry's requester: the player (ref) whose commission made it, found from the ticket number in its madeBy, one SELECT. Never put in the bundle or
@@ -121,6 +121,31 @@ const structuresOf = (rows: StructureRow[]) => rows.map((r) => ({ id: r.id, entr
 export async function loadLeftToday(env: Env, gameId: string, day: number | null): Promise<{ x: number; y: number; z: number; player: string }[]> {
   if (day == null) return [];
   return ((await env.DB.prepare("SELECT x, y, z, player_id FROM tile_departures WHERE game_id = ? AND day = ? ORDER BY id").bind(gameId, day).all()).results as any[]).map((r) => ({ x: r.x, y: r.y, z: r.z, player: r.player_id }));
+}
+const visitUsers = new WeakMap<object, boolean>();
+/** Whether any of the game's rule modules reads ctx.visitsTo: only then is History's move list read into the ctx (it scans the game's events), so a game that never counts visits pays nothing. @rule 504.2 */
+export const usesVisits = (game: { slug: string }): boolean => {
+  const { bundle } = bundleFor(game);
+  let u = visitUsers.get(bundle);
+  if (u === undefined) { u = ((bundle as any).modules ?? []).some((m: any) => Object.values(m ?? {}).some((f) => typeof f === "function" && String(f).includes("visitsTo"))); visitUsers.set(bundle, u); }
+  return u;
+};
+/**
+ * Every tile a player's piece moved onto by its own move, oldest first, across all days (capability `visits`, ctx.visitsTo): [{player, x, y, z, day}]. Read from History's own-move lines
+ * (events kind 'piece_moved'), which every move has written since day 1, so it needs no migration and counts from the first move. A line written since the `walked` template carries the
+ * destination in its args; an older line has only its sentence, "Ana (Teal) moved to 3N 2E.", read back with parseLabel. A piece a rule moved ("... was moved to ...", template 'moved') is
+ * not a visit: neither pattern matches it. @rule 504.2
+ */
+export async function loadVisits(env: Env, gameId: string): Promise<{ player: string; x: number; y: number; z: number; day: number }[]> {
+  const rows = (await env.DB.prepare("SELECT player_id, day, template, args, text FROM events WHERE game_id = ? AND kind = 'piece_moved' AND player_id IS NOT NULL AND day IS NOT NULL ORDER BY id").bind(gameId).all()).results as any[];
+  const out: { player: string; x: number; y: number; z: number; day: number }[] = [];
+  for (const r of rows) {
+    let to: { x: number; y: number; z?: number } | null = null;
+    if (r.template === "walked") { try { to = JSON.parse(r.args)?.to ?? null; } catch { to = null; } }
+    else if (r.template == null) { const m = /\) moved to ([^.]+)\.$/.exec(String(r.text ?? "")); to = m ? parseLabel(m[1]) : null; }
+    if (to && Number.isInteger(to.x) && Number.isInteger(to.y)) out.push({ player: r.player_id, x: to.x, y: to.y, z: to.z ?? 0, day: r.day });
+  }
+  return out;
 }
 /**
  * What every player did today, oldest first (capability `today`, ctx.today): gives of items to players (item_moves) and to creatures (creature_item_moves, with the creature's catalog entry,
@@ -174,7 +199,7 @@ export function lightContext(game: any, today?: Today, me?: PlayerRow) {
 // The full context for a move or a spawn: the settings, every piece and every charted tile.
 /** @rule 501 */
 export async function boardContext(env: Env, game: any, today?: Today) {
-  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily, book] = await Promise.all([
+  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily, book, visits] = await Promise.all([
     loadTiles(env, game.id),
     env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all(),
     loadCreatures(env, game.id),
@@ -185,9 +210,10 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     loadCreatureHeld(env, game.id),
     loadToday(env, game.id, game.day || null),
     loadSpellbook(env, game.id, game.day || null, hasSpellbook(game)),
+    usesVisits(game) ? loadVisits(env, game.id) : Promise.resolve([]),
   ]);
   return makeContext({
-    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday, today: daily, ...book,
+    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday, today: daily, visits, ...book,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: rngOf(env, game, "board"), biteRules: biteRulesOf(game),
   });
@@ -372,6 +398,22 @@ export function healStatements(env: Env, game: any, playerId: string, gain: numb
   ];
 }
 
+/**
+ * A card shown to ONE player (rules 616.1, 701.1; capability `private-card`): one row in `notifications` for that player, kind 'card', its body the entry's name and the rule's words. Nothing goes to
+ * `events`, so History and the public log say nothing: no words, no tile, no recipient. It is read only through the player's own session (src/routes/api-notifications.ts). In an action's batch
+ * it rolls back with the action; at night it is guarded like every night statement. @rule 701.1
+ */
+export function cardStatements(env: Env, game: any, playerId: string, entryName: string, text: string, o: { now?: string; night?: { open: string; ob: any[] } } = {}) {
+  const now = o.now ?? nowIso();
+  const body = `${entryName}\n${text}`;
+  if (o.night) {
+    return [env.DB.prepare(`INSERT INTO notifications (id, game_id, player_id, kind, body, link, created_at) SELECT ?, ?, ?, 'card', ?, ?, ? WHERE ${o.night.open}`)
+      .bind(crypto.randomUUID(), game.id, playerId, body, `/${game.slug}/`, now, ...o.night.ob)];
+  }
+  return [env.DB.prepare("INSERT INTO notifications (id, game_id, player_id, kind, body, link, created_at) VALUES (?, ?, ?, 'card', ?, ?, ?)")
+    .bind(crypto.randomUUID(), game.id, playerId, body, `/${game.slug}/`, now)];
+}
+
 /** Points a rule gives a player in an action's batch (rule 401, 609.2): the score goes up and History says "+3: <reason>". The action's own guards hold it. @rule 401 */
 export function pointsStatements(env: Env, game: any, playerId: string, delta: number, reason: string, o: { now?: string } = {}) {
   const now = o.now ?? nowIso();
@@ -429,6 +471,14 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
       const from = healed.has(p.ref) ? healed.get(p.ref)! : p.hearts;
       const gain = healGain(from, e.hearts, maxHearts(ctx.settings), p.state);
       if (gain > 0) { healed.set(p.ref, from + gain); stmts.push(...healStatements(env, game, p.ref, gain, from, { now })); }
+      continue;
+    }
+    if (e.type === "showCard") {
+      // A card for one player (rule 701.1): the rule picked the player from ctx and the entry from ctx.catalog, so a mismatch is the rule's bug (never dropped).
+      if (!(ctx.players ?? []).some((o: any) => o.ref === e.player)) throw new RuleError(0, "afterAction", new Error(`showCard names ${e.player}, who is not a player of the game`));
+      const entry = creatureCatalog.find((k: any) => k.id === e.entry);
+      if (!entry) throw new RuleError(0, "afterAction", new Error(`showCard names ${e.entry}, which is not an entry of the catalog`));
+      stmts.push(...cardStatements(env, game, e.player, entry.name ?? entry.id, e.text, { now }));
       continue;
     }
     if (e.type === "points") {
@@ -723,7 +773,8 @@ export async function nightInputs(env: Env, game: any, n: number, nowMs: number)
   const [leftToday, today] = await Promise.all([loadLeftToday(env, game.id, n), loadToday(env, game.id, n)]);
   const rows = await loadCreatures(env, game.id);
   const granted = await loadOnceGrants(env, game.id);
-  return { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, rows, granted };
+  const visits = usesVisits(game) ? await loadVisits(env, game.id) : [];
+  return { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, visits, rows, granted };
 }
 
 /**
@@ -742,7 +793,7 @@ export async function nightState(env: Env, game: any, n: number, nowMs: number) 
     structures: i.ctx.structures.map((o: any) => ({ ...o })),
     tiles: i.tileRows,
     requesters: Object.fromEntries(i.ctx.catalog.filter((e: any) => e.madeBy && e.requester).map((e: any) => [e.madeBy, e.requester])),
-    eraEnded: i.eraEnded, leftToday: i.leftToday, today: i.today, spells: i.book.spells, firstFinders: i.book.firstFinders, itemNames: i.book.itemNames,
+    eraEnded: i.eraEnded, leftToday: i.leftToday, today: i.today, visits: i.visits, spells: i.book.spells, firstFinders: i.book.firstFinders, itemNames: i.book.itemNames,
     granted: i.granted, applied: i.applied, nextCreatureId: i.nextId, hadEntries: had,
   };
 }
@@ -758,10 +809,10 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   if (!rules.implementers("night").length) return null;
   const done: any = await env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
   if (!done || done.board_at) return null;
-  const { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, rows, granted } = await nightInputs(env, game, n, nowMs);
+  const { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, visits, rows, granted } = await nightInputs(env, game, n, nowMs);
   const tiles = makeTiles(tileRows);
   const rng = rngOf(env, game, `night ${n}`), biteRules = biteRulesOf(game);
-  const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, eraEnded, leftToday, today, firstFinders: book.firstFinders, itemNames: book.itemNames };
+  const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, eraEnded, leftToday, today, visits, firstFinders: book.firstFinders, itemNames: book.itemNames };
   const placed = await placeBuilt(env, game, n, makeContext({ ...base, players: ctx.players.map((p: any) => ({ ...p })), creatures: ctx.creatures, structures: ctx.structures }), nextId);
   const full = makeContext({ ...base, spells: book.spells, players: ctx.players.map((p: any) => ({ ...p })), creatures: [...ctx.creatures, ...placed.creatures],
     structures: [...ctx.structures, ...placed.structures], nextCreatureId: nextId + placed.creatures.length });
@@ -871,6 +922,9 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
       ev("move_refused", `${pn(op.player)} could not be moved to ${tileOf(op.x, op.y, op.z)}: ${op.why}.`, "move_refused", { to: { x: op.x, y: op.y, z: op.z }, why: op.why }, names.has(op.player) ? op.player : null);
     } else if (op.op === "rest") {
       stmts.push(env.DB.prepare(`UPDATE creatures SET rests_night = ? WHERE game_id = ? AND id = ? AND ${open}`).bind(op.night, game.id, op.id, ...ob));
+    } else if (op.op === "card") {
+      // A rule showed one player a card at night (rule 701.1): a private row, never a History line.
+      stmts.push(...cardStatements(env, game, op.player, entryName(op.entry), op.text, { now, night: { open, ob } }));
     } else if (op.op === "heal") {
       // A rule gave a living player hearts back at night (rule 601.4): only if their hearts are still what the board saw, and only while they are living.
       stmts.push(env.DB.prepare(`UPDATE players SET hearts = ? WHERE game_id = ? AND id = ? AND hearts = ? AND dead_day IS NULL AND ${open}`).bind(op.left, game.id, op.player, op.from, ...ob));

@@ -112,6 +112,13 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           if (gain > 0) { ops.push({ op: "heal", player: p.ref, hearts: gain, from: p.hearts, left: p.hearts + gain }); p.hearts += gain; }
           break;
         }
+        case "showCard": {
+          // A rule shows one player a card (rule 701.1): the player is one of the game's, the entry one of the catalog's. No board change: only a private op, never a History line.
+          if (!P.get(e.player)) throw new Error("showCard: no such player");
+          if (!catalog.find((x) => x.id === e.entry)) throw new Error("showCard: not an entry of the catalog");
+          ops.push({ op: "card", player: e.player, entry: e.entry, text: e.text, rule: e.rule ?? null });
+          break;
+        }
         case "points": {
           // A rule gives a player points at night (rule 401), never taking a score below 0: a change of 0 makes no op and no History line. The score changes on the in-memory player, so the NEXT night rule sees it.
           const p = P.get(e.player);
