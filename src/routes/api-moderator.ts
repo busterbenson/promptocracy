@@ -359,7 +359,7 @@ async function landedPlan(ctx: Ctx, body: any) {
   const rule = String(body.rule), tag = String(body.tag), note = cleanNote(body.note);
   const book = parseBook(bundleFor(game).bundle.rulesMd);
   const rows = (await env.DB.prepare(
-    `SELECT id, number, kind, status, day_ballot, new_num, not_applied_reason FROM proposals WHERE game_id = ? AND number IN (${numbers.map(() => "?").join(",")})`,
+    `SELECT id, number, kind, target, status, day_ballot, new_num, not_applied_reason FROM proposals WHERE game_id = ? AND number IN (${numbers.map(() => "?").join(",")})`,
   ).bind(game.id, ...numbers).all()).results as any[];
   const byNum = new Map(rows.map((r) => [r.number, r]));
   const before = new Map<number, any>();
@@ -378,6 +378,8 @@ async function landedPlan(ctx: Ctx, body: any) {
       }
       if (r.status !== "not_applied") return { number: n, ok: false, why: `P${n} is ${r.status}, not not_applied: only a proposal that passed and was sent back can be landed.` };
       if (r.kind === "commission" || r.kind === "action") return { number: n, ok: false, why: `P${n} is ${r.kind === "action" ? "an action" : "a commission"}: it has no rule to land as.` };
+      // A change to an existing rule landed in that rule; only a new rule (add, move) may land under a number other than the one it was drafted with (the night renumbers).
+      if (r.kind !== "add" && r.kind !== "move" && String(r.target).split(".")[0] !== rule) return { number: n, ok: false, why: `P${n} changed ${String(r.target).split(".")[0] === String(r.target) ? "rule" : "clause"} ${r.target}, so it landed in rule ${String(r.target).split(".")[0]}, not rule ${rule}.` };
       // The rule must be in the rules that are live (the bundle this Worker runs), unless the change removed it.
       if (r.kind !== "repeal" && book.byNum[rule]?.kind !== "rule") return { number: n, ok: false, why: `P${n}: rule ${rule} is not in the game's rules as they are live now (deploy the rules that hold it first).` };
       return { number: n, ok: true, already: false, id: r.id, kind: r.kind, rule, tag, was: r.not_applied_reason, day_ballot: r.day_ballot, new_num: r.new_num ?? null };

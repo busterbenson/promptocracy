@@ -85,6 +85,9 @@ try {
   check("a proposal that does not exist is refused", none.status === 409 && /does not exist/.test(none.data.problems[0]), J(none.data));
   const unknown = await mod("POST", "landed", body({ rule: "999", apply: true }));
   check("a rule number that is not in the live rules is refused (409), nothing written", unknown.status === 409 && /rule 999 is not in the game's rules/.test(unknown.data.problems[0]) && prop(51).status === "not_applied" && events().length === 0, J(unknown.data));
+  const wrongRule = await mod("POST", "landed", body({ numbers: [55], rule: "404", apply: true }));
+  check("a change to an existing rule can only land in that rule (P55 changed clause 402.1, not rule 404): refused, nothing written", wrongRule.status === 409 && /changed clause 402\.1, so it landed in rule 402, not rule 404/.test(wrongRule.data.problems[0]) && prop(55).status === "not_applied" && events().length === 0, J(wrongRule.data));
+  check("a plain multi-sentence reason keeps its sentences; only the advice goes", plainReason("it hit rule 3. Rule 4 prevails. " + SUGG) === "it hit rule 3. Rule 4 prevails");
   const mixed = await mod("POST", "landed", body({ numbers: [51, 56], apply: true }));
   check("all or none: one that cannot land refuses the whole call", mixed.status === 409 && prop(51).status === "not_applied" && events().length === 0, J(mixed.data));
   const dryBad = await mod("POST", "landed", body({ numbers: [56] }));
