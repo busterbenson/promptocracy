@@ -398,15 +398,19 @@ export const landed = async (ctx: Ctx) => {
   const bad = plan.items.filter((i: any) => !i.ok);
   if (bad.length) return json({ error: "Nothing was landed.", problems: bad.map((i: any) => i.why), applied: false, ...plan }, 409);
   const now = nowIso(await clockNow(env)), stmts: any[] = [];
-  for (const i of plan.items.filter((x: any) => !x.already) as any[]) {
+  // All or none even against a racing call (a carry that moved one of them back to passed after the plan): every write below also requires that none of the planned
+  // proposals has left not_applied/enacted, so one that moved stops the others' writes too, and the check after the batch then reports it.
+  const toLand = (plan.items as any[]).filter((x) => !x.already), allIds = toLand.map((x) => x.id);
+  const noneMoved = `NOT EXISTS (SELECT 1 FROM proposals m WHERE m.game_id = ? AND m.id IN (${allIds.map(() => "?").join(",")}) AND m.status NOT IN ('not_applied', 'enacted'))`;
+  for (const i of toLand) {
     // enacted, nothing else: the reason, decided_at (the night it was sent back, so the rule's age is that night's) and ballot day stay. Guarded by its status, so a second
     // call or a racing one changes nothing. A new rule (add, move) takes the number it landed as; rev counts it as enactment does.
     stmts.push(env.DB.prepare(
       `UPDATE proposals SET status = 'enacted', fixes = NULL${i.kind === "add" || i.kind === "move" ? ", new_num = ?" : ""},
          rev = 1 + (SELECT COUNT(*) FROM proposals e WHERE e.game_id = proposals.game_id AND e.status = 'enacted' AND e.kind != 'action'
            AND CAST(CASE WHEN e.kind = 'add' THEN e.new_num ELSE e.target END AS INTEGER) = CAST(CASE WHEN proposals.kind = 'add' THEN ? ELSE proposals.target END AS INTEGER))
-       WHERE id = ? AND game_id = ? AND status = 'not_applied'`,
-    ).bind(...(i.kind === "add" || i.kind === "move" ? [i.rule] : []), i.rule, i.id, game.id));
+       WHERE id = ? AND game_id = ? AND status = 'not_applied' AND ${noneMoved}`,
+    ).bind(...(i.kind === "add" || i.kind === "move" ? [i.rule] : []), i.rule, i.id, game.id, game.id, ...allIds));
     // The History line, once per proposal (the guard: it is enacted now and has no landing line yet).
     stmts.push(env.DB.prepare(
       `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id)

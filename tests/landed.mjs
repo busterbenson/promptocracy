@@ -61,6 +61,8 @@ try {
   INS(57, "Ada", "amend", "402.1", null, "failed");
   INS(58, "Bo", "amend", "402.1", null, "enacted");
   INS(59, "Ada", "commission", "", null, "approved");
+  INS(60, "Ada", "add", "400", "110", "not_applied", REASON);
+  INS(61, "Bo", "add", "400", "112", "not_applied", REASON);
   const prop = (n) => d1(state, `SELECT number, status, new_num, rev, decided_at, commit_sha, apply_seq, not_applied_reason FROM proposals WHERE game_id = '${gid}' AND number = ${n}`)[0];
   const events = () => d1(state, `SELECT kind, text, day, phase, player_id, template, args FROM events WHERE game_id = '${gid}' AND kind = 'proposal_landed' ORDER BY id`);
   const bells = () => d1(state, `SELECT id, kind, body, player_id FROM notifications WHERE game_id = '${gid}' AND id LIKE 'landed-%' ORDER BY id`);
@@ -146,6 +148,9 @@ try {
   check("--apply writes it (exit 0): P54 is enacted with its own History line", cliApply.status === 0 && /landed: P54/.test(cliApply.stdout) && prop(54).status === "enacted" && prop(54).new_num === "404" && events().length === 2, cliApply.stdout + cliApply.stderr);
   const cliRefused = spawnSync("node", [...args, "--apply"], { cwd: ROOT, encoding: "utf8", env });
   check("the same --apply again is a no-op that says so (exit 0), nothing more written", cliRefused.status === 0 && events().length === 2 && bells().length === 4, cliRefused.stdout + cliRefused.stderr);
+  console.log("two at once: all or none");
+  const two = await mod("POST", "landed", body({ numbers: [60, 61], rule: "403", apply: true }));
+  check("a batch of two lands both (each guarded by the other not having moved), one line and one bell per player each", two.status === 200 && prop(60).status === "enacted" && prop(61).status === "enacted" && events().length === 4 && bells().length === 8, J([two.data, events().length, bells().length]));
 } catch (e) {
   fail++; console.log("  FAIL  harness:", e?.stack || e);
   if (srv) console.log(srv.log().slice(-3000));
