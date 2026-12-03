@@ -6,8 +6,12 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { RESULT_FILE, ROOT, commitRuleHistory, git } from "./process-day.mjs";
-import { simNight, stateFromPages } from "./night-sim.mjs";
+import { RESULT_FILE, ROOT, checkGame, commitRuleHistory, git } from "./process-day.mjs";
+import { checkTree } from "../scripts/bundle-games.mjs";
+import { makersOf, ownAttrProblems } from "../src/lib/catalog.js";
+import { actionVerdict, nightStateFor, simActions, simNight, stateFromModerator, stateFromPages } from "./night-sim.mjs";
+import { BOARD_KEYS, LIGHT_KEYS } from "./sim-contexts.mjs";
+import { waitsFor } from "./supervisor.mjs";
 import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps, verify } from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
 import { DEADLINE_REASON } from "../src/lib/votes.js";
@@ -460,6 +464,148 @@ await run("units", async () => {
   })());
   check("nightItems: reads the moderator's log", nightItems(join(TMP, "nope.jsonl"), "2026").items.length === 0);
   check("reportText: a quiet green night", /Nothing failed/.test(reportText("g", 4, { closed: "the day closed", verify: { live: true, items: [] } })));
+});
+
+// ---- PR B: the cases the first supervisor left open ------------------------------------------------------------------
+// The stinky shape (Rickshaw W5, day 5): a commission makes a rule that acts on entries marked with a yes/no attribute, makes the entry, and leaves the mark unset.
+const WARM_ATTR = 'export const attributes = [\n  { key: "warm", type: "yesno", kinds: ["tile"], missing: "No", meaning: "A piece standing on it is the first to be warmed at night (710.2)." },\n];\n\nexport default defineRule({';
+const withTile = (attrs, by = "W30") => (s) => `${JSON.stringify([...JSON.parse(s).filter((e) => e.id !== "T1"), { id: "T1", name: "Hearth", kind: "tile", attrs, flavor: {}, madeBy: by, day: 3 }], null, 1)}\n`;
+await run("stinky shape: a commission's own entry leaves its rule's attribute unset", async () => {
+  const g = scratch("stinky");
+  edit(g.dir, "rules/710.ts", (s) => s.replace("export default defineRule({", WARM_ATTR));
+  edit(g.dir, "catalog.json", withTile({}));
+  const bad = checkGame(g.dir, "W30", { by: "W30" });
+  check("stinky shape: the night's check of the commission FAILS, naming the rule, the entry and the attribute (it goes to the build's fix round, not into the game)",
+    !bad.ok && /W30 made rule 710 and the tile Hearth \(T1\)/.test(bad.out) && /"warm": true/.test(bad.out), bad.out);
+  check("stinky shape: checked as someone else's work (no link between the rule and the entry) it is not a failure: a rule may wait for entries nobody has made yet (703.4)", checkGame(g.dir, "W31").ok, checkGame(g.dir, "W31").out);
+  edit(g.dir, "catalog.json", withTile({ warm: true }));
+  const good = checkGame(g.dir, "W30", { by: "W30" });
+  check("stinky shape: with the mark set the same check passes", good.ok, good.out);
+  edit(g.dir, "catalog.json", withTile({ warm: false }));
+  check("stinky shape: an entry that says no has decided, and passes", checkGame(g.dir, "W30", { by: "W30" }).ok);
+  // The bundler (the deploy's build) knows who made a rule from the committed rule history.
+  edit(g.dir, "catalog.json", withTile({}));
+  writeFileSync(join(g.dir, "rules-history.json"), JSON.stringify({ version: 1, rules_sha: null, commits: 1, rules: { 710: [{ rev: 1, kind: "added", source: "ticket", n: "W30", day: 3 }] } }));
+  let nb = 0;
+  const bundler = () => {   // the bundler takes a game's folder as a tag gives it: no .git
+    const copy = join(TMP, `stinky-bundle-${++nb}`);
+    cpSync(g.dir, copy, { recursive: true, filter: (src) => !src.endsWith("/.git") });
+    try { checkTree(copy, "warmed", { skipTests: true, started: true }); return null; } catch (e) { return String(e.message); }
+  };
+  check("stinky shape: the bundler refuses the game when the rule history says the same commission made the rule and the entry", /W30 made rule 710 and the tile Hearth \(T1\)/.test(bundler() ?? ""), bundler());
+  edit(g.dir, "catalog.json", withTile({}, "W31"));
+  check("stinky shape: the bundler passes an unmarked entry another commission made", bundler() === null, bundler());
+  const reg = { warm: { key: "warm", type: "yesno", kinds: ["tile"], missing: "No", rule: 710 } }, T = (attrs, by = "W30") => ({ id: "T1", name: "Hearth", kind: "tile", attrs, madeBy: by });
+  check("ownAttrProblems: unset fails; yes, an explicit no, another maker, another kind, a default of yes, an attribute whose unset means Yes (or does not say), and a commission with one marked and one unmarked entry all pass",
+    ownAttrProblems(reg, [T({})], { 710: ["W30"] }).length === 1 && !ownAttrProblems(reg, [T({ warm: true })], { 710: ["W30"] }).length && !ownAttrProblems(reg, [T({ warm: false })], { 710: ["W30"] }).length
+    && !ownAttrProblems(reg, [T({}, "W31")], { 710: ["W30"] }).length && !ownAttrProblems(reg, [{ ...T({}), kind: "item" }], { 710: ["W30"] }).length && !ownAttrProblems({ warm: { ...reg.warm, default: true } }, [T({})], { 710: ["W30"] }).length && !ownAttrProblems({ warm: { ...reg.warm, missing: "Yes" } }, [T({})], { 710: ["W30"] }).length && !ownAttrProblems({ warm: { ...reg.warm, missing: undefined } }, [T({})], { 710: ["W30"] }).length
+    && !ownAttrProblems(reg, [T({}), { ...T({ warm: true }), id: "T2", name: "Stove" }], { 710: ["W30"] }).length);
+  check("makersOf: who made or changed each rule, from the rule history", JSON.stringify(makersOf({ rules: { 507: [{ n: "W5" }, { n: "P40" }, { n: "W5" }], 101: [{ n: null }] } })) === '{"507":["W5","P40"]}');
+});
+
+// The exact night state: what only the database holds (who left which tile today ...) reaches the simulation through the moderator's read-only route.
+const LEFT_710 = "    if ((ctx.leftToday ?? []).length) throw new Error(\"a piece left a tile today\");   // INJECTED: fails only on a day somebody moved\n" + GOOD_710;
+await run("exact state: a rule that fails only on what the public pages cannot show", async () => {
+  const g = scratch("exact");
+  edit(g.dir, "rules/710.ts", (s) => s.replace(GOOD_710, LEFT_710)); commit(g.dir, "inject");
+  const exact = { ...STATE, source: "moderator", approx: [], leftToday: [{ x: 0, y: 0, z: 0, player: "ana" }], today: { gives: [], pickups: [], moves: [{ player: "ana", from: { x: 0, y: 0, z: 0 } }] }, spells: [], firstFinders: {}, itemNames: {}, granted: [], applied: [], hadEntries: [], nextCreatureId: 7 };
+  const pages = { board: { game: { day: 3 }, pieces: STATE.players.map((p) => ({ name: p.ref, color: { key: p.color }, score: 0, at: { x: p.x, y: p.y, z: p.z }, hearts: p.hearts, state: p.state })), creatures: [], structures: [], tiles: STATE.tiles }, game: { game: { day: 3 }, players: [] }, tickets: { tickets: [] } };
+  const asked = [];
+  const siteWith = (nightState) => async (url, init = {}) => {
+    const path = new URL(url).pathname, json = (body, status = 200) => ({ status, ok: status === 200, json: async () => body });
+    asked.push({ path, auth: init.headers?.authorization ?? null });
+    if (path.endsWith("/api/moderator/night-state")) return nightState ? json(nightState) : json({ error: "Not found." }, 404);
+    for (const k of ["board", "game", "tickets"]) if (path.endsWith(`/api/${k}`)) return json(pages[k]);
+    return json({}, 404);
+  };
+  const pub = await nightStateFor({ api: "http://site.invalid", slug: SLUG, fetchImpl: siteWith(exact) });
+  const missed = detect({ dir: g.dir, state: pub, seeds: SEEDS });
+  check("exact state: with the public pages the fault is MISSED (nobody can see who left a tile), and the state says what it leaves out", missed.problems.length === 0 && pub.source === "public" && pub.approx.some((a) => /leftToday/.test(a)), JSON.stringify(missed.problems));
+  const st = await nightStateFor({ api: "http://site.invalid", slug: SLUG, token: "tok-test", fetchImpl: siteWith(exact) });
+  const caught = detect({ dir: g.dir, state: st, seeds: SEEDS });
+  check("exact state: with the moderator's night state the same fault is CAUGHT before the night, on every seed", caught.problems.length === 1 && caught.problems[0].kind === "night_rule" && caught.problems[0].rule === 710 && caught.problems[0].seeds === SEEDS && st.approx.length === 0, JSON.stringify(caught.problems));
+  check("exact state: the route is asked with the moderator's token, and only GETs are made", asked.some((a) => a.path.endsWith("/night-state") && a.auth === "Bearer tok-test"));
+  const old = await nightStateFor({ api: "http://site.invalid", slug: SLUG, token: "tok-test", fetchImpl: siteWith(null) });
+  check("exact state: a Worker without the route (404) falls back to the public pages, and the state says so", old.source === "public" && /could not be read \(night-state answered 404\)/.test(old.approx[0]), JSON.stringify(old.approx));
+  let threw = null; try { await stateFromModerator({ api: "http://site.invalid", slug: SLUG, token: "t", fetchImpl: async () => ({ status: 200, json: async () => ({ nope: 1 }) }) }); } catch (e) { threw = e.message; }
+  check("exact state: an answer that is not a night state is refused", /did not answer a night state/.test(threw ?? ""));
+  // The supervisor's own dry run uses it: the fault is found and fixed the evening before.
+  git(["push", "-q", "origin", "HEAD:main"], g.dir);
+  mkdirSync(join(g.dir, "..", "state"), { recursive: true });
+  const f = fixer([{ edit: [["rules/710.ts", (s) => s.replace(LEFT_710, GOOD_710)]] }]);
+  const logs = [];
+  const { dryRun } = await import("./supervisor.mjs");
+  const d = await dryRun({ ...base(g, { fetchImpl: siteWith(exact), model: f.model, state: undefined }), now: () => at("21:05") }, 3, (e) => logs.push(e));
+  check("exact state: the evening dry run reads the exact state, finds rule 710 and fixes it", d.found.some((p) => p.rule === 710) && d.fixes.length === 1 && d.ok && d.sim.approx.length === 0, JSON.stringify({ found: d.found, left: d.left, approx: d.sim.approx }));
+});
+
+// Tonight's built entries are placed in the simulation as the night places them (rule 701.5), so a rule that meets the new creature is run against it.
+await run("built tonight: an entry built this day is on the simulated board", async () => {
+  const g = scratch("built");
+  edit(g.dir, "RULES.md", (s) => `${s}\n**701.5** A creature or structure built at night is placed on a free tile that night.\n`);
+  edit(g.dir, "catalog.json", (s) => `${JSON.stringify([...JSON.parse(s), { id: "C3", name: "Newt", kind: "creature", attrs: { temper: "neutral", hearts: 1 }, flavor: {}, madeBy: "W31", day: 3 }], null, 1)}\n`);
+  edit(g.dir, "rules/710.ts", (s) => s.replace(GOOD_710, `    if (ctx.creatures.some((c) => c.entry === "C3")) throw new Error("the Newt is on the board");   // INJECTED: fails only once tonight's creature stands\n${GOOD_710}`));
+  const sim = simNight({ gameDir: g.dir, state: { ...STATE, hadEntries: [] }, seeds: SEEDS });
+  check("built tonight: the entry built this day is placed before the rules run, and the rule that cannot cope with it fails in the simulation (it would have passed on last evening's board)",
+    !sim.fatal && JSON.stringify(sim.placedTonight) === '["C3"]' && sim.rules[710]?.failSeeds.length === SEEDS && /the Newt is on the board/.test(sim.rules[710].fails[0].error), sim.fatal ?? JSON.stringify(sim.rules[710]?.fails));
+  const had = simNight({ gameDir: g.dir, state: { ...STATE, hadEntries: ["C3"] }, seeds: SEEDS });
+  check("built tonight: an entry that has had a row before is not placed again", !had.fatal && had.placedTonight.length === 0 && had.rules[710].failSeeds.length === 0, had.fatal ?? "");
+});
+
+// "Can it fire?" for a rule a player triggers: the actions a player could take are tried against the board, in the contexts the Worker gives each hook.
+const WARM_HOOK = `  /** @rule 710.1 */
+  actionAllowed(ctx, _actor, action) {
+    if (action.kind !== "move" || !action.to) return null;
+    const entry = ctx.catalog.find((e) => e.id === ctx.tiles.get(action.to.x, action.to.y, action.to.z)?.entry);
+    if (!entry || attr(entry, "warm") !== true) return null;
+    return (ctx.leftToday ?? []).some((t) => t.x === action.to.x && t.y === action.to.y && t.z === action.to.z) ? refuse("That tile is still warm: a piece left it today.", 409) : null;
+  },
+  /** @rule 710.1 */
+  postNote(ctx) { return ctx.catalog.some((e) => e.id === "I1") ? null : refuse("There is nothing to write on yet."); },
+`;
+await run("can fire: a rule a player triggers is tried against the board", async () => {
+  // The simulation's contexts are the Worker's: the option keys of lightContext and boardContext in src/engine/host.ts, read from its source.
+  const hostSrc = readFileSync(join(ROOT, "src", "engine", "host.ts"), "utf8");
+  const ctxKeys = (fn) => {
+    const from = hostSrc.indexOf("makeContext({", hostSrc.indexOf(`function ${fn}(`)) + "makeContext({".length, parts = [];
+    let depth = 0, cur = "";
+    for (let k = from; k < hostSrc.length; k++) { const c = hostSrc[k]; if ("([{".includes(c)) depth++; if (")]}".includes(c)) { if (depth === 0) break; depth--; } if (c === "," && depth === 0) { parts.push(cur); cur = ""; } else cur += c; }
+    return [...parts, cur].map((x) => x.trim()).filter(Boolean).flatMap((x) => (x === "...book" ? ["firstFinders", "itemNames", "spells"] : [/^([A-Za-z]+)/.exec(x)[1]])).sort().join();
+  };
+  check("can fire: the light context the simulation builds has the Worker's keys (host.ts lightContext), the catalog among them", ctxKeys("lightContext") === [...LIGHT_KEYS].sort().join() && LIGHT_KEYS.includes("catalog"), ctxKeys("lightContext"));
+  check("can fire: the board context the simulation builds has the Worker's keys (host.ts boardContext)", ctxKeys("boardContext") === [...BOARD_KEYS].sort().join(), ctxKeys("boardContext"));
+
+  const g = scratch("canfire");
+  edit(g.dir, "rules/710.ts", (s) => s.replace('import { defineRule, effects } from "promptocracy/engine";', 'import { attr, defineRule, effects, refuse } from "promptocracy/engine";').replace("export default defineRule({", WARM_ATTR).replace("  /** @rule 710.1 */\n  afterAction", `${WARM_HOOK}  /** @rule 710.1 */\n  afterAction`));
+  const board = { ...STATE, tiles: STATE.tiles.map((t) => (t.x === 1 && t.y === 0 ? { ...t, entry: "T1" } : t)) };
+  // The stinky shape, live: the tile is on the board and the rule is in the game, but the entry was left unmarked.
+  edit(g.dir, "catalog.json", withTile({}));
+  const off = simActions({ gameDir: g.dir, state: board, rules: [710] });
+  const vOff = actionVerdict({ hooks: { actionAllowed: off.rules?.[710]?.hooks.actionAllowed } }, off.trials);
+  check("can fire: with the entry unmarked, no move a player could make (onto the tile, right after leaving it) makes the rule refuse: NOT seen to fire", !off.fatal && off.rules[710].hooks.actionAllowed.tried > 0 && off.rules[710].hooks.actionAllowed.refused === 0 && vOff.fires === null && /not seen/.test(vOff.line), off.fatal ?? vOff.line);
+  edit(g.dir, "catalog.json", withTile({ warm: true }));
+  const on = simActions({ gameDir: g.dir, state: board, rules: [710] });
+  const vOn = actionVerdict({ hooks: { actionAllowed: on.rules?.[710]?.hooks.actionAllowed } }, on.trials);
+  check("can fire: with the entry marked, leaving the tile and trying onto it the same day is refused by the rule, in its own words", !on.fatal && vOn.fires === true && /moves onto 1,0,0 \(T1\) right after a piece left that tile today, its actionAllowed hook refused \("That tile is still warm/.test(vOn.line), on.fatal ?? vOn.line);
+  check("can fire: the same move without leaving the tile first is not refused (the refusal is the trigger's, not the tile's)", on.rules[710].hooks.actionAllowed.refused > 0 && on.rules[710].hooks.actionAllowed.refused < on.rules[710].hooks.actionAllowed.tried / 2);
+  check("can fire: a move heals (afterAction acted) and a note is allowed in the light context, which carries the catalog", on.rules[710].hooks.afterAction.acted > 0 && on.rules[710].hooks.postNote.allowed > 0 && /afterAction hook acted/.test(actionVerdict(on.rules[710]).line), JSON.stringify(on.rules[710].hooks.postNote));
+  check("can fire: only the rules asked for are tried", Object.keys(on.rules).join() === "710");
+  // A hook that throws on an action a player could take is a NO.
+  edit(g.dir, "rules/710.ts", (s) => s.replace("    if (action.kind !== \"move\" || !action.to) return null;", "    if (action.kind === \"vote\") return ctx.nobody.here;   // INJECTED: throws for a vote\n    if (action.kind !== \"move\" || !action.to) return null;"));
+  const thrown = actionVerdict(simActions({ gameDir: g.dir, state: board, rules: [710] }).rules[710]);
+  check("can fire: a hook that throws on an action a player could take is reported as NO, with the action and the error", thrown.fires === false && /NO: its actionAllowed hook throws when ana asks to vote/.test(thrown.line), thrown.line);
+  check("waitsFor: a rule that names an entry by a commission that has no such entry yet is said to wait for it", waitsFor('const f = entryMadeBy(ctx.catalog, "W16", "item"), g = entryMadeBy(ctx.catalog, "W4", "item");', [{ id: "I1", kind: "item", madeBy: "W4" }]).join() === "W16's item");
+  // In the morning's verification: the night's rule is reported by what the simulation saw.
+  edit(g.dir, "rules/710.ts", (s) => s.replace("    if (action.kind === \"vote\") return ctx.nobody.here;   // INJECTED: throws for a vote\n", ""));
+  edit(g.dir, "catalog.json", withTile({}));
+  commit(g.dir, "W30: the warm tile"); git(["push", "-q", "origin", "HEAD:main"], g.dir);
+  const s = site({}, { rules: readFileSync(join(g.dir, "RULES.md"), "utf8") });
+  const v = await verify({ ...base(g, { fetchImpl: s.fetchImpl, state: board }), now: () => at("06:10") }, 3, [{ id: "W30", applied: true, rules: [710, 711] }], () => {});
+  const r710 = v.items[0].rules.find((r) => r.rule === 710), r711 = v.items[0].rules.find((r) => r.rule === 711);
+  check("can fire: verify reports a rule with a night hook and action hooks by both, and names the unset mark", /^yes: its night hook acted/.test(r710.fires) && /afterAction hook acted/.test(r710.on_action) && r710.inert?.join() === "warm", JSON.stringify(r710));
+  check("can fire: verify no longer says 'not simulated' for a rule that acts on a player's action", !/not simulated/.test(r711.fires) && /^(yes|not seen|NO)/.test(r711.fires), JSON.stringify(r711));
+  const text = reportText(SLUG, 3, { closed: "the day closed", verify: v });
+  check("can fire: the morning report carries the action verdict and the mark that is missing", /on a player's action: yes: when ana moves/.test(text) && /NOTHING TO ACT ON: no catalog entry is marked warm/.test(text), text);
 });
 
 console.log(`\nsupervisor: ${pass} passed, ${fail} failed`);

@@ -45,7 +45,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { ENGINE_VERSION } from "../src/engine/api.js";
 import { checkFileClaims, claimMap, hookClaimProblems, knownNumbers, worksWith } from "../src/engine/claims.js";
 import { catalogClaimProblems } from "../src/engine/catalog-claims.js";
-import { buildRegistry, readCatalog } from "../src/lib/catalog.js";
+import { buildRegistry, makersOf, ownAttrProblems, readCatalog } from "../src/lib/catalog.js";
 import { lintModule } from "../src/engine/lint.js";
 import { checkRulebook } from "../src/engine/rulesmd.js";
 import { validateSettings } from "../src/lib/settings.js";
@@ -182,7 +182,7 @@ export function assertNoLinks(dir, label, tally = { files: 0, bytes: 0 }) {
 const readJson = (p, what) => { try { return JSON.parse(readFileSync(p, "utf8")); } catch (e) { fail(`${what} is missing or is not valid JSON (${e.message})`); } };
 
 // `started`: a night has been processed (the tag is day-1 or later), so a repealed clause may leave a gap in its rule (rule 109.1).
-export function checkTree(dirIn, label, { starter = false, skipTests = false, started = false } = {}) {
+export function checkTree(dirIn, label, { starter = false, skipTests = false, started = false, makers = {} } = {}) {
   const dir = realpathSync(dirIn); // the permission model compares real paths (macOS /var is /private/var)
   assertNoLinks(dir, label);
   if (!starter) {
@@ -246,6 +246,12 @@ export function checkTree(dirIn, label, { starter = false, skipTests = false, st
   const catalogPath = join(dir, "catalog.json");
   const read = readCatalog(existsSync(catalogPath) ? readJson(catalogPath, `${label}: catalog.json`) : [], built);
   if ("errors" in read) fail(`${label}: ${read.errors.join("\n  ")}`);
+  // An entry its own rule can never act on (the stinky shape, src/lib/catalog.js ownAttrProblems). Who made each rule: the committed rule history, and `makers` for what
+  // the history cannot hold yet (the moderator's night checks a proposal or a commission before its commit exists: {rule: ["W5"]}).
+  const by = makersOf(readHistory(existsSync(join(dir, HISTORY_FILE)) ? readFileSync(join(dir, HISTORY_FILE), "utf8") : ""));
+  for (const [n, list] of Object.entries(makers)) by[n] = [...new Set([...(by[n] ?? []), ...list])];
+  const own = ownAttrProblems(built.registry, read.entries, by);
+  if (own.length) fail(`${label}: ${own.join("\n  ")}`);
 
   let testSummary = "skipped";
   if (!skipTests) {
@@ -363,7 +369,7 @@ export function bundleGames(env = process.env) {
         if (!REPO.test(g?.repo ?? "") || g.repo.includes("..")) fail(`manifest repo for ${slug} must look like owner/name`);
         if (g.ruleHistory !== undefined && g.ruleHistory !== "required") fail(`manifest ${slug}: ruleHistory may only be "required", not ${JSON.stringify(g.ruleHistory)}`);
         const f = fetchGame(slug, g.repo, base, work);
-        const c = checkTree(f.dir, `${slug} (${g.repo} ${f.tag})`, { skipTests, started: f.day >= 1 });
+        const c = checkTree(f.dir, `${slug} (${g.repo} ${f.tag})`, { skipTests, started: f.day >= 1, makers: makersOf(f.history?.doc) });
         const ruleHistory = settleRuleHistory({ label: `${slug} (${g.repo} ${f.tag})`, dir: f.dir, generated: f.history, required: g.ruleHistory === "required", warn: env.RULE_HISTORY_CHECK === "warn", log });
         if (!existsSync(join(f.dir, HISTORY_FILE))) log(`${slug}: no ${HISTORY_FILE} committed at ${f.tag}; bundling the history RULES.md's git log gives (${Object.keys(ruleHistory.rules).length} rules)`);
         entries.push({ slug, repo: g.repo, tag: f.tag, day: f.day, sha: f.sha, dir: f.dir, ...c, ruleHistory });

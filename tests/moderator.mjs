@@ -74,6 +74,15 @@ try {
   check("pending: day 2's job with its passed proposals in the order rule 107 gives (P1, P2), each with its draft, who drafted it and budget", pend.data.job?.day === 2 && pend.data.job.status === "processing" && J(pend.data.job.passed.map((p) => p.number)) === J([p1, p2]) && pend.data.job.passed[0].words === "words of P1" && pend.data.job.passed[0].budget_minutes === 20 && pend.data.job.deadline_at === d2.deadline_at && pend.data.job.passed[0].player.name === "Ana" && pend.data.job.passed.every((p) => p.drafted_by === "model"), J(pend.data.job));
   check("pending carries the count of rulings owed (none yet), and the rulings routes need the token", idle.data.rulings_owed === 0 && pend.data.rulings_owed === 0 && (await mod("GET", "rulings", null, null)).status === 401 && (await mod("POST", "escalations/1/ruled", { body: "x", path: "rulings/1-1.md" }, null)).status === 401);
   check("pending never shows an email or a player id", !/@example\.com/.test(J(pend.data)) && !J(pend.data).includes(id.Ana));
+  // The night state for the moderator's simulation (reads only): what night 2's board would read now, from the same loader the night uses.
+  const ns = await mod("GET", "night-state");
+  const dbPlayers = d1(state, `SELECT id, x, y, hearts FROM players WHERE game_id = '${gid}' ORDER BY id`), dbTiles = d1(state, `SELECT COUNT(*) AS n FROM tiles WHERE game_id = '${gid}'`)[0].n;
+  check("night-state needs the token (401 without), and answers the open day's state: every player by id with place and hearts, every charted tile, today's departures and gives, spells, first finders, once-grants, tonight's enacted proposals",
+    (await mod("GET", "night-state", null, null)).status === 401 && ns.status === 200 && ns.data.source === "moderator" && ns.data.day === 2 && J(ns.data.approx) === "[]"
+    && J([...ns.data.players].sort((a, b) => (a.ref < b.ref ? -1 : 1)).map((p) => [p.ref, p.x, p.y, p.hearts])) === J(dbPlayers.map((p) => [p.id, p.x, p.y, p.hearts ?? 3])) && ns.data.tiles.length === dbTiles
+    && ["creatures", "structures", "leftToday", "spells", "granted", "applied", "hadEntries"].every((k) => Array.isArray(ns.data[k])) && ["gives", "pickups", "moves"].every((k) => Array.isArray(ns.data.today?.[k]))
+    && typeof ns.data.firstFinders === "object" && typeof ns.data.itemNames === "object" && Number.isInteger(ns.data.nextCreatureId), J(ns.data).slice(0, 600));
+  check("night-state never shows an email or a name", !/@example\.com/.test(J(ns.data)) && !/"Ana"|"Bo"/.test(J(ns.data)));
   const bad1 = await mod("POST", "days/2/claim", { sha: SHA1, outcomes: [{ number: p1, applied: true, commit: SHA1 }] });
   const bad2 = await mod("POST", "days/2/claim", { sha: "nope", outcomes: [] });
   const bad3 = await mod("POST", "days/2/claim", { sha: SHA1, outcomes: [{ number: p1, applied: true, commit: SHA1 }, { number: p2, applied: false, reason: "" }] });

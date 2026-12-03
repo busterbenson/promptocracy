@@ -23,7 +23,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { RESULT_FILE, ROOT, changedPaths, checkGame, commitRuleHistory, discard, fence, git, modelCopy, runModel, sections, syncBack, triggerDeploy } from "./process-day.mjs";
-import { simNight, simSummary, stateFromPublic } from "./night-sim.mjs";
+import { actionVerdict, nightStateFor, simActions, simNight, simSummary, stateFromPublic } from "./night-sim.mjs";
 import { HISTORY_FILE, generateRuleHistory } from "../scripts/rule-history.mjs";
 import { NIGHT_EFFECTS } from "../src/engine/hooks.js";
 import { DEADLINE_REASON } from "../src/lib/votes.js";
@@ -225,10 +225,10 @@ export async function fixLoop({ dir, state, seeds = SEEDS, label, model, claude,
  * @rule 107.4
  */
 export const PRE_CLAIM_MIN_LEFT_MS = 12 * 60_000;
-export function preClaimWith({ api, slug, fetchImpl, state: fixed, seeds = SEEDS, model, claude, fix = true }) {
+export function preClaimWith({ api, slug, token, fetchImpl, state: fixed, seeds = SEEDS, model, claude, fix = true }) {
   return async ({ dir, day, left, log }) => {
     if (left() < PRE_CLAIM_MIN_LEFT_MS) return { skipped: "no time left before the claim", fixes: [], left: [] };
-    const state = fixed ?? await stateFromPublic({ api, slug, fetchImpl });
+    const state = fixed ?? await nightStateFor({ api, slug, token, fetchImpl });
     const t0 = Date.now();
     // `fix: false` (a game whose supervisor may not publish): a fix here would go out with the night's own push, so nothing is fixed: the problems are found, logged
     // and reported, and the clone is left as it was.
@@ -310,7 +310,7 @@ export async function dryRun(opts, n, log) {
   const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
   try {
     const dir = cloneGame(opts, work);
-    const state = opts.state ?? await stateFromPublic({ api: opts.api, slug: opts.slug, fetchImpl: opts.fetchImpl });
+    const state = opts.state ?? await nightStateFor({ api: opts.api, slug: opts.slug, token: opts.token, fetchImpl: opts.fetchImpl });
     const base = git(["rev-parse", "HEAD"], dir).trim();
     const r = await fixLoop({ dir, state, seeds: opts.seeds ?? SEEDS, label: `before night ${n}`, model: opts.model, claude: opts.claude, log, until: opts.fixUntil ?? Infinity, now: opts.now, ...(Number.isFinite(opts.fixUntil) ? { budgetMs: FIX_MIN * 60_000 } : {}) });
     let pub = null, patch = null;
@@ -331,7 +331,7 @@ export async function boardFix(opts, n, error, log) {
   const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
   try {
     const dir = cloneGame(opts, work);
-    const state = opts.state ?? await stateFromPublic({ api: opts.api, slug: opts.slug, fetchImpl: opts.fetchImpl });
+    const state = opts.state ?? await nightStateFor({ api: opts.api, slug: opts.slug, token: opts.token, fetchImpl: opts.fetchImpl });
     const base = git(["rev-parse", "HEAD"], dir).trim();
     const before = simNight({ gameDir: dir, state, seeds: opts.seeds ?? SEEDS });
     const rule = Number(m[1]);
@@ -351,13 +351,13 @@ export async function boardFix(opts, n, error, log) {
 /**
  * After the night: is each proposal and ticket of it in the game, and can it fire? Per item: applied (the moderator's own log), live (the rulebook the site serves is the
  * head's, and holds the rule), wired (its module has hooks; the attributes it defines are carried by some entry), fires (its night hook did something on the live board in
- * at least one simulated night). An action rule's trigger is not simulated yet: it says so. @rule 107.8
+ * at least one simulated night; for a rule a player triggers, some action a player could take on the live board made its hook refuse, allow or act: simActions). @rule 107.8
  */
 export async function verify(opts, n, items, log) {
   const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
   try {
     const dir = cloneGame(opts, work);
-    const state = opts.state ?? await stateFromPublic({ api: opts.api, slug: opts.slug, fetchImpl: opts.fetchImpl });
+    const state = opts.state ?? await nightStateFor({ api: opts.api, slug: opts.slug, token: opts.token, fetchImpl: opts.fetchImpl });
     const sim = simNight({ gameDir: dir, state, seeds: opts.seeds ?? SEEDS });
     const chk = checkGame(dir, "verify");
     const md = readFileSync(join(dir, "RULES.md"), "utf8"), secs = sections(md);
@@ -367,6 +367,10 @@ export async function verify(opts, n, items, log) {
     const servedSecs = served !== null ? sections(served) : null;
     let catalog = [];
     try { catalog = JSON.parse(readFileSync(join(dir, "catalog.json"), "utf8")); } catch { /* no catalog */ }
+    // The rules a player triggers: every action a player could take on the live board is tried on each of the night's rules that has an action hook (simActions).
+    const wanted = [...new Set(items.flatMap((it) => it.rules ?? []))];
+    const acts = wanted.length ? simActions({ gameDir: dir, state, rules: wanted }) : { rules: {}, trials: 0 };
+    if (acts.fatal) log({ event: "action_sim_failed", day: n, error: clip(acts.fatal, 300) });
     const out = [];
     for (const it of items) {
       const v = { id: it.id, applied: !!it.applied, ...(it.reason ? { reason: it.reason } : {}), rules: [] };
@@ -377,9 +381,14 @@ export async function verify(opts, n, items, log) {
         if (src) {
           const inert = inertFlags(src, catalog);
           if (inert.length) r.inert = inert;
+          const waits = waitsFor(src, catalog);
+          if (waits.length) r.waits = waits;
+          const act = acts.rules?.[rule] ? actionVerdict(acts.rules[rule], acts.trials) : null;
           const s = sim.rules?.[rule];
           if (s) { r.night = { fails: s.failSeeds.length, effects: s.effects }; r.fires = s.failSeeds.length === 0 && Object.keys(s.effects).length > 0 ? "yes: its night hook acted on the live board in simulation" : s.failSeeds.length ? "NO: its night hook fails" : "not seen: its night hook did nothing on the live board in any simulated night"; }
-          else r.fires = "not simulated: it acts on a player's action, and action triggers are not simulated yet";
+          else r.fires = act ? act.line : acts.fatal ? "not simulated: the action simulation did not run" : "not seen: the module has no night hook and no action hook the simulation knows";
+          // A rule with both a night hook and action hooks: the night's answer is `fires`, the actions' is beside it.
+          if (s && act) r.on_action = act.line;
         } else r.fires = "nothing to fire: the rule is text only";
         v.rules.push(r);
       }
@@ -397,6 +406,15 @@ export async function verify(opts, n, items, log) {
 export function inertFlags(src, catalog) {
   const keys = [...String(src).matchAll(/\{\s*key:\s*"([A-Za-z0-9_.-]+)",\s*type:\s*"yesno"[^}]*?missing:\s*"No"/g)].map((m) => m[1]);
   return [...new Set(keys)].filter((k) => !catalog.some((e) => e?.attrs?.[k] === true));
+}
+
+/**
+ * The commissions a rule's code names an entry by (entryMadeBy(ctx.catalog, "W16", "item"), rule 703.4) that have no such entry in the catalog: the rule does nothing
+ * until it is built. ["W16's item", ...] @rule 703.4
+ */
+export function waitsFor(src, catalog) {
+  const named = [...String(src).matchAll(/entryMadeBy\(\s*[A-Za-z0-9_.]+\s*,\s*"([PW]\d{1,6})"\s*,\s*"([a-z]+)"/g)].map((m) => ({ by: m[1], kind: m[2] }));
+  return [...new Set(named.filter((x) => !catalog.some((e) => e?.madeBy === x.by && e?.kind === x.kind)).map((x) => `${x.by}'s ${x.kind}`))];
 }
 
 /** What the moderator's own night log says it did on night `n` (applied, not applied, built), with the rules each touched. @rule 107.8 */
@@ -455,7 +473,7 @@ export function reportText(slug, n, night, gaps = []) {
     L.push("", "## Each proposal and commission");
     for (const it of items) {
       if (!it.applied) { L.push(`- ${it.id}: NOT applied${it.reason ? ` (${clip(it.reason, 160)})` : ""}.${night.carried?.includes(it.id) ? " Carried to tonight (History says so)." : ""}`); continue; }
-      const rs = it.rules.map((r) => `rule ${r.rule}: ${r.live ? "live" : r.in_rulebook ? "in the repo, NOT live on the site" : "not in the rulebook"}; fires: ${r.fires}${r.inert ? `; NOTHING TO ACT ON: no catalog entry is marked ${r.inert.join(", ")}` : ""}`);
+      const rs = it.rules.map((r) => `rule ${r.rule}: ${r.live ? "live" : r.in_rulebook ? "in the repo, NOT live on the site" : "not in the rulebook"}; fires: ${r.fires}${r.on_action ? `; on a player's action: ${r.on_action}` : ""}${r.inert ? `; NOTHING TO ACT ON: no catalog entry is marked ${r.inert.join(", ")}` : ""}${r.waits ? `; WAITS FOR ${r.waits.join(", ")}, not in the catalog` : ""}`);
       L.push(`- ${it.id}: applied. ${rs.length ? rs.join(". ") : "It names no rule module."}`);
     }
   } else L.push("", "No proposals or commissions were applied or built that night.");

@@ -1,5 +1,5 @@
 <!--
-This is a FIXTURE game for the item-grants tests: the starter ruleset plus rule 602 (speed) and rule 708 (a start pack and a daily gift) and rule 709 (a chest and a mirage that leave the board).
+This is a FIXTURE game for the item-grants tests: the starter ruleset plus rule 602 (speed) and rule 708 (a start pack, a daily gift and a nightly mirage) and rule 709 (a chest and a mirage that leave the board).
 A new game copies it to RULES.md in that game's own repo, and from then on only
 that repo's RULES.md counts. This site renders each game's rules from its repo
 (see DESIGN.md), never from this file.
@@ -264,6 +264,8 @@ that a move onto it would chart (rule 504.1) is already charted.
 **708.1** Each player starts with 3 Pinecones (W11). A player who joins gets them as they join; a player already in the game gets them at night, once.
 
 **708.2** At the start of each day, each living player gets 1 Flower (W4).
+
+**708.3** Each night, while a Mirage (W12) is on the board, a second Mirage appears on the first charted tile no structure covers.
 
 ### 709 Treasure [m]
 **709.1** The first living player to step onto a Treasure Chest (W14) takes it off the board and gets 2 Gold coins (W13).

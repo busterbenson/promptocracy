@@ -76,8 +76,14 @@ try {
   const n = lines("structure_removed").at(-1);
   check("its History line is a night line, 'Mirage on <tile> is gone.'", /^Mirage on .+ is gone\.$/.test(n.text) && n.phase === "night" && n.day === 1, J(n));
   check("api/board lists no structure", J(await boardStructures()) === J([]), J(await boardStructures()));
+  // Placed and removed in ONE night (rule 708.3 places a second Mirage while one stands, 709.2 takes every Mirage away): no row is kept, and History tells both, in order.
+  const night = d1(state, `SELECT kind, text FROM events WHERE game_id = '${gid}' AND phase = 'night' AND day = 1 AND kind IN ('placed', 'structure_removed') ORDER BY night_seq, id`);
+  const placedAt = /^Mirage was placed at (.+)\.$/.exec(night.find((e) => e.kind === "placed")?.text ?? "")?.[1];
+  check("a Mirage placed and taken away in the same night leaves both History lines, the placing first: 'Mirage was placed at <tile>.' then 'Mirage on <tile> is gone.'",
+    !!placedAt && night.filter((e) => e.kind === "placed").length === 1 && night.findIndex((e) => e.kind === "placed") < night.findIndex((e) => e.text === `Mirage on ${placedAt} is gone.`), J(night));
+  check("and it never got a row: the structures table still holds the three that were laid", rows().length === 3, J(rows()));
   await cron();
-  check("a second cron changes nothing: still three removal lines", lines("structure_removed").length === 3);
+  check("a second cron changes nothing: still four removal lines and one placing", lines("structure_removed").length === 4 && lines("placed").length === 1);
 } catch (e) {
   fail++;
   console.log("  FAIL  harness error:", e?.stack || e);

@@ -137,10 +137,14 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           break;
         }
         case "remove": {
-          // A structure leaves the board (rule 701.5); a later rule's ctx no longer shows it. One placed earlier tonight has no row: its place op is dropped, so nothing is written for it.
+          // A structure leaves the board (rule 701.5); a later rule's ctx no longer shows it. One placed earlier tonight has no row and gets none: its place op is marked
+          // `gone` and its remove op is `fresh`, so the host writes no row for either, and History still tells both (night 8's Mole Holes were placed and taken away in
+          // one night and left no trace, 2026-12-02).
           const o = removeOp(e, S);
+          // The place op is REPLACED, never changed in place: a snapshot (`save`) shares the op objects, so a rule that removes and then fails must leave it as it was.
           const at = o.fresh ? ops.findIndex((x) => x.op === "place" && x.tmp === o.structure) : -1;
-          if (at >= 0) ops.splice(at, 1); else ops.push(o);
+          if (at >= 0) ops[at] = { ...ops[at], gone: true };
+          ops.push(o);
           break;
         }
         case "step": {

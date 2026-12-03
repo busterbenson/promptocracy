@@ -324,6 +324,43 @@ export function readCatalog(raw, ctx = {}) {
   return errors.length ? { errors } : { entries };
 }
 
+// ---- an entry its own rule cannot act on ---------------------------------------------------------------------------------
+/**
+ * Who made or changed each rule, from a rule history document (rules-history.json): {rule number: ["W5", "P28", ...]}. @rule 703.1
+ */
+export function makersOf(history) {
+  const out = {};
+  for (const [n, revs] of Object.entries(history?.rules ?? {})) {
+    const by = [...new Set((Array.isArray(revs) ? revs : []).map((r) => r?.n).filter((x) => /^[PW][1-9]\d{0,5}$/.test(String(x ?? ""))))];
+    if (by.length) out[n] = by;
+  }
+  return out;
+}
+
+/**
+ * The stinky shape (Rickshaw W5, day 5: the commission made rule 507, "a stinky tile can't be moved onto ...", and the tile Stinky Square, and left the tile's `stinky`
+ * unset, so the rule it had just made could never act). A rule defines a yes/no attribute; the same commission or proposal (`makers`: {rule: ["W5"]}) made entries of a
+ * kind the attribute is for; none of them is marked yes and at least one says nothing. The attribute says an entry without it is a No (`missing: "No"`), so the rule is
+ * switched off for exactly what was made with it.
+ * An entry that says `false` has decided, and is left alone. Returns one line per problem. @rule 703.1
+ */
+export function ownAttrProblems(registry = {}, entries = [], makers = {}) {
+  const out = [];
+  for (const def of Object.values(registry)) {
+    // Only an attribute whose own definition says an entry without it is a No (`missing: "No"`): one that reads unset as yes (Rickshaw 520's flashlight) is on by default.
+    if (def.type !== "yesno" || def.default === true || !/^no\b/i.test(String(def.missing ?? ""))) continue;
+    for (const by of makers[def.rule] ?? []) {
+      const mine = entries.filter((e) => e.madeBy === by && def.kinds.includes(e.kind));
+      if (!mine.length || mine.some((e) => e.attrs?.[def.key] === true)) continue;
+      const unset = mine.filter((e) => !Object.hasOwn(e.attrs ?? {}, def.key));
+      if (!unset.length) continue;
+      const names = unset.map((e) => `${e.name} (${e.id})`).join(", ");
+      out.push(`catalog.json: ${by} made rule ${def.rule} and the ${unset[0].kind} ${names}. Rule ${def.rule} acts on a ${def.kinds.join(" or ")} whose "${def.key}" is yes, and ${unset.length > 1 ? "these leave" : "it leaves"} "${def.key}" unset, which means ${def.missing ?? "no"}: the rule could never act on what was made with it. Set "${def.key}": true on the entry the rule is about (or false on one it is not about) (703.1).`);
+    }
+  }
+  return out;
+}
+
 // ---- registry and required lists (from the game's modules) ---------------------------------------------------------------
 /**
  * Checks the attributes the rule modules export and the required lists (rules 703.1, 703.3, 704.1), and builds the registry.
