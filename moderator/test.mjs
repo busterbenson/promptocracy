@@ -1753,6 +1753,24 @@ const mainCatalog = (t, ref = "main") => catalogOn(t.repo.bare, ref);
 }
 });
 
+section("process-day.mjs runs as the entry: its import of supervisor.mjs (which imports it back) does not deadlock", async () => {
+  // Night 9 (2026-12-03): process-day.mjs awaited import("./supervisor.mjs") at top level; supervisor.mjs imports
+  // process-day.mjs, which had not finished evaluating, so Node exited 13 ("unsettled top-level await") with nothing run.
+  // Run the real file as the entry, pointed at a dead API, a game repo that does not exist and a scratch state dir: it must
+  // get past the import and fail on the fetch (exit 1), never 13.
+  const state = mkdtempSync(join(tmpdir(), "pd-entry-"));
+  let code = 0, err = "";
+  try {
+    execFileSync(process.execPath, [join(ROOT, "moderator", "process-day.mjs"), "--slug", "entry-test", "--dry-run", "--no-audit"], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60_000,
+      env: { PATH: process.env.PATH, HOME: state, MODERATOR_STATE_DIR: state, MODERATOR_NOTIFY_DIR: state, PROMPTOCRACY_API: "http://127.0.0.1:9",
+        PROMPTOCRACY_MODERATOR_TOKEN_ENTRY_TEST: "t", PROMPTOCRACY_GAME_REPO_ENTRY_TEST: join(state, "no-such-repo.git") },
+    });
+  } catch (e) { code = e.status ?? -1; err = String(e.stderr ?? ""); }
+  check("process-day.mjs as the entry is not stopped by an unsettled top-level await", code !== 13 && !/unsettled top-level await/i.test(err), `exit ${code}: ${err.split("\n").slice(0, 3).join(" | ")}`);
+  check("process-day.mjs as the entry reaches the run (fails on the dead API, exit 1)", code === 1, `exit ${code}: ${err.split("\n").slice(0, 3).join(" | ")}`);
+});
+
 // ---- run ----
 const only = process.argv.flatMap((a, i, v) => (a === "--only" ? [v[i + 1] ?? ""] : a.startsWith("--only=") ? [a.slice(7)] : [])).flatMap((s) => s.split(",")).map((s) => s.trim().toLowerCase()).filter(Boolean);
 const names = () => sections.map((s) => `  ${s.name}`).join("\n");
