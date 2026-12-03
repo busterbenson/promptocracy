@@ -64,6 +64,8 @@ try {
   INS(60, "Ada", "add", "400", "110", "not_applied", REASON);
   INS(61, "Bo", "add", "400", "112", "not_applied", REASON);
   const prop = (n) => d1(state, `SELECT number, status, new_num, rev, decided_at, commit_sha, apply_seq, not_applied_reason FROM proposals WHERE game_id = '${gid}' AND number = ${n}`)[0];
+  const score = (n) => d1(state, `SELECT score FROM players WHERE game_id = '${gid}' AND display_name = '${n}'`)[0].score;
+  const pointsEv = (num) => d1(state, `SELECT text, player_id FROM events WHERE game_id = '${gid}' AND kind = 'points' AND json_extract(args, '$.proposal') = ${num}`);
   const events = () => d1(state, `SELECT kind, text, day, phase, player_id, template, args FROM events WHERE game_id = '${gid}' AND kind = 'proposal_landed' ORDER BY id`);
   const bells = () => d1(state, `SELECT id, kind, body, player_id FROM notifications WHERE game_id = '${gid}' AND id LIKE 'landed-%' ORDER BY id`);
   const mod = async (method, path, body, token = TOKEN) => {
@@ -104,6 +106,8 @@ try {
   const before55 = prop(55);
   const done = await mod("POST", "landed", body({ apply: true }));
   const p51 = prop(51);
+  check("landing pays the author the night's reward (rule 401, 10 points) once, with the night's own points line, and the other player nothing",
+    score("Ada") === 10 && score("Bo") === 0 && pointsEv(51).length === 1 && pointsEv(51)[0].text === "+10: P51 was applied" && pointsEv(51)[0].player_id === pid("Ada"), J([score("Ada"), score("Bo"), pointsEv(51)]));
   check("200, applied: P51 is enacted as rule 404, its old reason, decided_at and number in the night are all kept", done.status === 200 && done.data.applied === true && p51.status === "enacted" && p51.new_num === "404" && p51.rev >= 1 && p51.not_applied_reason === REASON && p51.decided_at === "2026-12-02T09:00:00.000Z", J([done.data, p51]));
   check("the others are untouched", prop(54).status === "not_applied" && prop(54).new_num === "109" && J(prop(55)) === J(before55));
   const ev = events();
@@ -114,6 +118,7 @@ try {
   console.log("idempotent");
   const again = await mod("POST", "landed", body({ apply: true }));
   check("the same call again is 200 and writes nothing (still one line, two bells)", again.status === 200 && again.data.applied === true && again.data.items[0].already === true && events().length === 1 && bells().length === 2 && prop(51).status === "enacted", J(again.data));
+  check("re-applying pays nothing more (score 10, one points line)", score("Ada") === 10 && pointsEv(51).length === 1, J([score("Ada"), pointsEv(51)]));
   const other = await mod("POST", "landed", body({ rule: "402", apply: true }));
   check("a different rule for the same proposal is refused (409): it already landed as 404", other.status === 409 && /already landed as rule 404/.test(other.data.problems[0]) && prop(51).new_num === "404" && events().length === 1, J(other.data));
 
@@ -148,9 +153,18 @@ try {
   check("--apply writes it (exit 0): P54 is enacted with its own History line", cliApply.status === 0 && /landed: P54/.test(cliApply.stdout) && prop(54).status === "enacted" && prop(54).new_num === "404" && events().length === 2, cliApply.stdout + cliApply.stderr);
   const cliRefused = spawnSync("node", [...args, "--apply"], { cwd: ROOT, encoding: "utf8", env });
   check("the same --apply again is a no-op that says so (exit 0), nothing more written", cliRefused.status === 0 && events().length === 2 && bells().length === 4, cliRefused.stdout + cliRefused.stderr);
-  console.log("two at once: all or none");
+  check("--apply of P54 paid Bo once (10), and the repeat paid nothing", score("Bo") === 10 && pointsEv(54).length === 1, J([score("Bo"), pointsEv(54)]));
+  console.log("two at once: all or none, and the Era check (rule 402) runs after the points");
+  d1(state, `INSERT OR IGNORE INTO eras (game_id, n, started_day) VALUES ('${gid}', 1, 1)`);
+  d1(state, `UPDATE players SET score = 95 WHERE game_id = '${gid}' AND display_name = 'Ada'`);   // 95 + 10 reaches eras.points_to_win (100)
   const two = await mod("POST", "landed", body({ numbers: [60, 61], rule: "403", apply: true }));
   check("a batch of two lands both (each guarded by the other not having moved), one line and one bell per player each", two.status === 200 && prop(60).status === "enacted" && prop(61).status === "enacted" && events().length === 4 && bells().length === 8, J([two.data, events().length, bells().length]));
+  const eraRows = d1(state, `SELECT n, ended_day, champion_id, final_scores FROM eras WHERE game_id = '${gid}' ORDER BY n`);
+  check("the landing's points ended the Era: Ada (95 + 10) is Champion, the final scores kept, everyone back to 0, the next Era open, one era_ended line",
+    eraRows.length === 2 && eraRows[0].ended_day === 10 && eraRows[0].champion_id === pid("Ada") && JSON.parse(eraRows[0].final_scores)[pid("Ada")] === 105 && eraRows[1].n === 2
+    && score("Ada") === 0 && score("Bo") === 0 && d1(state, `SELECT 1 FROM events WHERE game_id = '${gid}' AND kind = 'era_ended'`).length === 1, J(eraRows));
+  const twoAgain = await mod("POST", "landed", body({ numbers: [60, 61], rule: "403", apply: true }));
+  check("re-applying that batch changes nothing: no second Era end, no second points", twoAgain.status === 200 && d1(state, `SELECT n FROM eras WHERE game_id = '${gid}'`).length === 2 && pointsEv(60).length === 1 && pointsEv(61).length === 1 && score("Ada") === 0, J([twoAgain.data, pointsEv(60), pointsEv(61)]));
 } catch (e) {
   fail++; console.log("  FAIL  harness:", e?.stack || e);
   if (srv) console.log(srv.log().slice(-3000));

@@ -50,7 +50,7 @@ import { builderOn, clockNow, isLocked, deployDeadline, deployedSha, notAppliedS
 import { claimRows, claimStatements, pendingBuilds, readBuilds } from "../lib/builds.js";
 import { localDate } from "../lib/day-gate.js";
 import { notificationText } from "../lib/escalate.js";
-import { BOARD_OPEN, NEXT_NIGHT_SEQ, bundleFor, itemEntriesOf, nightBoardStatements, nightState, orderPassed } from "../engine/host";
+import { BOARD_OPEN, NEXT_NIGHT_SEQ, bundleFor, itemEntriesOf, landedEnactStatements, nightBoardStatements, nightState, orderPassed } from "../engine/host";
 import { carriedLine, noticeProblem, nightPending } from "../lib/carry.js";
 import { LANDED_MAX, cleanNote, landedFromArgs, landedLine, landedProblem, mayLandIn } from "../lib/landed.js";
 import { noticeLink, outcomeNotice } from "../lib/history.js";
@@ -402,6 +402,9 @@ export const landed = async (ctx: Ctx) => {
   // proposals has left not_applied/enacted, so one that moved stops the others' writes too, and the check after the batch then reports it.
   const toLand = (plan.items as any[]).filter((x) => !x.already), allIds = toLand.map((x) => x.id);
   const noneMoved = `NOT EXISTS (SELECT 1 FROM proposals m WHERE m.game_id = ? AND m.id IN (${allIds.map(() => "?").join(",")}) AND m.status NOT IN ('not_applied', 'enacted'))`;
+  // The enactment's effects first (the points the game's rule 401 gives the author, the Era check, rule 402), as the night's enactStatements does: each guarded by
+  // "still not_applied", which the status UPDATEs below leave, so a re-run pays nothing twice.
+  stmts.push(...(await landedEnactStatements(env, game, allIds, await clockNow(env), { sql: noneMoved, binds: [game.id, ...allIds] })));
   for (const i of toLand) {
     // enacted, nothing else: the reason, decided_at (the night it was sent back, so the rule's age is that night's) and ballot day stay. Guarded by its status, so a second
     // call or a racing one changes nothing. A new rule (add, move) takes the number it landed as; rev counts it as enactment does.
