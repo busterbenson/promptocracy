@@ -21,7 +21,7 @@
 // CI and waits to see deployed. And with `publish`, a claimed night whose deploy's build fails is fixed in the game and the claim moved to the fix (deployFix).
 /** @rule 107.4, 107.6, 107.8 */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -346,7 +346,15 @@ export async function dryRun(opts, n, log) {
   try {
     // First, the moderator's own start: what launchd runs at midnight, in its dry mode. A failure here is reported and retried like any dry-run problem; the game's own checks go on.
     const launch = launcherCheck(opts, log), lp = launch && !launch.ok ? launcherProblem(launch) : null;
-    if (lp) log({ event: "problem", kind: lp.kind, error: clip(lp.error, 300) });
+    if (lp) {
+      log({ event: "problem", kind: lp.kind, error: clip(lp.error, 300) });
+      // Chalant is told now, not at the 06:00 report (the night is over by then): one file per failing night (the name carries the day; one already waiting or already delivered is kept).
+      if (opts.notifyDir) {
+        const name = `moderator-launcher-failed-day-${n}`, told = (d) => { try { return readdirSync(d).some((f) => f.endsWith(`-promptocracy-${name}.md`)); } catch { return false; } };
+        if (!told(opts.notifyDir) && !told(join(opts.notifyDir, "delivered"))) notifyFile(opts.notifyDir, name, `Promptocracy ${opts.slug}: the evening start check failed (night ${n})`,
+          `The 21:00 dry run started the moderator's own launcher (run.sh --dry-run) and it failed: ${lp.error}. The real run at midnight will hit the same failure. The supervisor cannot change the moderator's own code: it needs a fix to moderator/ (or the environment) before midnight.`);
+      }
+    }
     const dir = cloneGame(opts, work);
     const state = opts.state ?? await nightStateFor({ api: opts.api, slug: opts.slug, token: opts.token, fetchImpl: opts.fetchImpl });
     const base = git(["rev-parse", "HEAD"], dir).trim();
@@ -602,11 +610,11 @@ export function startModeratorRun(opts) {
   spawn("/bin/bash", ["-c", 'bash "$1" "$2" > "$3" 2>&1; echo $? > "$3.exit"', "restart", join(HERE, "run.sh"), opts.slug, log], { detached: true, stdio: "ignore" }).unref();
   return { log, exit: `${log}.exit` };
 }
-/** The first line of what a run printed that says what went wrong (an error, a warning, a refusal), else its first line; times are masked so two deaths read the same. @rule 107.6 */
+/** The first line of what a run printed that says what went wrong (an error, a warning, a refusal), else its first line; times and process ids are masked so two deaths read the same. @rule 107.6 */
 export function firstErrorLine(text) {
   const lines = String(text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
   const line = lines.find((l) => /error|warning|unsettled|cannot|fatal|exception|refus|denied|not found|failed|moderator:/i.test(l)) ?? lines[0] ?? "";
-  return clip(line.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, "<time>"), 200);
+  return clip(line.replace(/\d{4}-\d\d-\d\dT[\d:.]+Z?/g, "<time>").replace(/\((node|bun|deno):\d+\)/g, "($1:<pid>)").replace(/\b(pid|PID)[ =:]+\d+/g, "$1 <pid>"), 200);
 }
 /** How a restart's run ended: {code, line}, or null while it is still running, when it left nothing to read, or when it ended cleanly (exit 0 is not a crash). @rule 107.6 */
 export function deathOf(rec) {

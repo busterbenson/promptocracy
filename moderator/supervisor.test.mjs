@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { RESULT_FILE, ROOT, checkGame, commitRuleHistory, git } from "./process-day.mjs";
 import { checkTree } from "../scripts/bundle-games.mjs";
 import { makersOf, ownAttrProblems } from "../src/lib/catalog.js";
@@ -835,6 +835,15 @@ await run("the dry run starts the moderator's own launcher in its dry mode, agai
   const o = base(scratch("launcher-tick"), { fetchImpl: s.fetchImpl, model: f.model, now: () => clock, launcher: crash });
   const t = await tick(o);
   check("launcher: the tick at 21:00 says the dry run has a problem left", /dry run: 1 problem\(s\) left/.test(t.did.join()) && readState(o).nights[3].dry.left[0].kind === "moderator_start", JSON.stringify({ t, dry: readState(o).nights[3]?.dry?.left }));
+  // The evening notification: one file per failing night, in a TEMP notifications folder, never ~/chalantbot/_notifications.
+  const nd = o.notifyDir;
+  check("launcher: guard: the notifications folder is a temp one, not under ~/chalantbot", !resolve(nd).startsWith(join(realpathSync(homedir()), "chalantbot")) && resolve(nd).startsWith(TMP), nd);
+  const notes = () => (existsSync(nd) ? readdirSync(nd).filter((x) => /-promptocracy-moderator-launcher-failed-day-3\.md$/.test(x)) : []);
+  check("launcher: a failing check at 21:00 writes exactly one Promptocracy notification file", notes().length === 1 && /exit 13/.test(readFileSync(join(nd, notes()[0]), "utf8")), JSON.stringify(readdirSync(nd)));
+  clock += 11 * 60_000; await tick(o);
+  check("launcher: a second failing tick the same night still leaves one", notes().length === 1, JSON.stringify(readdirSync(nd)));
+  const gp = scratch("launcher-pass"), pass1 = await dryRun({ ...base(gp, { now: () => at("21:00", "2026-12-02") }), model: f.model, launcher: good }, 3, () => {});
+  check("launcher: a passing check writes no notification", pass1.ok === true && !existsSync(join(gp.dir, "..", "notify")), JSON.stringify(pass1).slice(0, 200));
 });
 
 await run("run.sh --dry-run: the real launcher runs the real entry in its dry mode, keeps its exit code, and starts no supervisor tick", async () => {
@@ -872,7 +881,8 @@ await run("a restart that dies the same way twice is not restarted a third time:
     for (let i = 0; i < steps; i++) { ticks.push(await tick(o)); clock += 11 * 60_000; }
     return { o, started: n, fixed, ticks, night: readState(o).nights[3] };
   }
-  const TLA = (at) => ({ code: 13, text: `(node:99) Warning: Detected unsettled top-level await at file:///x/process-day.mjs:2148 on ${at}\nconst sup = await import("./supervisor.mjs");\n` });
+  let pidSeq = 4000; // a fresh process id per death, as in life
+  const TLA = (at) => ({ code: 13, text: `(node:${pidSeq += 17}) Warning: Detected unsettled top-level await at file:///x/process-day.mjs:2148 on ${at}\nconst sup = await import("./supervisor.mjs");\n` });
   // The night-9 shape: every restart dies of the same exit 13.
   const same = await night("same", [TLA("2026-12-03T00:09:11.000Z"), TLA("2026-12-03T00:20:42.000Z")]);
   check("restart: two restarts that die the same way (exit 13, the same first line, the times differing) are the last: no third start", same.started === 2 && same.night.restarts.length === 2, `started ${same.started}`);
@@ -894,7 +904,7 @@ await run("a restart that dies the same way twice is not restarted a third time:
   const told = existsSync(dflt.o.notifyDir) ? readdirSync(dflt.o.notifyDir).filter((x) => /moderator-died-day-3/.test(x)) : [];
   check("restart: with no other fixer the supervisor writes a notification file at once, and the record says Chalant was told", told.length === 1 && dflt.night.restart_halt?.fix?.routed === "chalant" && /exit 13/.test(readFileSync(join(dflt.o.notifyDir, told[0]), "utf8")), JSON.stringify([told, dflt.night.restart_halt]));
   // Units
-  check("restart: first error line: the error, warning or refusal, not the first line printed; times are masked", firstErrorLine("starting\n(node:1) Warning: x at 2026-12-03T00:09:11.123Z\nmore") === "(node:1) Warning: x at <time>" && firstErrorLine("a\nb") === "a" && firstErrorLine("") === "");
+  check("restart: first error line: the error, warning or refusal, not the first line printed; times are masked", firstErrorLine("starting\n(node:1) Warning: x at 2026-12-03T00:09:11.123Z\nmore") === "(node:<pid>) Warning: x at <time>" && firstErrorLine("(node:123) W") === firstErrorLine("(node:98765) W") && firstErrorLine("Error: died, pid 12") === firstErrorLine("Error: died, pid 9934") && firstErrorLine("a\nb") === "a" && firstErrorLine("") === "");
   const mk = (code, text) => { const log = join(runs, `unit-${seq++}.log`); writeFileSync(log, text); writeFileSync(`${log}.exit`, String(code)); return { log, exit: `${log}.exit` }; };
   check("restart: deathOf reads the exit file and the log; exit 0, no file, or no paths is not a death", deathOf(mk(13, "Error: a\n"))?.code === 13 && deathOf(mk(0, "Error: a\n")) === null && deathOf({ log: join(runs, "none.log"), exit: join(runs, "none.log.exit") }) === null && deathOf({}) === null && deathOf(undefined) === null);
   check("restart: repeatedDeath needs two restarts with the same death", repeatedDeath([mk(13, "Error: a\n"), mk(13, "Error: a\n")])?.code === 13 && repeatedDeath([mk(13, "Error: a\n")]) === null && repeatedDeath([mk(13, "Error: a\n"), mk(1, "Error: a\n")]) === null && repeatedDeath([{}, mk(13, "Error: a\n")]) === null && repeatedDeath(undefined) === null);
