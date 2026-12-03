@@ -114,8 +114,8 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
         }
         case "showCard": {
           // A rule shows one player a card (rule 701.1): the player is one of the game's, the entry one of the catalog's. No board change: only a private op, never a History line.
-          if (!P.get(e.player)) throw new Error(`showCard: no player ${e.player}`);
-          if (!catalog.find((x) => x.id === e.entry)) throw new Error(`showCard: ${e.entry} is not an entry of the catalog`);
+          if (!P.get(e.player)) throw new Error("showCard: no such player");
+          if (!catalog.find((x) => x.id === e.entry)) throw new Error("showCard: not an entry of the catalog");
           ops.push({ op: "card", player: e.player, entry: e.entry, text: e.text, rule: e.rule ?? null });
           break;
         }

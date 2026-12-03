@@ -18,7 +18,7 @@ check("showCard validates a player, a catalog entry and 1 to 600 characters; it 
   && validateEffect(effects.showCard("a", "", "w")) !== null && validateEffect({ type: "showCard", entry: "C3", text: "w" }) !== null && APPLIED_EFFECTS.includes("showCard") && NIGHT_EFFECTS.includes("showCard"), J(effects.showCard("a", "C3", "w")));
 check("ctx.visitsTo lists the days of a player's own moves onto a tile, in order, once per move (two on one day: the day twice); another player's or another tile's do not count",
   J(makeCtx({ visits: [{ player: "a", x: 1, y: 1, z: 0, day: 2 }, { player: "b", x: 1, y: 1, z: 0, day: 2 }, { player: "a", x: 0, y: 1, z: 0, day: 3 }, { player: "a", x: 1, y: 1, z: 0, day: 4 }, { player: "a", x: 1, y: 1, z: 0, day: 4 }] }).visitsTo("a", { x: 1, y: 1 })) === J([2, 4, 4])
-  && makeCtx().visitsTo("a", { x: 1, y: 1 }).length === 0 && visitDays(undefined, "a", { x: 0, y: 0 }).length === 0);
+  && makeCtx().visitsTo("a", { x: 1, y: 1 }).length === 0 && visitDays(undefined, "a", { x: 0, y: 0 }).length === 0 && (() => { try { makeCtx().visitsTo("a", "2N 2E"); return false; } catch { return true; } })());
 check("ctx.catalog carries the day an entry was made (null for a starter)", makeCtx({ catalog: [{ id: "C3", kind: "creature", name: "Toad", madeBy: "W30", day: 9, attrs: {} }, { id: "C1", kind: "creature", name: "Blob", attrs: {} }] }).catalog.map((e) => e.day).join() === "9,");
 
 console.log("the server path");

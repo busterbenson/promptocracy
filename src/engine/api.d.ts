@@ -10,7 +10,7 @@ export type Creature = { id: number; entry: string; x: number; y: number; z: num
   /** The catalog items it holds: entry id to how many (rule 704.1; capability creature-items). {} when it holds nothing. */
   items: Readonly<Record<string, number>> };
 /** An entry of the catalog. `madeBy` is the commission that made it ("W4"), `name` its name; null when the entry has none (rule 703.4). `requester` is the ref of the player whose commission made it (null for a starter entry). */
-export type CatalogEntry = { id: string; kind: string; name: string | null; madeBy: string | null; requester: string | null; attrs: Record<string, unknown>; /** The game day whose night made the entry, or null (a starter entry): count only visits after it (capability visits). */ day: number | null };
+export type CatalogEntry = { id: string; kind: string; name: string | null; madeBy: string | null; requester: string | null; attrs: Record<string, unknown>; /** The game day whose night made the entry, or null (an entry nothing made): count only visits after it (capability visits). */ day: number | null };
 /** A structure on the board (rule 701.5): `entry` is its catalog entry; x, y is the lowest corner of its footprint, which is w tiles along x and h along y on level z. */
 export type Structure = { id: number; entry: string; x: number; y: number; z: number; w: number; h: number };
 export type Tiles = { has(x: number, y: number, z?: number): boolean; get(x: number, y: number, z?: number): Tile | undefined; list(): Tile[]; size: number };

@@ -122,6 +122,14 @@ export async function loadLeftToday(env: Env, gameId: string, day: number | null
   if (day == null) return [];
   return ((await env.DB.prepare("SELECT x, y, z, player_id FROM tile_departures WHERE game_id = ? AND day = ? ORDER BY id").bind(gameId, day).all()).results as any[]).map((r) => ({ x: r.x, y: r.y, z: r.z, player: r.player_id }));
 }
+const visitUsers = new WeakMap<object, boolean>();
+/** Whether any of the game's rule modules reads ctx.visitsTo: only then is History's move list read into the ctx (it scans the game's events), so a game that never counts visits pays nothing. @rule 504.2 */
+export const usesVisits = (game: { slug: string }): boolean => {
+  const { bundle } = bundleFor(game);
+  let u = visitUsers.get(bundle);
+  if (u === undefined) { u = ((bundle as any).modules ?? []).some((m: any) => Object.values(m ?? {}).some((f) => typeof f === "function" && String(f).includes("visitsTo"))); visitUsers.set(bundle, u); }
+  return u;
+};
 /**
  * Every tile a player's piece moved onto by its own move, oldest first, across all days (capability `visits`, ctx.visitsTo): [{player, x, y, z, day}]. Read from History's own-move lines
  * (events kind 'piece_moved'), which every move has written since day 1, so it needs no migration and counts from the first move. A line written since the `walked` template carries the
@@ -202,7 +210,7 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     loadCreatureHeld(env, game.id),
     loadToday(env, game.id, game.day || null),
     loadSpellbook(env, game.id, game.day || null, hasSpellbook(game)),
-    loadVisits(env, game.id),
+    usesVisits(game) ? loadVisits(env, game.id) : Promise.resolve([]),
   ]);
   return makeContext({
     day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday, today: daily, visits, ...book,
@@ -765,7 +773,7 @@ export async function nightInputs(env: Env, game: any, n: number, nowMs: number)
   const [leftToday, today] = await Promise.all([loadLeftToday(env, game.id, n), loadToday(env, game.id, n)]);
   const rows = await loadCreatures(env, game.id);
   const granted = await loadOnceGrants(env, game.id);
-  const visits = await loadVisits(env, game.id);
+  const visits = usesVisits(game) ? await loadVisits(env, game.id) : [];
   return { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, visits, rows, granted };
 }
 
