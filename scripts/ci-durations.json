@@ -111,6 +111,8 @@
   "tests/draft-turn.mjs": 0.1,
   "tests/chat-bar.mjs": 0.1,
   "tests/size-class.mjs": 2,
-  "tests/art-preview.mjs": 45
+  "tests/art-preview.mjs": 45,
+  "tests/board3d-scene.mjs": 0.2,
+  "tests/board3d-browser.mjs": 66
  }
 }
