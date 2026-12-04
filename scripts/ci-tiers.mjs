@@ -33,7 +33,7 @@ export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-i
   "tests/actions.mjs", "tests/chat.mjs", "tests/gremlin.mjs", "tests/gremlin-general.mjs", "tests/threads.mjs", "tests/entries.mjs", "tests/open-work.mjs",
   "tests/workshop.mjs", "tests/ticket-hold.mjs", "tests/notes.mjs", "tests/post-note.mjs", "tests/yours.mjs", "tests/history.mjs", "tests/eras.mjs",
   "tests/catalog.mjs", "tests/item-grants.mjs", "tests/spellbook.mjs", "tests/spellbook-server.mjs", "tests/spellbook-migration.mjs", "tests/catalog-art-scale-migration.mjs", "tests/resize-structure.mjs", "tests/give-item.mjs", "tests/creature-items.mjs", "tests/strike.mjs", "tests/structure-remove.mjs", "tests/heal-today-under.mjs", "tests/private-card-visits.mjs", "tests/newsletter.mjs", "tests/newsletter-migration.mjs",
-  "tests/inside.mjs", "tests/art.mjs", "tests/art-cuts.mjs", "tests/art-addr.mjs", "tests/structure-fit.mjs", "tests/size-class.mjs", "tests/cutout.mjs", "tests/rule-history.mjs", "tests/keep-newest.mjs", "tests/art-sweep.mjs",
+  "tests/inside.mjs", "tests/art.mjs", "tests/art-cuts.mjs", "tests/art-addr.mjs", "tests/structure-fit.mjs", "tests/board-depth.mjs", "tests/size-class.mjs", "tests/cutout.mjs", "tests/rule-history.mjs", "tests/keep-newest.mjs", "tests/art-sweep.mjs",
   "tests/chat-bar.mjs", "moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs", "moderator/supervisor.test.mjs",
   "tests/workshop-migration.mjs", "tests/eras-migration.mjs", "tests/actions-migration.mjs", "tests/notes-migration.mjs", "tests/one-gremlin-migration.mjs",
   "tests/uses-migration.mjs", "tests/quality/harness.test.mjs"];
@@ -51,7 +51,7 @@ export const isBrowser = (s) => BROWSER.includes(s) || /-browser\.mjs$/.test(s);
 const B = (...n) => n.map((x) => `tests/${x}.mjs`);
 export const PATH_MAP = [
   [/^public\/board\.html$/, B("chrome", "structures-browser", "tiles-browser", "enter-browser", "death-browser", "square-card-browser")],
-  [/^public\/js\/board\.js$/, B("chrome", "tiles-browser", "structures-browser", "death-browser", "creature-card-browser", "square-card-browser")],
+  [/^public\/js\/(board|depth)\.js$/, B("chrome", "tiles-browser", "structures-browser", "death-browser", "creature-card-browser", "square-card-browser")],
   [/^public\/js\/(chat|busy)\.js$/, B("chat-browser", "chat-scroll-browser", "threads-browser")],
   [/^public\/js\/inside\.js$/, B("inside-browser", "enter-browser")],
   [/^public\/js\/notes\.js$/, B("notes-browser")],

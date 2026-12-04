@@ -116,6 +116,21 @@ with sync_playwright() as p:
         sw = page.evaluate("document.documentElement.scrollWidth")
         check(f"{tag}: no sideways scroll ({sw} <= {w})", sw <= w)
         check(f"{tag}: no page errors", not errors, "; ".join(errors))
+        # A piece beside a 4x4 structure's far end is in FRONT of it and draws over it (Buster, 2026-12-04: "my piece is showing up behind the house"): the
+        # board's own scene, with the House 4x4 and the teal piece at its left side, in real Chromium (the order itself is pinned in node by tests/board-depth.mjs).
+        big = page.evaluate("""import('/js/board.js').then(({ sceneSVG }) => {
+          const art = document.querySelector('image.sart-img').getAttribute('data-art'), tiles = [];
+          for (let x = -2; x < 7; x++) for (let y = -2; y < 7; y++) tiles.push({ x, y, z: 0 });
+          const col = { key: 'teal', main: '#22817E', shade: '#135553', tint: '#73A3A0', deep: '#0F3433', hex: '#22817E' };
+          const house = { id: 1, name: 'House', art, w: 4, h: 4, at: { x: 1, y: 1, z: 0 } };
+          const r = sceneSVG({ tiles, pieces: [{ name: 'Teal', color: col, shape: 'pawn', at: { x: 0, y: 4, z: 0 } }], creatures: [], structures: [house] }, { id: 'lay' });
+          const svg = document.querySelector('svg[aria-label^="The island"]'); svg.innerHTML = r.markup;
+          svg.setAttribute('viewBox', [r.box.x - 20, r.box.y - 20, r.box.w + 40, r.box.h + 40].join(' '));
+          const k = [...svg.querySelectorAll('g.structure-art, g.piece')].map((n) => n.getAttribute('class'));
+          return k;
+        })""")
+        check(f"{tag}: a piece standing beside a 4x4 House's far end (left of it, in front) draws over it ({big})", big == ["structure-art", "piece"], str(big))
+        shot(page, f"layer-4x4-{w}-{scheme}")
         c.close()
     # A drawing on a white page (what the model really makes): the board takes the page off (public/js/cutout.js). Pancake awake's
     # drawing is served as one; the board keeps its address in data-art and swaps the picture for the cut one.
