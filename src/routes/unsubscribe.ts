@@ -1,6 +1,6 @@
 // The one-click unsubscribe link in every game email (RFC 8058), /<slug>/unsubscribe?t=<token>. No sign-in: the signed token (src/lib/unsubscribe.ts) is the proof.
 //  GET   shows "Stop game emails for <game>?" and one button, and changes nothing (mail scanners and link previews GET links).
-//  POST  turns the game emails of that one player off (players.emails_off_at) and says how to turn them back on. It is also what a mail client sends for the List-Unsubscribe-Post
+//  POST  turns the game emails of that one player off (players.emails_off_at) and shows that they are off, with a link to the board. It is also what a mail client sends for the List-Unsubscribe-Post
 //        header: a form post with no cookie and no Origin, so there is no Origin check here; the token is the only thing it needs, and the only thing it can do is switch emails off.
 // Idempotent: a second POST keeps the first time. A token that is missing, altered or made for another game is a 400 that says so and names nobody.
 import { page } from "../lib/pages";
@@ -35,7 +35,7 @@ export const post = async (ctx: Ctx) => {
   await env.DB.prepare("UPDATE players SET emails_off_at = COALESCE(emails_off_at, ?) WHERE id = ? AND game_id = ?").bind(nowIso(), playerId, game.id).run();
   return page(
     game.name,
-    `<h1>${esc(game.name)}</h1><div class="now">Game emails are off for ${esc(game.name)}. Turn them back on in Your Stuff on the board.</div>
+    `<h1>${esc(game.name)}</h1><div class="now">Game emails are off for ${esc(game.name)}.</div>
 <p><a href="/${esc(game.slug)}/">See the board</a></p>`,
   );
 };

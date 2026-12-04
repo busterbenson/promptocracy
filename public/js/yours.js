@@ -58,7 +58,8 @@ export function createYours({ api, me, cardKey }) {
   }
   /** Saves the switch. Resolves true when it is saved; on false the caller puts the box back. @rule 102.4 */
   async function setEmails(on) {
-    const r = await api("/api/me/emails", { on });
+    let r;
+    try { r = await api("/api/me/emails", { on }); } catch { return false; }   // a request that never reached the server is a failed save too (the caller puts the box back)
     if (r.ok && S.data) S.data.emails = on;
     return r.ok;
   }

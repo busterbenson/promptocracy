@@ -77,6 +77,14 @@ with sync_playwright() as p:
             page.wait_for_function("document.querySelector('#p-yours input[data-emails]').disabled === false")
             page.reload(wait_until="domcontentloaded"); page.wait_for_selector("#tab-yours"); page.click("#tab-yours"); page.wait_for_selector("#p-yours .yours")
             check(f"{tag}: and back on after another press and a reload", page.locator('#p-yours input[data-emails]').is_checked())
+            # Codex P2 (12-04): a save that never reaches the server (offline) puts the switch back, re-enables it and says so
+            page.route("**/api/me/emails", lambda route: route.abort())
+            page.click('#p-yours .emsw')
+            page.wait_for_function("document.querySelector('#p-yours input[data-emails]').disabled === false", timeout=5000)
+            check(f"{tag}: offline, the switch goes back to on, is usable again and shows the error",
+                  page.locator('#p-yours input[data-emails]').is_checked() and not page.locator("#yemail-msg").is_hidden() and "Could not save" in text(page, "#yemail-msg"))
+            page.unroute("**/api/me/emails")
+            errors[:] = [e for e in errors if "net::ERR_FAILED" not in e]   # the request this case aborted on purpose, nothing else
             sw = page.evaluate("document.documentElement.scrollWidth")
             check(f"{tag}: no sideways scroll (scrollWidth {sw} <= {w})", sw <= w)
             shot(page, f"yours-{tag}")

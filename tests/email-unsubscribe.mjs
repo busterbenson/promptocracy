@@ -80,7 +80,7 @@ try {
 
   const p1 = await bare.req("POST", path, undefined, { "content-type": "application/x-www-form-urlencoded" }, "List-Unsubscribe=One-Click");
   const t1 = off("ada@example.com");
-  check("a one-click POST with no cookie and no Origin turns Ada's emails off, in this game only", p1.status === 200 && !!t1 && off("bo@example.com") === null && off("ada@example.com", "two") === null && /back on/i.test(p1.text) && /Your Stuff/.test(p1.text), p1.text.slice(0, 300));
+  check("a one-click POST with no cookie and no Origin turns Ada's emails off, in this game only", p1.status === 200 && !!t1 && off("bo@example.com") === null && off("ada@example.com", "two") === null && /Game emails are off/.test(p1.text) && !/Turn them back on/.test(p1.text), p1.text.slice(0, 300));
   const p2 = await bare.req("POST", path, undefined, { "content-type": "application/x-www-form-urlencoded" }, "List-Unsubscribe=One-Click");
   check("a second POST is the same answer and does not move the time", p2.status === 200 && off("ada@example.com") === t1);
 
