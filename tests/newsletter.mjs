@@ -177,6 +177,11 @@ try {
   const before = model.calls.length;
   await night("2026-03-13T07:00:05.000Z");
   check("day 6 is open; its issue is skipped (over_budget) with no model call, and nothing is shown", d1(state, `SELECT day FROM games WHERE id = '${gid}'`)[0].day === 6 && rows()[4].status === "skipped" && rows()[4].last_error === "over_budget" && model.calls.length === before && (await issue()).issue === null, J(rows()[4]));
+  // Codex P2 (12-04): another tick's call can push the game over budget while a tick still holds its lease; the skip must not clear that lease, or the holder's paid-for issue is thrown away
+  d1(state, `UPDATE newsletters SET status = 'owed', last_error = NULL, attempts = 1, claim_id = 'paying-tick', claimed_at = '${new Date(Date.now() + 3600e3).toISOString()}' WHERE game_id = '${gid}' AND day = 6`);
+  await cron();
+  check("over budget with a live lease held: the skip leaves the holder's row alone (still owed, its claim kept)", rows()[4].status === "owed" && rows()[4].claim_id === "paying-tick" && model.calls.length === before, J(rows()[4]));
+  d1(state, `UPDATE newsletters SET status = 'skipped', last_error = 'over_budget', claim_id = NULL, claimed_at = NULL WHERE game_id = '${gid}' AND day = 6`);
 
   console.log("night 6: no key, the day is skipped without a call");
   await srv.stop();

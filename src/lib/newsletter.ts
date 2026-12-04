@@ -28,7 +28,8 @@ export const NEWSLETTER_LEASE_MS = 2 * 60_000;
 export async function writeNewsletter(env: Env, game: any, n: number, nowMs: number): Promise<"none" | "written" | "skipped" | "retry" | "failed"> {
   const row: any = await env.DB.prepare("SELECT entry, attempts FROM newsletters WHERE game_id = ? AND day = ? AND status = 'owed' AND EXISTS (SELECT 1 FROM days WHERE game_id = newsletters.game_id AND n = newsletters.day AND status = 'open')").bind(game.id, n).first();
   if (!row) return "none";
-  const mark = (status: string, why: string | null) => env.DB.prepare("UPDATE newsletters SET status = ?, last_error = ?, claim_id = NULL, claimed_at = NULL WHERE game_id = ? AND day = ? AND status = 'owed'").bind(status, why, game.id, n).run();
+  // a skip never clears a live lease: another tick may be mid-call (and its call may be what put the game over budget); its paid-for issue must still land (Codex P2, 12-04)
+  const mark = (status: string, why: string | null) => env.DB.prepare("UPDATE newsletters SET status = ?, last_error = ?, claim_id = NULL, claimed_at = NULL WHERE game_id = ? AND day = ? AND status = 'owed' AND (claimed_at IS NULL OR claimed_at < ?)").bind(status, why, game.id, n, nowIso(nowMs - NEWSLETTER_LEASE_MS)).run();
   if ((Number(row.attempts) || 0) >= NEWSLETTER_TRIES) {
     // the third try may be generating right now: only a row whose lease has run out (a tick killed after its claim, or a failed write of the failure) is closed, so it cannot call forever; a live lease is left alone
     const closed = await env.DB.prepare("UPDATE newsletters SET status = 'failed', last_error = 'tries used', claim_id = NULL, claimed_at = NULL WHERE game_id = ? AND day = ? AND status = 'owed' AND attempts >= ? AND (claimed_at IS NULL OR claimed_at < ?)").bind(game.id, n, NEWSLETTER_TRIES, nowIso(nowMs - NEWSLETTER_LEASE_MS)).run();
