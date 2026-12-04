@@ -5,7 +5,6 @@ import { HISTORY_STATUSES, outcomeSentence, proposalSentence } from "./history.j
 import { landedFromArgs } from "./landed.js";
 import { commissionsFor } from "./ticket-view";
 import { Env, colorOf } from "./util";
-import { bookFor } from "../routes/api-proposals";
 
 /** The days' items: `days` newest first and contiguous in the way History pages them (the rows read are those between the newest and the oldest). @rule 104.4 */
 export async function historyDays(env: Env, game: any, days: number[], viewerId: string | null = null): Promise<{ day: number; items: any[] }[]> {
@@ -16,6 +15,7 @@ export async function historyDays(env: Env, game: any, days: number[], viewerId:
      WHERE q.game_id = ? AND q.status IN (${statuses}) AND q.day_ballot <= ? AND q.day_ballot >= ? ORDER BY q.day_ballot DESC, q.number`,
   ).bind(game.id, days[0], days[days.length - 1]).all()).results as any[];
   const tickets = await commissionsFor(env, game.id, rows.filter((r) => r.kind === "commission").map((r) => r.id));
+  const { bookFor } = await import("../routes/api-proposals");   // not at load: that route reaches back into day.ts, which reaches the newsletter, which reads this
   const book = (await bookFor(game)).book;
   // How a proposal the night did not apply turned out once an operator landed it (the moderator's `landed` route): its `proposal_landed` line says where and how.
   const landed = new Map<number, any>();

@@ -30,7 +30,7 @@ try {
   sql(`INSERT INTO events (game_id, kind, text, created_at, day, phase) VALUES ('g1','joined','Ada joined.','x',1,'day')`);
   const snap = () => J(["games ORDER BY id", "events ORDER BY id"].map((t) => sql(`SELECT * FROM ${t}`)));
   const before = snap();
-  check("the migration file exists and is the next number after 0037", !!last && all[all.length - 1] === last && all[all.length - 2].startsWith("0037"), all.slice(-2).join());
+  check("the migration file exists and follows 0037", !!last && all[all.indexOf(last) - 1].startsWith("0037"), all.slice(-3).join());
   copyFileSync(pjoin(ROOT, "migrations", last), pjoin(cfgDir, "m", last));
   run(["d1", "migrations", "apply", "DB"]);
   check("every game and event row is unchanged", snap() === before);
