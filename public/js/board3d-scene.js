@@ -27,6 +27,15 @@ export function groundOfView(cx, cy) { const a = cx / HW, b = -(cy + 10) / HH; r
 export const worldOfTile = (x, y) => ({ x: x + 0.5, z: -(y + 0.5) });
 /** The tile {x, y} under world X, Z. */
 export const tileAtWorld = (X, Z) => ({ x: Math.floor(X), y: Math.floor(-Z) });
+/** Where a picture of the given aspect (width / height) goes on its card's box { l, r, b, t }: { x, y, w, h } (its centre and size), as the SVG's preserveAspectRatio
+ *  places it. "xMidYMax meet" (a drawing not cut yet) keeps its shape inside the box, centred, standing on the box's bottom; anything else ("none", a cut drawing sized
+ *  to its own box) fills the box. */
+export function fitCard(rect, aspect, fit = "none") {
+  const bw = rect.r - rect.l, bh = rect.t - rect.b, cx = (rect.l + rect.r) / 2;
+  if (fit !== "xMidYMax meet" || !(aspect > 0)) return { x: cx, y: rect.b + bh / 2, w: bw, h: bh };
+  const w = Math.min(bw, bh * aspect), h = w / aspect;
+  return { x: cx, y: rect.b + h / 2, w, h };
+}
 
 // A figure of the traced art (a piece, the Blob): the box its picture covers, relative to its feet, in drawing units, from what pieceSVG draws (the floor point, HEIGHT x FIT tall,
 // HALF_WIDTH wide, MID is the middle of its painted height), padded a little so no edge of it is cut. A dead piece lies on its side (pieceSVG turns it 90 degrees).

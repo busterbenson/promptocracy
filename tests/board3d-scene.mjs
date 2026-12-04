@@ -1,6 +1,6 @@
 // The 3D board's mapping, with no WebGL (public/js/board3d-scene.js): the SAME /api/board data the SVG renderer draws -> the list of things a 3D scene holds
 // (tile blocks, fog, upright pictures with a ground point and a size in tiles). Run: node tests/board3d-scene.mjs
-import { scene3D, WORLD_PER_PX, groundOfView, viewOfGround, tileAtWorld, worldOfTile } from "../public/js/board3d-scene.js";
+import { scene3D, WORLD_PER_PX, groundOfView, viewOfGround, tileAtWorld, worldOfTile, fitCard } from "../public/js/board3d-scene.js";
 import { structureArt, creatureArtPlace, HW, HH } from "../public/js/pieces.js";
 import { HEIGHT } from "../public/js/pieces-data.js";
 
@@ -93,6 +93,13 @@ check("the 2D view's centre and the 3D target convert both ways", near(g.x, 2.25
 check("a tile's world position: east is +X, north is -Z, and a point maps back to its tile", J(worldOfTile(3, 2)) === J({ x: 3.5, z: -2.5 }) && J(tileAtWorld(3.9, -2.1)) === J({ x: 3, y: 2 }) && J(tileAtWorld(-0.1, 0.1)) === J({ x: -1, y: -1 }));
 check("WORLD_PER_PX: a tile's diagonal (2 x HW px) is the square root of 2 tiles", near(2 * HW * WORLD_PER_PX, Math.SQRT2));
 check("the scene is data only (JSON-able: no DOM, no functions)", JSON.parse(JSON.stringify(sc)).billboards.length === sc.billboards.length);
+
+// ---- a picture on its card keeps its shape as the SVG's preserveAspectRatio does: "xMidYMax meet" fits it inside the box, centred, its bottom on the box's
+const rect = { l: -0.5, r: 0.5, b: 0, t: 2 };   // a 1 x 2 box (an uncut structure's), bottom at 0
+check("a square drawing in a 1x2 \"xMidYMax meet\" box is 1x1, centred, standing on the box's bottom (not stretched to 1x2)", J(fitCard(rect, 1, "xMidYMax meet")) === J({ x: 0, y: 0.5, w: 1, h: 1 }), J(fitCard(rect, 1, "xMidYMax meet")));
+check("a 2:1 drawing in the same box is 1 x 0.5 on the bottom", J(fitCard(rect, 2, "xMidYMax meet")) === J({ x: 0, y: 0.25, w: 1, h: 0.5 }), J(fitCard(rect, 2, "xMidYMax meet")));
+check("a 1:4 drawing is 0.5 x 2, centred", J(fitCard(rect, 0.25, "xMidYMax meet")) === J({ x: 0, y: 1, w: 0.5, h: 2 }), J(fitCard(rect, 0.25, "xMidYMax meet")));
+check("\"none\" (a cut drawing, already its own size) fills the box", J(fitCard(rect, 1, "none")) === J({ x: 0, y: 1, w: 1, h: 2 }) && J(fitCard(rect, 3)) === J({ x: 0, y: 1, w: 1, h: 2 }));
 
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

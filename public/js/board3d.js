@@ -8,7 +8,7 @@
 // Renders on demand: a frame is drawn only when something changed (data, camera, a picture arriving), at most devicePixelRatio 2.
 import * as THREE from "/js/three.module.js";
 import { pieceSVG, cutBoardArt, creatureArtSVG, structureArtSVG } from "/js/pieces.js";
-import { scene3D, WORLD_PER_PX, SLAB, tileAtWorld } from "/js/board3d-scene.js";
+import { scene3D, WORLD_PER_PX, SLAB, tileAtWorld, fitCard } from "/js/board3d-scene.js";
 
 const LONG_PRESS_MS = 500, DEG = Math.PI / 180;
 const EL_MIN = 10 * DEG, EL_MAX = 82 * DEG, EL_START = 42 * DEG;   // from near eye level to almost straight down; never under the board
@@ -111,7 +111,7 @@ export async function createBoard3D(container, { onSelect, onHover, onLongPress,
     if (!tex.has(key)) tex.set(key, make().then(({ source, w, h }) => {
       const t = source instanceof HTMLCanvasElement ? new THREE.CanvasTexture(source) : new THREE.Texture(source);
       t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; t.needsUpdate = true;
-      return { texture: t, mask: maskOf(source, w, h) };
+      return { texture: t, mask: maskOf(source, w, h), aspect: w / Math.max(1, h) };
     }).catch(() => null));
     return tex.get(key);
   };
@@ -226,7 +226,8 @@ export async function createBoard3D(container, { onSelect, onHover, onLongPress,
       made.then((r) => {
         if (!r || destroyed || !content.children.includes(g)) return;
         const m = new THREE.Mesh(geoCard, mat(new THREE.MeshBasicMaterial({ map: r.texture, alphaTest: 0.45, side: THREE.DoubleSide, alphaToCoverage: true })));
-        m.scale.set(b.width, b.height, 1); m.position.set((b.rect.l + b.rect.r) / 2, b.rect.b + lift + b.height / 2, 0);
+        const f = fitCard(b.rect, r.aspect, b.image && b.image.fit);   // an uncut drawing keeps its shape in its box, as the SVG's preserveAspectRatio does
+        m.scale.set(f.w, f.h, 1); m.position.set(f.x, f.y + lift, 0);
         m.userData = { rig, mask: r.mask }; g.add(m); pickables.push(m);
         if (b.zmark) zTexture().then((z) => {
           if (!z || destroyed || !content.children.includes(g)) return;
