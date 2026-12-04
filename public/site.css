@@ -947,6 +947,14 @@ button[aria-busy="true"]::after{content:"";display:inline-block;box-sizing:borde
 .gbar .gb-p{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;padding:0 2px;cursor:pointer}
 @media (max-width:899.98px){.gbarw{padding:0 16px 12px}}
 
+/* The newsletter at the very top of the Summary (public/js/newsletter.js): one card, the masthead and Day as its heading, the text in 68ch lines. Hidden while there is no issue for today. */
+.newsw{padding:0 24px 16px}
+.newsw:empty{display:none}
+.news{gap:8px}
+.news h2{font-size:1.5rem}
+.news p{margin:0;max-width:68ch;line-height:1.5;overflow-wrap:anywhere}
+@media (max-width:899.98px){.newsw{padding:0 16px 12px}}
+
 /* An item's card: the name a holder gave it, who found it first, "Name it" and writing a spell (item-powers.js; rule 704.1). One column, 44px controls, on a phone first. */
 .ipw{display:grid;gap:14px;margin:14px 0}
 .ipw h3{margin:0 0 4px;font-size:1rem}

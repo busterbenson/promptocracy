@@ -434,6 +434,17 @@ export function cardStatements(env: Env, game: any, playerId: string, entryName:
     .bind(crypto.randomUUID(), game.id, playerId, body, `/${game.slug}/`, now)];
 }
 
+/**
+ * The night owes the day it opens a newsletter (rule 106.1; capability `newsletter`): ONE row in `newsletters`, status 'owed', for day n + 1 (`day` is the day the night opens), carrying the masthead (the catalog entry's name) and
+ * the rule that asked. INSERT OR IGNORE on the (game, day) key, guarded like every night statement, so a retried or held night owes it once. Nothing goes to `events`: the site writes the issue after the day has opened
+ * (src/lib/newsletter.ts), never inside the night. @rule 106.1
+ */
+export function newsletterStatements(env: Env, game: any, day: number, masthead: string, rule: number | null, o: { now?: string; night: { open: string; ob: any[] } }) {
+  const now = o.now ?? nowIso();
+  return [env.DB.prepare(`INSERT OR IGNORE INTO newsletters (game_id, day, entry, rule, status, created_at) SELECT ?, ?, ?, ?, 'owed', ? WHERE ${o.night.open}`)
+    .bind(game.id, day, masthead, rule, now, ...o.night.ob)];
+}
+
 /** Points a rule gives a player in an action's batch (rule 401, 609.2): the score goes up and History says "+3: <reason>". The action's own guards hold it. @rule 401 */
 export function pointsStatements(env: Env, game: any, playerId: string, delta: number, reason: string, o: { now?: string } = {}) {
   const now = o.now ?? nowIso();
@@ -983,6 +994,9 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
     } else if (op.op === "card") {
       // A rule showed one player a card at night (rule 701.1): a private row, never a History line.
       stmts.push(...cardStatements(env, game, op.player, entryName(op.entry), op.text, { now, night: { open, ob } }));
+    } else if (op.op === "newsletter") {
+      // A rule owes the day this night opens a newsletter (rule 106.1): one guarded row, no History line; the site writes the issue once the day is open.
+      stmts.push(...newsletterStatements(env, game, n + 1, entryName(op.entry), typeof op.rule === "number" ? op.rule : null, { now, night: { open, ob } }));
     } else if (op.op === "heal") {
       // A rule gave a living player hearts back at night (rule 601.4): only if their hearts are still what the board saw, and only while they are living.
       stmts.push(env.DB.prepare(`UPDATE players SET hearts = ? WHERE game_id = ? AND id = ? AND hearts = ? AND dead_day IS NULL AND ${open}`).bind(op.left, game.id, op.player, op.from, ...ob));

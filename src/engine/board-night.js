@@ -119,6 +119,13 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           ops.push({ op: "card", player: e.player, entry: e.entry, text: e.text, rule: e.rule ?? null });
           break;
         }
+        case "newsletter": {
+          // A rule has Gremlin write the next day's newsletter (rule 106.1): the masthead is a catalog entry, and it is one issue a night. No board change and no History line: the site writes the issue after the day opens.
+          if (!catalog.find((x) => x.id === e.entry)) throw new Error("newsletter: not an entry of the catalog");
+          if (ops.some((o) => o.op === "newsletter")) throw new Error("newsletter: one issue a night");
+          ops.push({ op: "newsletter", entry: e.entry, rule: e.rule ?? null });
+          break;
+        }
         case "points": {
           // A rule gives a player points at night (rule 401), never taking a score below 0: a change of 0 makes no op and no History line. The score changes on the in-memory player, so the NEXT night rule sees it.
           const p = P.get(e.player);
