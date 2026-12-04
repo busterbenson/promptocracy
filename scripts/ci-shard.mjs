@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { ROOT, TIERS, DEADLINE_MARGIN_S, plan, lpt, readChain, readDurations, changedFiles, DEFAULT_SUITE_S } from "./ci-tiers.mjs";
 
-const FAST = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/ci-tiers.mjs"];
+const FAST = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/board-depth.mjs", "tests/ci-tiers.mjs"];
 // One cheap section of a suite that is otherwise too slow for the fast tier (moderator/test.mjs takes minutes; its units take a fraction of a second).
 // Only --fast runs it; the full chain still runs the whole file once.
 const FAST_SECTIONS = ["moderator/test.mjs --only units"];

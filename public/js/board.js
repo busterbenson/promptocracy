@@ -14,6 +14,7 @@
 //   b.screenPos(x, y)         page coordinates of a tile's centre (tests use this to click it)
 //   b.recenter(meKey)         back to the whole island, or onto the viewer's piece
 import { insideOf, occupantsOf } from "/js/inside.js";
+import { drawOrder } from "/js/depth.js";
 import { HW, HH, DEPTH, ensureDefs, pieceSVG, creatureSVG, creatureArtSVG, structureArtSVG, structureArt, structureMarkerSVG, structureMarker, creatureZ, creatureArtTop, cutBoardArt } from "/js/pieces.js";
 
 export const LONG_PRESS_MS = 500;
@@ -101,9 +102,16 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
   const creatures = (board.creatures || []).filter((c) => c.at.z === 0 && !insideOf(c, structures));
   const drawn = structures;   // every structure stands: its drawing, or a neutral marker when it has none
   const onStructure = (at) => drawn.find((o) => at.x >= o.at.x && at.x < o.at.x + o.w && at.y >= o.at.y && at.y < o.at.y + o.h);
-  // an occupant draws just in front of its structure, and the occupants keep their own back-to-front order among themselves
+  // Back to front by footprint (public/js/depth.js): one x + y per thing can't order a 1x1 piece against a 4x4 House. An occupant draws just in front of its structure,
+  // and the occupants keep their own back-to-front order among themselves.
   const depth = ({ p, c, o }) => { if (o) return o.at.x + o.at.y; const at = (p || c).at, on = onStructure(at), d = at.x + at.y; return on ? on.at.x + on.at.y - .5 + (d - on.at.x - on.at.y) / 64 : d; };
-  const standing = [...pieces.map((p) => ({ p })), ...creatures.map((c) => ({ c })), ...drawn.map((o) => ({ o }))].sort((a, b) => depth(b) - depth(a));
+  const foot = (item, w, h, at, on) => ({ item, x0: at.x, y0: at.y, x1: at.x + w, y1: at.y + h, d: depth(item), on });
+  const things = [...drawn.map((o) => foot({ o }, o.w, o.h, o.at))];
+  // only a structure is stood on: off a structure there is no dependency (a piece's item.o is undefined too, so matching on undefined tied pieces together)
+  const standOn = (at) => { const o = onStructure(at); return o ? things.find((t) => t.item.o === o) : undefined; };
+  for (const p of pieces) things.push(foot({ p }, 1, 1, p.at, standOn(p.at)));
+  for (const c of creatures) things.push(foot({ c }, 1, 1, c.at, standOn(c.at)));
+  const standing = drawOrder(things).map((t) => t.item);
   for (const { p, c } of standing) {
     if (!p && !c) continue;
     const at = P((p || c).at.x + .5, (p || c).at.y + .5);
