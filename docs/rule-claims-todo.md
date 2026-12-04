@@ -194,7 +194,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 ## src/lib/newsletter.ts (2)
 
 - line 31: `mark`
-- line 41: `fail`
+- line 45: `fail`
 
 ## src/lib/notify.ts (1)
 

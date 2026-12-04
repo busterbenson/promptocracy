@@ -29,7 +29,11 @@ export async function writeNewsletter(env: Env, game: any, n: number, nowMs: num
   const row: any = await env.DB.prepare("SELECT entry, attempts FROM newsletters WHERE game_id = ? AND day = ? AND status = 'owed' AND EXISTS (SELECT 1 FROM days WHERE game_id = newsletters.game_id AND n = newsletters.day AND status = 'open')").bind(game.id, n).first();
   if (!row) return "none";
   const mark = (status: string, why: string | null) => env.DB.prepare("UPDATE newsletters SET status = ?, last_error = ?, claim_id = NULL, claimed_at = NULL WHERE game_id = ? AND day = ? AND status = 'owed'").bind(status, why, game.id, n).run();
-  if ((Number(row.attempts) || 0) >= NEWSLETTER_TRIES) { await mark("failed", "tries used"); return "failed"; }   // a tick killed after its claim, or a failed write of the failure, must not leave a row that calls forever
+  if ((Number(row.attempts) || 0) >= NEWSLETTER_TRIES) {
+    // the third try may be generating right now: only a row whose lease has run out (a tick killed after its claim, or a failed write of the failure) is closed, so it cannot call forever; a live lease is left alone
+    const closed = await env.DB.prepare("UPDATE newsletters SET status = 'failed', last_error = 'tries used', claim_id = NULL, claimed_at = NULL WHERE game_id = ? AND day = ? AND status = 'owed' AND attempts >= ? AND (claimed_at IS NULL OR claimed_at < ?)").bind(game.id, n, NEWSLETTER_TRIES, nowIso(nowMs - NEWSLETTER_LEASE_MS)).run();
+    return closed.meta?.changes ? "failed" : "none";
+  }
   if (!env.MODEL_API_KEY) { await mark("skipped", "no key"); return "skipped"; }
   const tz = timeZoneOf(game);
   if ((await monthSpend(env, game, tz, nowMs)).over) { await mark("skipped", "over_budget"); return "skipped"; }

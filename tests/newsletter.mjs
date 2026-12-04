@@ -184,7 +184,10 @@ try {
   await night("2026-03-14T07:00:05.000Z");
   check("day 7 is open; its issue is skipped (no key), no model call", d1(state, `SELECT day FROM games WHERE id = '${gid}'`)[0].day === 7 && rows()[5].status === "skipped" && rows()[5].last_error === "no key" && model.calls.length === before, J(rows()[5]));
   console.log("a row left owed with its tries used (a tick killed after its claim) is closed, not called forever");
-  d1(state, `UPDATE newsletters SET status = 'owed', attempts = 3, last_error = NULL WHERE game_id = '${gid}' AND day = 7`);
+  d1(state, `UPDATE newsletters SET status = 'owed', attempts = 3, last_error = NULL, claim_id = 'third-tick', claimed_at = '${new Date(Date.now() + 3600e3).toISOString()}' WHERE game_id = '${gid}' AND day = 7`);
+  await cron();
+  check("the third try is still generating (a live lease): another tick leaves the row alone, it is not closed under the holder", rows()[5].status === "owed" && rows()[5].claim_id === "third-tick" && model.calls.length === before, J(rows()[5]));
+  d1(state, `UPDATE newsletters SET claim_id = NULL, claimed_at = NULL WHERE game_id = '${gid}' AND day = 7`);
   await cron();
   check("it is marked failed with no model call", rows()[5].status === "failed" && rows()[5].last_error === "tries used" && model.calls.length === before, J(rows()[5]));
 } catch (e) {
