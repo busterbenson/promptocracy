@@ -25,6 +25,7 @@ import * as apiRuleHistory from "./routes/api-rule-history";
 import * as apiTurn from "./routes/api-turn";
 import * as apiProposals from "./routes/api-proposals";
 import * as apiHistory from "./routes/api-history";
+import * as apiNewsletter from "./routes/api-newsletter";
 import * as apiCatalog from "./routes/api-catalog";
 import * as apiTickets from "./routes/api-tickets";
 import * as apiChat from "./routes/api-chat";
@@ -67,7 +68,7 @@ type Methods = { get?: Handler; post?: Handler };
 const API: Record<string, Methods> = {
   game: apiGame, me: apiMe, join: apiJoin, login: apiLogin, logout: apiLogout,
   turn: apiTurn, rules: apiRules, "rule-history": apiRuleHistory, notifications: apiNotifications, board: apiBoard, action: apiAction,
-  day: apiDay, "end-turn": apiEndTurn, "give-heart": apiGiveHeart, "give-item": apiGiveItem, "name-item": { post: apiItemPowers.name }, "write-spell": { post: apiItemPowers.spell }, "give-creature": apiGiveCreature, strike: apiStrike, notes: apiNotes, proposals: apiProposals, history: apiHistory, tickets: apiTickets, catalog: apiCatalog, votes: apiVotes, ballot: apiBallot, invite: apiInvite, start: apiStart, era: apiEra,
+  day: apiDay, "end-turn": apiEndTurn, "give-heart": apiGiveHeart, "give-item": apiGiveItem, "name-item": { post: apiItemPowers.name }, "write-spell": { post: apiItemPowers.spell }, "give-creature": apiGiveCreature, strike: apiStrike, notes: apiNotes, proposals: apiProposals, history: apiHistory, newsletter: apiNewsletter, tickets: apiTickets, catalog: apiCatalog, votes: apiVotes, ballot: apiBallot, invite: apiInvite, start: apiStart, era: apiEra,
 };
 
 const secure = (res: Response) => {

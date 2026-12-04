@@ -93,6 +93,8 @@ export type Effect =
   | { type: "castSpell"; spell: number; target: string | null }
   /** afterAction or night (capability private-card; rule 701.1): shows ONE player a card, the catalog entry `entry` with `text` (1 to 600 characters, such as a limerick). Only that player sees it, in their own notifications; no History or log line is written, so nothing about it (words, tile, recipient) is public. */
   | { type: "showCard"; player: string; entry: string; text: string }
+  /** night only, once a night (capability newsletter; rule 106.1; Rickshaw uses it for 208.1): Gremlin writes the newsletter for the day this night opens, masthead = the catalog entry `entry`'s name. Written by the site after the day opens, from public History only, with the last 5 issues; shown at the top of the Summary tab. No ctx field: a rule never reads an issue. */
+  | { type: "newsletter"; entry: string }
   | { type: "log"; template: string; args: Record<string, unknown> }
   | { type: "champion"; player: string; reason: string }
   /** afterAction after a give_creature only, and only for the creature that was given the item (capability creature-items): the creature's count of the item `entry` goes down by 1 (rule 704.1). It must hold one, counting a give in the same action; otherwise the effect is refused. */
@@ -206,6 +208,8 @@ export const effects: {
   castSpell(spell: number, target?: string | null): Effect;
   /** afterAction or night: show the player a card, the catalog entry `entry` with the words `text`, privately (rule 701.1; capability private-card). */
   showCard(player: string, entry: string, text: string): Effect;
+  /** night only, at most once a night: have Gremlin write the next day's newsletter under the catalog entry `entry`'s name (rule 106.1; capability newsletter). */
+  newsletter(entry: string): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature eats one of the item `entry` it holds (rule 704.1; capability creature-items). Refused when it holds none, counting a give in the same action. */
   eat(creature: number, entry: string): Effect;
   /** afterAction after a give_creature or a strike only, for the creature given the item or struck: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */

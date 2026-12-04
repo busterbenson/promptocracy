@@ -74,7 +74,7 @@
   // The board is drawn from /api/board, the players and the log from /api/game, the rulebook from /api/rules
   // (the game's own repo, fetched by the server). /api/me, /api/day and /api/notifications say who is looking and what they may do.
   // The page is: header (bell, account chip) - the board band, its move bar and the players - the book (tabs).
-  // Slots other work fills carry data-slot="...": moon, recap, rule-action, recent-days, history-days, catalog-entries (inside the Workshop tab),
+  // Slots other work fills carry data-slot="...": moon, newsletter, recap, rule-action, recent-days, history-days, catalog-entries (inside the Workshop tab),
   // player-today, bar-action. They are empty containers here; the CSS hides them while empty. ballot-count and ballot-vote
   // are filled by ballot.js (the Yes / No boxes, drawn in each ballot row and in a rule's card).
   import { ensureDefs, cutBoardArt } from "/js/pieces.js";
@@ -88,6 +88,7 @@
 import { createWorkshop } from "/js/workshop.js";
   import { createYours } from "/js/yours.js";
   import { createHistory } from "/js/history.js";
+  import { createNewsletter } from "/js/newsletter.js";
 import { createChat } from "/js/chat.js";
 import { hold } from "/js/busy.js";
 import { createNotes } from "/js/notes.js";
@@ -115,7 +116,7 @@ import { createNotes } from "/js/notes.js";
   };
   let ME = null, DATA = null, INVITE = null;   // who is looking, and the last /api/game
   let DAY = null, END_ASK = false, START_ASK = false, DAY_AT = 0, DAY_TIMER = 0, DAY_TICK = 0;   // the last /api/day, the End turn confirm, when it was fetched
-  let PROP = null, BAL = null, BOOK = null, CARDS = null, WS = null, CHAT = null, YOURS = null, HIST = null, NB = null;   // the proposal controller (propose.js), the mounted rulebook, the card host
+  let PROP = null, BAL = null, BOOK = null, CARDS = null, WS = null, CHAT = null, YOURS = null, HIST = null, NB = null, NEWS = null;   // the proposal controller (propose.js), the mounted rulebook, the card host
   let BOARD = null, SEL = null, VIEW = null;   // the last /api/board, the selected tile {x,y}, the drawn board
   let TAB = "summary", BOARD_OPEN = true, LASTMOVE = null, NOTES = { list: [], unread: 0 }, RULES_OK = false;
   ensureDefs();
@@ -297,6 +298,7 @@ import { createNotes } from "/js/notes.js";
         open: async n => { CARDS.close(); if (TAB !== "workshop") setTab("workshop"); await WS.open(n, false); } }),
       refresh: async () => { await refresh(); loadNotes(); } });
     YOURS = createYours({ api, me: () => ME, cardKey: p => PROP.cardKey(p) });
+    NEWS = createNewsletter({ api });
     HIST = createHistory({ api, pill, rpill: n => PROP.rpill(n), pPill: p => PROP.pPill(p), wPill, rulings: () => (DATA && DATA.rulings) || [] });
     NB = createNotes({ api, me: () => (ME && ME.player ? ME : null), pill, rpill: n => PROP.rpill(n), when: whenText, panel: () => $("p-notes"), redraw: () => { drawTabs(); drawBook(); } });
     drawTabs(); drawBook();
@@ -306,7 +308,7 @@ import { createNotes } from "/js/notes.js";
     else { drawGame(g.data); if (hasNotes()) { await NB.load(); drawTabs(); } }
     // the rulebook shows each rule's settings, so it waits for the board's reply (which carries them)
     const [rules, history] = await Promise.all([fetch(BASE + "/api/rules").then(async r => { if (!r.ok) throw new Error("rules " + r.status); return r.text(); }).catch(() => null), fetch(BASE + "/api/rule-history").then(r => r.ok ? r.json() : null).catch(() => null), boardLoaded]);
-    await Promise.all([PROP.load(), BAL.load(), WS.load()]);
+    await Promise.all([PROP.load(), BAL.load(), WS.load(), NEWS.load()]);
     if (rules === null) { $("rules").innerHTML = '<p class="err" style="padding:20px 28px">Rules unavailable right now.</p>'; drawBook(); return; }
     // each rule's history (generated from the game repo's git log), with how many days ago each change was: a rule not in it has never changed
     const today = DAY && Number.isFinite(DAY.day) ? DAY.day : null, revisions = {};
@@ -434,7 +436,7 @@ import { createNotes } from "/js/notes.js";
       ${bl.length ? `<ul class="sl">${bl.map(p => `<li id="sb-${esc(p.n)}"><p class="sbs">${PROP.pPill(p)} ${pill(p.by, p.mine)} ${sentence(p)}</p>
         <div class="sdiff">${p.kind === "commission" && p.ticket ? commissionHTML(p.ticket) : p.kind === "action" && p.action ? PROP.actionBody(p) : `${p.title ? `<p class="sdh">${esc(p.title)}</p>` : ""}<p class="mono head">${esc(p.head || "")}</p><p>${diffOf(p)}</p>`}</div><div class="vrow slot" data-slot="ballot-vote" data-pn="${esc(p.n)}">${BAL ? BAL.box(p.n) : ""}</div></li>`).join("")}</ul>` : `<p class="mnote">Nothing is on today's ballot.</p>`}</section>`;
     const cat = WS ? WS.summaryHTML() : "";
-    return `<div class="slot gbarw" data-slot="gremlin-bar">${CHAT ? CHAT.barHTML() : ""}</div><div class="sgrid">${eraHTML()}<div class="slot recapw" data-slot="recap"></div>
+    return `<div class="slot newsw" data-slot="newsletter">${NEWS ? NEWS.html() : ""}</div><div class="slot gbarw" data-slot="gremlin-bar">${CHAT ? CHAT.barHTML() : ""}</div><div class="sgrid">${eraHTML()}<div class="slot recapw" data-slot="recap"></div>
       <div class="scol">${ballot}${proposedHTML()}${cat}</div>
       <div class="scol"><div class="slot" data-slot="recent-days"></div><button type="button" class="linkbtn" data-tab="history">Full history →</button></div></div>`;
   }
@@ -887,7 +889,7 @@ import { createNotes } from "/js/notes.js";
     if (d.ok) { DAY = d.data; DAY_AT = Date.now(); }
     if (g.ok) { DATA = g.data; }
     if (b.ok) { BOARD = b.data; if (VIEW) VIEW.setData(b.data, myKey()); }
-    await Promise.all([PROP ? PROP.load() : 0, BAL ? BAL.load() : 0, WS ? WS.load() : 0, YOURS && TAB === "yours" ? YOURS.load() : 0, HIST && TAB === "history" ? HIST.load() : 0, NB && hasNotes() ? NB.load() : 0]);
+    await Promise.all([PROP ? PROP.load() : 0, BAL ? BAL.load() : 0, WS ? WS.load() : 0, YOURS && TAB === "yours" ? YOURS.load() : 0, HIST && TAB === "history" ? HIST.load() : 0, NEWS ? NEWS.load() : 0, NB && hasNotes() ? NB.load() : 0]);
     drawWho(); if (g.ok) drawGame(g.data); if (b.ok) drawBoard(b.data); drawTabs(); drawDay(); drawBook(); drawMoveBar(); syncChats(true);   // the day or the lock changed: the chats read their state again
     if (BOOK) BOOK.redraw();
     if (CARDS && CARDS.isOpen()) CARDS.redraw();

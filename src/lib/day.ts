@@ -20,6 +20,7 @@ import { NEXT_NIGHT_SEQ, bundleFor, enactStatements, nightBoardStatements, refus
 import { getSettings, validTimeZone } from "./settings.js";
 import { nightDecided, nightDecidedBinds, nightPending } from "./carry.js";
 import { Env, nowIso } from "./util";
+import { writeNewsletter } from "./newsletter";
 
 export type DayRow = { game_id: string; n: number; starts_at: string; ends_at: string; status: string; electorate?: number | null; locked_at: string | null; deadline_at?: string | null; last_error: string | null };
 export type DayTurn = { moved_at: string | null; ended_at: string | null; gave_at?: string | null } | null;
@@ -474,7 +475,7 @@ export async function tickGame(env: Env, gameIn: any, nowMs: number): Promise<st
   const { game, day } = await loadToday(env, gameIn, nowMs);
   if (!day) return "no day";
   if (day.status === "open") {
-    if (nowMs < Date.parse(day.ends_at)) return "open";
+    if (nowMs < Date.parse(day.ends_at)) { await newsletterTick(env, game, day.n, nowMs); return "open"; }
     await env.DB.batch([
       env.DB.prepare("UPDATE days SET status = 'locked', locked_at = ? WHERE game_id = ? AND n = ? AND status = 'open'").bind(nowIso(nowMs), game.id, day.n),
       env.DB.prepare("UPDATE games SET phase = 'locked' WHERE id = ? AND day = ?").bind(game.id, day.n),
@@ -482,7 +483,19 @@ export async function tickGame(env: Env, gameIn: any, nowMs: number): Promise<st
     day.status = "locked";
   }
   if (day.status !== "locked" && day.status !== "processing" && day.status !== "deploying") return day.status;
-  return processDay(env, game, day, nowMs);
+  const result = await processDay(env, game, day, nowMs);
+  // The night opened day n + 1: the issue it owes is written now, the first try, and on every later tick while the day is open (the branch above).
+  if (result === "done" || result === "timed_out") await newsletterTick(env, game, day.n + 1, nowMs);
+  return result;
+}
+
+/**
+ * The newsletter a night owes the open day n (rule 106.1; capability `newsletter`), written AFTER the day has opened and OUTSIDE the night's steps: a night step that fails keeps the lock, and the day must open
+ * whether or not Gremlin can write an issue. Its own try/catch, so a throw is logged and never changes the day; the first thing it does is one indexed read, so a game that owes nothing costs nothing. @rule 106.1
+ */
+async function newsletterTick(env: Env, game: any, n: number, nowMs: number) {
+  try { await writeNewsletter(env, game, n, nowMs); }
+  catch (e: any) { console.error(`newsletter ${game.slug} day ${n}:`, e?.message || e); }
 }
 
 // Runs the night's steps for a locked day, then finalizes it. A failure keeps the lock: it is written to the day

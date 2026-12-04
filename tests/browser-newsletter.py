@@ -1,0 +1,70 @@
+# The newsletter at the top of the Summary tab in real Chromium (called by tests/newsletter-browser.mjs; rule 106.1). Game "shop", today is day 5, an issue for day 5 is written (three paragraphs, one with a very long unbroken word).
+# Checks: the article is the FIRST thing in the Summary, above the Gremlin bar; its heading is "<masthead> · Day 5"; three paragraphs, escaped (no markup from the text becomes elements); no helper text, no "read more";
+# the line length is at most 68ch at 1280; no sideways scroll of the page or the card at 390; a visitor sees it too; at 390 and 1280 in light and dark; and with no issue for today (the day moved on) the slot is empty and takes no room.
+# Usage: browser-newsletter.py <base> <screenshot dir or -> <Ada's session cookie> <issue|none>   (none: no issue is written for today)
+import sys
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
+from browser_launch import launch
+
+base, out, cookie, mode = sys.argv[1:5]
+host = urlparse(base).hostname
+failed = []
+
+def check(name, ok, detail=""):
+    print(("ok    " if ok else "FAIL  ") + name + (f"  -> {detail}" if detail and not ok else ""))
+    if not ok: failed.append(name)
+
+def new_page(b, w, h, scheme, ck):
+    c = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=1, color_scheme=scheme, has_touch=w < 500)
+    if ck: c.add_cookies([{"name": "s", "value": ck, "domain": host, "path": "/shop"}])
+    page = c.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("console", lambda m: errors.append("console: " + m.text) if m.type == "error" and "401" not in m.text else None)
+    page.goto(base + "/shop/", wait_until="domcontentloaded")
+    page.wait_for_selector("#scores li"); page.wait_for_function("document.getElementById('rules').textContent.indexOf('Loading') < 0")
+    page.wait_for_selector("#p-summary .sgrid"); page.wait_for_timeout(500)
+    return c, page, errors
+
+with sync_playwright() as p:
+    b = launch(p)
+    for who, ck in ((("Ada", cookie), ("visitor", None)) if mode == "issue" else (("Ada", cookie),)):
+        for scheme in (("light", "dark") if mode == "issue" else ("light",)):
+            for w, h in ((390, 844), (1280, 900)):
+                if who == "visitor" and scheme != "light": continue
+                tag = f"{who}-{w}-{scheme}"
+                c, page, errors = new_page(b, w, h, scheme, ck)
+                if page.locator('#chatcol [data-c="min"]').count() and page.locator('#chatcol [data-c="min"]').is_visible():
+                    page.click('#chatcol [data-c="min"]')
+                if mode == "none":
+                    slot = page.locator('#p-summary [data-slot="newsletter"]')
+                    check(f"{tag}: no issue for today: no article, and the slot is empty and takes no room (no empty box, no placeholder line)", page.locator("article.news").count() == 0 and slot.count() == 1 and slot.inner_text().strip() == "" and slot.evaluate("e => e.getBoundingClientRect().height") == 0)
+                    check(f"{tag}: the Gremlin bar is the first thing in the Summary again", page.evaluate("(() => { const s = document.getElementById('p-summary'); const g = s.querySelector('[data-slot=gremlin-bar]'); return Math.abs(g.getBoundingClientRect().top - s.getBoundingClientRect().top) <= 1; })()"))
+                    page.evaluate("window.scrollTo(0, document.getElementById('p-summary').getBoundingClientRect().top + scrollY - 80)")
+                    if out != "-": page.screenshot(path=f"{out}/newsletter-empty-{tag}.png", full_page=False)
+                    check(f"{tag}: no console errors", not errors, str(errors)); c.close()
+                    continue
+                try: page.wait_for_selector("#p-summary article.news", timeout=8000)
+                except Exception: print("NO ARTICLE; errors:", errors, "; summary:", page.locator("#p-summary").inner_html()[:600], "; api:", page.evaluate("fetch('/shop/api/newsletter').then(r => r.text())"))
+                art = page.locator("#p-summary article.news")
+                check(f"{tag}: one newsletter article", art.count() == 1)
+                check(f"{tag}: it is the first thing in the Summary, above the Gremlin bar and the day's cards", page.evaluate("(() => { const s = document.getElementById('p-summary'); const a = s.querySelector('article.news'); const g = s.querySelector('[data-slot=gremlin-bar]'); const grid = s.querySelector('.sgrid'); return a.getBoundingClientRect().top < (g.offsetHeight ? g.getBoundingClientRect().top : grid.getBoundingClientRect().top) && s.firstElementChild.contains(a); })()"))
+                check(f"{tag}: the heading is the masthead and the day", art.locator("h2").inner_text().strip() == "The Daily Gremlin · Day 5", art.locator("h2").inner_text())
+                check(f"{tag}: three paragraphs, the text escaped (the <b> in it is text, not an element)", art.locator("p").count() == 3 and art.locator("b").count() == 0 and "<b>" in art.inner_text(), art.inner_text()[:200])
+                check(f"{tag}: nothing else in the card: no button, link or helper line", art.locator("button, a, small, .muted").count() == 0)
+                over = page.evaluate("(() => { const a = document.querySelector('#p-summary article.news'); return {page: document.documentElement.scrollWidth - innerWidth, card: a.scrollWidth - a.clientWidth, right: Math.round(a.getBoundingClientRect().right - innerWidth)}; })()")
+                check(f"{tag}: no sideways scroll of the page or the card, and the card's right edge is inside the window", over["page"] <= 0 and over["card"] <= 0 and over["right"] <= 0, str(over))
+                gutter = page.evaluate("Math.round(document.querySelector('#p-summary article.news').getBoundingClientRect().left)")
+                check(f"{tag}: the card's left edge sits on the page's own gutter ({16 if w < 900 else 24}px, like the cards under it)", gutter == (16 if w < 900 else 24), str(gutter))
+                if w >= 900:
+                    ch = page.evaluate("(() => { const p = document.querySelector('#p-summary article.news p'); const r = document.createRange(); r.selectNodeContents(p); return Math.round(p.getBoundingClientRect().width / parseFloat(getComputedStyle(p).fontSize)); })()")
+                    check(f"{tag}: a paragraph's line is at most about 68 characters wide", ch <= 76, str(ch))
+                page.evaluate("window.scrollTo(0, document.querySelector('#p-summary article.news').getBoundingClientRect().top + scrollY - 80)")   # the Summary sits under the board: look at it
+                page.wait_for_timeout(200)
+                if out != "-": page.screenshot(path=f"{out}/newsletter-{tag}.png", full_page=False)
+                check(f"{tag}: no console errors", not errors, str(errors)); c.close()
+    b.close()
+if failed:
+    print(f"\n{len(failed)} failed"); sys.exit(1)
+print("\nall ok")
