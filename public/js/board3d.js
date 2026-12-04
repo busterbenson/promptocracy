@@ -58,7 +58,9 @@ export async function createBoard3D(container, { onSelect, onHover, onLongPress,
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", "The island in 3D: blocks on an endless sea, with the players' pieces. The same tiles are listed below the board for keyboard and screen reader use.");
   container.insertBefore(canvas, container.firstChild);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "low-power" });
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "low-power" }); }
+  catch (err) { canvas.remove(); throw err; }   // the toggle's check passed but this context failed: leave no blank canvas over the 2D board
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
@@ -191,8 +193,9 @@ export async function createBoard3D(container, { onSelect, onHover, onLongPress,
     // a tile entry's drawing on its block's top
     const arts = new Map();
     for (const t of data.tiles) if (t.art) arts.set(t.art, [...(arts.get(t.art) || []), t]);
+    const built = data.tiles;   // this build's tiles: a drawing that arrives after a newer build is that build's to draw, not this one's
     for (const [href, list] of arts) imageTexture(href).then((r) => {
-      if (!r || destroyed || content.parent !== scene || data.tiles !== blockTiles) return;
+      if (!r || destroyed || built !== blockTiles) return;
       const m = instanced(geoFlat, mat(new THREE.MeshBasicMaterial({ map: r.texture })), list.length);
       list.forEach((t, i) => at(m, i, t.x + 0.5, 0.004, -(t.y + 0.5), 0.985, 1, 0.985));
       m.instanceMatrix.needsUpdate = true; content.add(m); artMeshes++; request();

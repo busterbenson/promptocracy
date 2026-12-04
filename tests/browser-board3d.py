@@ -211,6 +211,26 @@ with sync_playwright() as p:
     check("no page errors after a lost context", not [e for e in errors if "WebGL" not in e and "context" not in e.lower()], str(errors[:3]))
     c.close()
 
+    # ---- a picture that arrives after the scene was rebuilt is drawn once, by the newest build only (several rebuilds while the tile drawing is still loading)
+    c, page, errors = new_page(b, 1280, 900, "light")
+    def slow(route):
+        if route.request.resource_type == "image": page.wait_for_timeout(1500)
+        route.continue_()
+    page.route("**/*", slow)
+    toggle(page).click(); page.wait_for_selector(".board-wrap > canvas.board3d")
+    for _ in range(3): page.evaluate("window.__board.three.setReach([])")
+    settled(page); page.wait_for_timeout(1800); page.evaluate("window.__board.three.flush()")
+    check("rebuilds while a tile drawing loads leave exactly one copy of it (no stale build adds its own)", page.evaluate("window.__board.three.stats().tileArts") == 1, str(page.evaluate("window.__board.three.stats().tileArts")))
+    c.close()
+
+    # ---- WebGL passes the toggle's check but the view's own context fails: no blank canvas is left over the 2D board
+    ONE_GL = "(() => { const g = HTMLCanvasElement.prototype.getContext; let n = 0; HTMLCanvasElement.prototype.getContext = function (t, ...a) { if (/webgl/i.test(String(t)) && n++ > 0) return null; return g.call(this, t, ...a); }; })();"
+    c, page, errors = new_page(b, 1280, 900, "light", scripts=[ONE_GL])
+    toggle(page).click(); page.wait_for_function("document.querySelector('.board-ctl [data-ctl=\"3d\"]').getAttribute('aria-pressed') === 'false'", timeout=10000); page.wait_for_timeout(300)
+    check("a failed 3D start leaves no canvas, the SVG board shown and the toggle off", page.locator("canvas.board3d").count() == 0 and not is_hidden(page, ".board-wrap > svg") and page.evaluate("window.__board.mode") == "svg", str(page.locator("canvas.board3d").count()))
+    tap2d(page, 2, -1); page.wait_for_selector(".mcard"); check("and a tap on a tile still opens its card", card(page)[1] == "Bo"); shut(page)
+    c.close()
+
     # ---- no WebGL: no toggle, whatever was remembered
     c, page, errors = new_page(b, 1280, 900, "light", scripts=[NO_GL, "try { localStorage.setItem('promptocracy.board3d', '1'); } catch (e) {}"])
     check("with WebGL unavailable there is no 3D toggle, the SVG board is up even though 3D was remembered", toggle(page).count() == 0 and page.locator("canvas.board3d").count() == 0 and page.locator("polygon.top").count() > 0 and page.locator('.board-ctl [data-ctl="me"]').count() == 1)
