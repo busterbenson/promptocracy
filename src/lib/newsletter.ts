@@ -25,6 +25,7 @@ export async function writeNewsletter(env: Env, game: any, n: number, nowMs: num
   const row: any = await env.DB.prepare("SELECT entry, attempts FROM newsletters WHERE game_id = ? AND day = ? AND status = 'owed' AND EXISTS (SELECT 1 FROM days WHERE game_id = newsletters.game_id AND n = newsletters.day AND status = 'open')").bind(game.id, n).first();
   if (!row) return "none";
   const mark = (status: string, why: string | null) => env.DB.prepare("UPDATE newsletters SET status = ?, last_error = ? WHERE game_id = ? AND day = ? AND status = 'owed'").bind(status, why, game.id, n).run();
+  if ((Number(row.attempts) || 0) >= NEWSLETTER_TRIES) { await mark("failed", "tries used"); return "failed"; }   // a tick killed after its claim, or a failed write of the failure, must not leave a row that calls forever
   if (!env.MODEL_API_KEY) { await mark("skipped", "no key"); return "skipped"; }
   const tz = timeZoneOf(game);
   if ((await monthSpend(env, game, tz, nowMs)).over) { await mark("skipped", "over_budget"); return "skipped"; }
@@ -40,7 +41,7 @@ export async function writeNewsletter(env: Env, game: any, n: number, nowMs: num
     const inputs = await newsletterInputs(env, game, n);
     const req = newsletterPrompt({ persona: personaText(), masthead: row.entry, gameName: game.name, day: n, ...inputs });
     const r = await callModel(env, { model: MODEL, system: req.system, messages: req.messages, maxTokens: NEWSLETTER_OUTPUT_TOKENS, timeoutMs: NEWSLETTER_TIMEOUT_MS, effort: "low" });
-    const text = r.ok ? cleanIssue(r.text) : "";
+    const text = r.ok ? cleanIssue(r.text, row.entry) : "";
     // an issue that carries the canary or repeats a run of the prompt is never shown (the same guard as his chat's answers)
     const leak = !!text && (text.includes(CANARY) || repeatsPrompt(text, req.system));
     await logCall(env, game, tz, nowMs, { agent: "gremlin", purpose: "newsletter", model: MODEL, outcome: r.ok ? (!text ? "invalid" : leak ? "invalid" : "ok") : r.code, usage: r.usage, ms: r.ms, reason: r.ok ? (!text ? "empty" : leak ? "repeated the prompt" : null) : r.reason });

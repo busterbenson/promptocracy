@@ -59,6 +59,7 @@ export const PATH_MAP = [
   [/^public\/js\/newsletter\.js$/, B("newsletter-browser")],
   [/^src\/lib\/history-day\.ts$/, ["tests/history.mjs", "tests/newsletter.mjs"]],
   [/^src\/lib\/day\.ts$/, ["tests/newsletter.mjs"]],
+  [/^src\/engine\/capabilities\/newsletter\.js$/, ["tests/newsletter.mjs"]],
   [/^public\/js\/yours\.js$/, B("yours-browser", "spellbook-browser")],
   [/^public\/js\/item-powers\.js$/, B("spellbook-browser", "workshop-browser")],
   [/^public\/js\/workshop\.js$/, B("workshop-browser", "ticket-hold-browser", "spellbook-browser")],
