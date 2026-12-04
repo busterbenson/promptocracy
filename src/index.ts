@@ -51,6 +51,7 @@ import * as apiEra from "./lib/eras";
 import { clockNow, runMidnight } from "./lib/day";
 import * as apiNotifications from "./routes/api-notifications";
 import * as apiNotificationsRead from "./routes/api-notifications-read";
+import * as unsubscribe from "./routes/unsubscribe";
 import * as mcp from "./routes/mcp";
 import * as oauthAuthorize from "./routes/oauth-authorize";
 import * as oauthMeta from "./routes/oauth-meta";
@@ -59,7 +60,7 @@ import * as oauthToken from "./routes/oauth-token";
 import { preflight, withCors } from "./lib/oauth";
 import { buildId, stampHtml } from "./lib/build.js";
 
-const SUBROUTES = new Set(["api", "join", "auth", "mcp", "oauth", ".well-known", "art"]);
+const SUBROUTES = new Set(["api", "join", "auth", "mcp", "oauth", ".well-known", "art", "unsubscribe"]);
 
 type Handler = (ctx: Ctx) => Promise<Response>;
 type Methods = { get?: Handler; post?: Handler };
@@ -145,7 +146,9 @@ async function route(request: Request, env: Env, execCtx: ExecutionContext): Pro
   // The two OAuth endpoints that take a form post: the consent page (Origin-checked like verify) and the token
   // endpoint (OAuth defines it as form-encoded; no cookie is read there, so there is nothing for CSRF to ride on).
   const isOauthForm = isGame && sub === "oauth" && segs.length === 3 && (segs[2] === "authorize" || segs[2] === "token");
-  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !isVerify && !isOauthForm) {
+  // The unsubscribe link's POST is a mail client's one-click form post (RFC 8058): form-encoded, no cookie; the signed token in the query is its proof.
+  const isUnsub = isGame && sub === "unsubscribe" && segs.length === 2;
+  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !isVerify && !isOauthForm && !isUnsub) {
     const type = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
     if (type !== "application/json") return json({ error: "Send application/json." }, 415);
   }
@@ -185,6 +188,7 @@ async function route(request: Request, env: Env, execCtx: ExecutionContext): Pro
     return run(joinPage, method, ctx);
   }
   if (sub === "auth" && isVerify) return run(verify, method, ctx);
+  if (isUnsub) return run(unsubscribe, method, ctx);
   if (sub === "mcp" && segs.length === 2) return mcp.handle(ctx);
   if (sub === "oauth" && segs.length === 3) {
     const name = segs[2];
@@ -195,6 +199,7 @@ async function route(request: Request, env: Env, execCtx: ExecutionContext): Pro
   if (sub === ".well-known" && segs.length === 3 && segs[2] === "oauth-authorization-server") return method === "OPTIONS" ? preflight() : run({ get: oauthMeta.authorizationServer }, method, ctx);
   if (sub === "api" && segs.length === 3) return run(API[segs[2]] && Object.hasOwn(API, segs[2]) ? API[segs[2]] : undefined, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "me" && segs[3] === "items") return run({ get: apiMe.items }, method, ctx);
+  if (sub === "api" && segs.length === 4 && segs[2] === "me" && segs[3] === "emails") return run({ post: apiMe.emails }, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "notifications" && segs[3] === "read") return run(apiNotificationsRead, method, ctx);
   // /api/notes/<id>/comments: a comment under a note (rule 805.1)
   if (sub === "api" && segs.length === 5 && segs[2] === "notes" && segs[4] === "comments") { ctx.params.id = segs[3]; return run({ post: apiNotes.comment }, method, ctx); }

@@ -5,7 +5,8 @@
 //   4. none of them         emailMode() is null and callers must fail loudly
 import { Env, nowIso } from "./util";
 
-export type Mail = { to: string; subject: string; text: string };
+// `headers` are extra message headers (a game email's List-Unsubscribe pair, src/lib/unsubscribe.ts); a sign-in email has none.
+export type Mail = { to: string; subject: string; text: string; headers?: Record<string, string> };
 export type Mode = "cloudflare" | "resend" | "dev";
 
 export function emailMode(env: Env): Mode | null {
@@ -26,12 +27,12 @@ export async function sendEmail(env: Env, mail: Mail): Promise<void> {
   const mode = emailMode(env);
   if (mode === "cloudflare") {
     // https://developers.cloudflare.com/email-service/api/send-emails/workers-api/
-    await env.EMAIL!.send({ to: mail.to, from: parseFrom(env.MAIL_FROM!), subject: mail.subject, text: mail.text });
+    await env.EMAIL!.send({ to: mail.to, from: parseFrom(env.MAIL_FROM!), subject: mail.subject, text: mail.text, ...(mail.headers ? { headers: mail.headers } : {}) });
   } else if (mode === "resend") {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ from: env.MAIL_FROM, to: [mail.to], subject: mail.subject, text: mail.text }),
+      body: JSON.stringify({ from: env.MAIL_FROM, to: [mail.to], subject: mail.subject, text: mail.text, ...(mail.headers ? { headers: mail.headers } : {}) }),
     });
     if (!res.ok) throw new Error(`Resend answered ${res.status}`);
   } else if (mode === "dev") {
