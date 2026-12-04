@@ -33,8 +33,9 @@ export async function playerOfUnsubToken(env: Env, gameId: string, token: string
 
 /** The link and the two headers a game email carries, or null when there is no secret (the email then goes without them). @rule 102.4 */
 export async function unsubscribeFor(env: Env, game: { id: string; slug: string }, playerId: string, base: string): Promise<{ url: string; headers: Record<string, string> } | null> {
+  if (!base) return null;   // a relative link is no List-Unsubscribe (RFC 8058): no SITE_URL, no link
   const t = await unsubToken(env, game.id, playerId);
-  if (!t) return null;
+  if (!t) { console.warn("UNSUBSCRIBE_SECRET is not set: game emails are going out without an unsubscribe link"); return null; }
   const url = `${base}/${game.slug}/unsubscribe?t=${t}`;
   return { url, headers: { "List-Unsubscribe": `<${url}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } };
 }

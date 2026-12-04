@@ -15,7 +15,7 @@ console.log("the token and the sender (in process)");
 const dir = mkdtempSync(pjoin(tmpdir(), "email-unsub-"));
 writeFileSync(pjoin(dir, "entry.ts"), `export * from ${JSON.stringify(ROOT + "/src/lib/email.ts")}; export * from ${JSON.stringify(ROOT + "/src/lib/unsubscribe.ts")};`);
 await build({ entryPoints: [pjoin(dir, "entry.ts")], bundle: true, platform: "node", format: "esm", outfile: pjoin(dir, "out.mjs"), logLevel: "silent" });
-const { sendEmail, unsubToken, playerOfUnsubToken } = await import(pjoin(dir, "out.mjs"));
+const { sendEmail, unsubToken, playerOfUnsubToken, unsubscribeFor } = await import(pjoin(dir, "out.mjs"));
 const env = { UNSUBSCRIBE_SECRET: "test-secret" };
 const tok = await unsubToken(env, "g1", "p1");
 check("a token is made for a player and does not carry an email", typeof tok === "string" && tok.length > 20 && !tok.includes("@"));
@@ -37,6 +37,11 @@ check("a sign-in email carries no such header", sent[1] && !("headers" in sent[1
 let cf = null;
 await sendEmail({ EMAIL: { send: async (m) => { cf = m; } }, MAIL_FROM: "P <p@example.test>" }, { to: "a@x.test", subject: "s", text: "t", headers: { "List-Unsubscribe": "<https://x.test/u>" } });
 check("the Cloudflare sender is given the same headers", cf?.headers?.["List-Unsubscribe"] === "<https://x.test/u>", JSON.stringify(cf));
+
+let calls = [];
+await sendEmail({ EMAIL: { send: async (m) => { calls.push(m); if (m.headers) throw new Error("headers refused"); } }, MAIL_FROM: "P <p@example.test>" }, { to: "a@x.test", subject: "s", text: "t", headers: { "List-Unsubscribe": "<https://x.test/u>" } });
+check("if Cloudflare refuses the headers, the email is sent again without them", calls.length === 2 && !calls[1].headers && calls[1].text === "t", JSON.stringify(calls));
+check("with no SITE_URL there is no link to give (a relative List-Unsubscribe is invalid)", (await unsubscribeFor(env, { id: "g1", slug: "one" }, "p1", "")) === null && (await unsubscribeFor(env, { id: "g1", slug: "one" }, "p1", "https://x.test"))?.url.startsWith("https://x.test/one/unsubscribe?t="));
 
 console.log("the Worker");
 const state = newState();
@@ -64,6 +69,9 @@ try {
   const g = await bare.get(path);
   check("GET shows the confirm page and changes nothing", g.status === 200 && g.text.includes("Stop game emails for Game One") && g.text.includes("<form") && off("ada@example.com") === null, g.text.slice(0, 300));
   const bad = await bare.get(path.replace(/.$/, (c) => (c === "a" ? "b" : "a")));
+  check("the page sends no Referer to other sites (the token is in its query; the whole site sets same-origin)", g.headers.get("referrer-policy") === "same-origin");
+  const head = await bare.req("HEAD", path);
+  check("HEAD changes nothing", head.status === 200 && off("ada@example.com") === null);
   check("a tampered token is refused on GET and shows no form", bad.status === 400 && !bad.text.includes("<form"), String(bad.status));
   const badPost = await bare.form(path.replace(/.$/, (c) => (c === "a" ? "b" : "a")), { "List-Unsubscribe": "One-Click" });
   check("a tampered token changes nothing on POST", badPost.status === 400 && off("ada@example.com") === null);

@@ -27,7 +27,10 @@ export async function sendEmail(env: Env, mail: Mail): Promise<void> {
   const mode = emailMode(env);
   if (mode === "cloudflare") {
     // https://developers.cloudflare.com/email-service/api/send-emails/workers-api/
-    await env.EMAIL!.send({ to: mail.to, from: parseFrom(env.MAIL_FROM!), subject: mail.subject, text: mail.text, ...(mail.headers ? { headers: mail.headers } : {}) });
+    const msg = { to: mail.to, from: parseFrom(env.MAIL_FROM!), subject: mail.subject, text: mail.text };
+    // If the sender refuses the extra headers, the email still goes out without them: its body carries the unsubscribe link too.
+    if (mail.headers) await env.EMAIL!.send({ ...msg, headers: mail.headers }).catch(() => env.EMAIL!.send(msg));
+    else await env.EMAIL!.send(msg);
   } else if (mode === "resend") {
     const res = await fetch("https://api.resend.com/emails", {
       method: "POST",
