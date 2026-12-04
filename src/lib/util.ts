@@ -12,6 +12,8 @@ export type Env = {
   RNG_SEED?: string;
   NIGHT_HOLD_MINUTES?: string;   // how long after the day's end a failed night rule holds the board for a fix before it is skipped (src/lib/day.ts nightBoard); unset or 0 = skip at once
   MAIL_FROM?: string;
+  // Signs the one-click unsubscribe links in game emails (src/lib/unsubscribe.ts): a Worker secret. Unset = game emails go without the link and headers (DEV_MODE uses a fixed local one).
+  UNSUBSCRIBE_SECRET?: string;
   SITE_URL?: string;
   // The deploy's id (wrangler.toml [version_metadata]); BUILD_ID overrides it (the tests). src/lib/build.js.
   CF_VERSION_METADATA?: { id: string };

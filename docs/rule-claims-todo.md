@@ -7,16 +7,16 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-249 of 828 functions outside `src/engine/` are unclaimed.
+256 of 841 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
-- line 74: `secure`
-- line 85: `stamp`
-- line 96: `notFound`
-- line 102: `run`
-- line 107: `route`
-- line 263: `fetch`
+- line 75: `secure`
+- line 86: `stamp`
+- line 97: `notFound`
+- line 103: `run`
+- line 108: `route`
+- line 268: `fetch`
 
 ## src/lib/art-check.ts (1)
 
@@ -122,9 +122,9 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/email.ts (3)
 
-- line 11: `emailMode`
-- line 20: `parseFrom`
-- line 25: `sendEmail`
+- line 12: `emailMode`
+- line 21: `parseFrom`
+- line 26: `sendEmail`
 
 ## src/lib/escalate.js (1)
 
@@ -198,7 +198,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/notify.ts (1)
 
-- line 18: `notify`
+- line 19: `notify`
 
 ## src/lib/oauth.ts (14)
 
@@ -301,35 +301,43 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 273: `pts`
 
+## src/lib/unsubscribe.ts (5)
+
+- line 8: `secretOf`
+- line 10: `key`
+- line 14: `message`
+- line 15: `toHex`
+- line 16: `fromHex`
+
 ## src/lib/util.ts (27)
 
-- line 73: `validShape`
-- line 85: `mixHex`
-- line 87: `legacyInfo`
-- line 91: `colorInfo`
-- line 92: `isOfferedColor`
-- line 95: `colorOf`
-- line 101: `who`
-- line 110: `json`
-- line 120: `readJson`
-- line 129: `base64url`
-- line 135: `randomToken`
-- line 137: `sha256Hex`
-- line 144: `normCode`
-- line 146: `validEmail`
-- line 149: `normEmail`
-- line 153: `cleanName`
-- line 160: `esc`
-- line 165: `siteUrl`
-- line 175: `validSlug`
-- line 181: `plain`
-- line 182: `validRepo`
-- line 184: `validRulesPath`
-- line 186: `validRef`
-- line 189: `gameBase`
-- line 191: `seatsTaken`
-- line 198: `playersLine`
-- line 204: `seatLimit`
+- line 75: `validShape`
+- line 87: `mixHex`
+- line 89: `legacyInfo`
+- line 93: `colorInfo`
+- line 94: `isOfferedColor`
+- line 97: `colorOf`
+- line 103: `who`
+- line 112: `json`
+- line 122: `readJson`
+- line 131: `base64url`
+- line 137: `randomToken`
+- line 139: `sha256Hex`
+- line 146: `normCode`
+- line 148: `validEmail`
+- line 151: `normEmail`
+- line 155: `cleanName`
+- line 162: `esc`
+- line 167: `siteUrl`
+- line 177: `validSlug`
+- line 183: `plain`
+- line 184: `validRepo`
+- line 186: `validRulesPath`
+- line 188: `validRef`
+- line 191: `gameBase`
+- line 193: `seatsTaken`
+- line 200: `playersLine`
+- line 206: `seatLimit`
 
 ## src/lib/votes.js (1)
 
@@ -456,6 +464,11 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 ## src/routes/slips.ts (1)
 
 - line 13: `no`
+
+## src/routes/unsubscribe.ts (2)
+
+- line 10: `bad`
+- line 12: `playerOf`
 
 ## src/routes/verify.ts (2)
 

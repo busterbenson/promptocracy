@@ -1,7 +1,7 @@
 import { hasSpellbook, itemEntriesOf, loadHeld, stateOf } from "../engine/host";
 import { effectLabel, itemLabel, loadItemNames } from "../lib/spellbook";
 import { getPlayer } from "../lib/auth";
-import { Ctx, colorOf, json } from "../lib/util";
+import { Ctx, colorOf, json, nowIso, readJson } from "../lib/util";
 import { COLS, FROM, ticketView } from "../lib/ticket-view";
 import { view } from "./api-proposals";
 
@@ -19,7 +19,7 @@ const ITEMS_MAX = 200;
 
 // GET /api/me/items: your own proposals and tickets in every state, for the Yours page. Read-only; nothing of anyone else's. A proposal that is a
 // commission is its ticket (listed under the tickets). A draft proposal is listed only while it can still be locked in (today's).
-// {proposals: [...as GET /api/proposals shows them], tickets: [...as GET /api/tickets shows them], score}
+// {proposals: [...as GET /api/proposals shows them], tickets: [...as GET /api/tickets shows them], score, held, emails: whether this game's emails reach you}
 /** @rule 103.2, 801.2, 801.4 */
 export const items = async ({ env, request, data }: Ctx) => {
   const game = data.game!;
@@ -40,5 +40,20 @@ export const items = async ({ env, request, data }: Ctx) => {
     const sp = spells.find((x) => x.entry_id === e.id);
     return { entry: e.id, name: itemLabel(e.name ?? e.id, given[e.id]), count: held0[e.id], spell: sp ? { name: sp.name, effect: effectLabel(sp.effect) ?? sp.effect } : null };
   });
-  return json({ proposals: props.map((r) => view(r, p.id)), tickets: tix.map((r) => ticketView(r, p.id)), score: p.score, held });
+  const off: any = await env.DB.prepare("SELECT emails_off_at FROM players WHERE id = ? AND game_id = ?").bind(p.id, game.id).first();
+  return json({ proposals: props.map((r) => view(r, p.id)), tickets: tix.map((r) => ticketView(r, p.id)), score: p.score, held, emails: !off?.emails_off_at });
+};
+
+// POST /api/me/emails {on: true|false}: the "Email me game updates" switch on Your Stuff. It changes only the caller's own row in this game (players.emails_off_at); the in-game
+// notifications are the same either way, and sign-in emails are not game emails and always come. {ok, emails}
+/** @rule 102.4 */
+export const emails = async ({ env, request, data }: Ctx) => {
+  const game = data.game!;
+  const p = await getPlayer(env, request, game);
+  if (!p) return json({ error: "Not logged in." }, 401);
+  const body = await readJson(request);
+  if (!body || typeof body.on !== "boolean") return json({ error: "Send {on: true} or {on: false}." }, 400);
+  await env.DB.prepare(body.on ? "UPDATE players SET emails_off_at = NULL WHERE id = ? AND game_id = ?" : "UPDATE players SET emails_off_at = COALESCE(emails_off_at, ?) WHERE id = ? AND game_id = ?")
+    .bind(...(body.on ? [p.id, game.id] : [nowIso(), p.id, game.id])).run();
+  return json({ ok: true, emails: body.on });
 };

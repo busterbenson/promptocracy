@@ -4,6 +4,7 @@
 //     me()             the page's /api/me answer (a player: { player }), or null
 //     cardKey(p)       the rule card a proposal opens (propose.js), or null when it has none
 //   Y.load()           reads /api/me/items; Y.html() is the panel
+//   Y.setEmails(on)    the "Email me game updates" switch (POST /api/me/emails); resolves true when it was saved
 // The panel is a tab the account menu opens; it is in the tab row only while it is showing.
 import { points, pointsOf } from "./commission.js";
 
@@ -51,6 +52,17 @@ export function createYours({ api, me, cardKey }) {
   function group(label, rows) {
     return rows.length ? `<section class="sw" aria-label="${esc(label)}"><div class="swh"><h2>${esc(label)}</h2><span class="m">${rows.length}</span></div><ul class="tlist">${rows.join("")}</ul></section>` : "";
   }
+  /** The switch for this game's emails, on unless the player turned it off (migration 0039). The in-game notifications do not depend on it. @rule 102.4 */
+  function emailSwitch() {
+    return `<div class="yemail"><label class="emsw"><input type="checkbox" role="switch" data-emails="1"${S.data.emails === false ? "" : " checked"}><span class="track" aria-hidden="true"></span><span class="lbl">Email me game updates</span></label><span id="yemail-msg" class="notice err" role="alert" hidden></span></div>`;
+  }
+  /** Saves the switch. Resolves true when it is saved; on false the caller puts the box back. @rule 102.4 */
+  async function setEmails(on) {
+    let r;
+    try { r = await api("/api/me/emails", { on }); } catch { return false; }   // a request that never reached the server is a failed save too (the caller puts the box back)
+    if (r.ok && S.data) S.data.emails = on;
+    return r.ok;
+  }
   /** @rule 103.2, 801.2 */
   function html() {
     if (S.err && !S.data) return `<p class="notice err" role="alert">${esc(S.err)}</p>`;
@@ -59,10 +71,10 @@ export function createYours({ api, me, cardKey }) {
     const ps = PROPOSAL_STATES.map(([s, label]) => group(label, proposals.filter((p) => p.status === s).map(proposalRow))).join("");
     const ts = TICKET_STATES.map((s) => group(s, tickets.filter((t) => t.state === s).map((t) => ticketRow(t, score)))).join("");
     const hs = held.length ? group("Items you hold", held.map(itemRow)) : "";
-    if (!ps && !ts && !hs) return `<p class="mnote">No proposals or tickets.</p>`;
-    return `<div class="yours">${hs}${ps ? `<h2 class="yh">Proposals</h2>${ps}` : ""}${ts ? `<h2 class="yh">Tickets</h2>${ts}` : ""}</div>`;
+    if (!ps && !ts && !hs) return `<div class="yours">${emailSwitch()}<p class="mnote">No proposals or tickets.</p></div>`;
+    return `<div class="yours">${emailSwitch()}${hs}${ps ? `<h2 class="yh">Proposals</h2>${ps}` : ""}${ts ? `<h2 class="yh">Tickets</h2>${ts}` : ""}</div>`;
   }
   /** One of the player's proposals by its P-number (the redraft shows the one being fixed). */
   const find = (n) => (S.data && S.data.proposals.find((p) => p.n === n)) || null;
-  return { load, html, find };
+  return { load, html, find, setEmails };
 }

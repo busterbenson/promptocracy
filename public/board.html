@@ -993,6 +993,16 @@ import { createNotes } from "/js/notes.js";
   document.addEventListener("keydown", e => { const f = e.target; if (e.key === "Enter" && WS && f.dataset && f.dataset.rd !== undefined && f.closest("#mroot")) { e.preventDefault(); const go = f.closest(".rdnote").querySelector('[data-act="redraw"]'); if (go && !go.disabled) WS.click(go); } });   // Enter in the redraw's note sends it (the Workshop card; the chat window has its own)
   $("pzone").addEventListener("input", e => PROP && PROP.input(e.target));
   $("pzone").addEventListener("change", e => PROP && PROP.input(e.target));
+  $("p-yours").addEventListener("change", async e => {   // the "Email me game updates" switch on Your Stuff: saved at once, put back when it fails
+    const box = e.target.closest("[data-emails]");
+    if (!box || !YOURS) return;
+    const msg = $("yemail-msg");
+    box.disabled = true;
+    const ok = await YOURS.setEmails(box.checked);
+    box.disabled = false;
+    if (!ok) box.checked = !box.checked;
+    if (msg) { msg.hidden = ok; msg.textContent = ok ? "" : "Could not save that. Try again."; }
+  });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && PROP) PROP.closeMenu(); });
   initBoard();
   load();
