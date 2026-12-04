@@ -7,16 +7,16 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-246 of 816 functions outside `src/engine/` are unclaimed.
+247 of 825 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
-- line 73: `secure`
-- line 84: `stamp`
-- line 95: `notFound`
-- line 101: `run`
-- line 106: `route`
-- line 262: `fetch`
+- line 74: `secure`
+- line 85: `stamp`
+- line 96: `notFound`
+- line 102: `run`
+- line 107: `route`
+- line 263: `fetch`
 
 ## src/lib/art-check.ts (1)
 
@@ -162,6 +162,10 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 615: `clip`
 - line 618: `who`
 
+## src/lib/history-day.ts (1)
+
+- line 28: `item`
+
 ## src/lib/history.js (1)
 
 - line 11: `clauseOrRule`
@@ -182,6 +186,10 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 - line 49: `reply`
 - line 50: `asJson`
 - line 52: `registerTools`
+
+## src/lib/newsletter.ts (1)
+
+- line 26: `mark`
 
 ## src/lib/notify.ts (1)
 
@@ -350,10 +358,9 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 - line 43: `can`
 
-## src/routes/api-history.ts (2)
+## src/routes/api-history.ts (1)
 
-- line 23: `asInt`
-- line 50: `item`
+- line 21: `asInt`
 
 ## src/routes/api-item-powers.ts (2)
 
