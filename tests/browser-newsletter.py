@@ -1,7 +1,7 @@
 # The newsletter at the top of the Summary tab in real Chromium (called by tests/newsletter-browser.mjs; rule 106.1). Game "shop", today is day 5, an issue for day 5 is written (three paragraphs, one with a very long unbroken word).
 # Checks: the article is the FIRST thing in the Summary, above the Gremlin bar; its heading is "<masthead> · Day 5"; three paragraphs, escaped (no markup from the text becomes elements); no helper text, no "read more";
 # the line length is at most 68ch at 1280; no sideways scroll of the page or the card at 390; a visitor sees it too; at 390 and 1280 in light and dark; and with no issue for today (the day moved on) the slot is empty and takes no room.
-# Usage: browser-newsletter.py <base> <screenshot dir or -> <Ada's session cookie> <issue|none>   (none: no issue is written for today)
+# Usage: browser-newsletter.py <base> <screenshot dir or -> <Ada's session cookie> <issue|none|late>   (none: no issue is written for today; late: the issue is owed when the page opens and written a few seconds later)
 import sys
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -29,6 +29,24 @@ def new_page(b, w, h, scheme, ck):
 
 with sync_playwright() as p:
     b = launch(p)
+    if mode == "late":
+        # the page is open while today's issue is still owed: it asks again (a short interval for the test) and the card appears with no reload
+        c = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1, color_scheme="light", has_touch=True)
+        c.add_cookies([{"name": "s", "value": cookie, "domain": host, "path": "/shop"}])
+        c.add_init_script("window.__NEWS_POLL_MS = 400")
+        page = c.new_page(); errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(base + "/shop/", wait_until="domcontentloaded")
+        page.wait_for_selector("#p-summary .sgrid"); page.wait_for_timeout(300)
+        check("late: while the issue is owed there is no article and the slot takes no room", page.locator("article.news").count() == 0 and page.locator('#p-summary [data-slot="newsletter"]').evaluate("e => e.getBoundingClientRect().height") == 0)
+        print("OPEN", flush=True)   # the test file writes the issue now
+        try: page.wait_for_selector("#p-summary article.news", timeout=20000)
+        except Exception: pass
+        check("late: the article appears by itself once it is written, with no reload", page.locator("#p-summary article.news h2").count() == 1 and "Day 5" in page.locator("#p-summary article.news h2").inner_text())
+        check("late: no page errors", not errors, str(errors))
+        c.close(); b.close()
+        if failed: print(f"\n{len(failed)} failed"); sys.exit(1)
+        print("\nall ok"); sys.exit(0)
     for who, ck in ((("Ada", cookie), ("visitor", None)) if mode == "issue" else (("Ada", cookie),)):
         for scheme in (("light", "dark") if mode == "issue" else ("light",)):
             for w, h in ((390, 844), (1280, 900)):

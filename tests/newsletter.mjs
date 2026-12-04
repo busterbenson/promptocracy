@@ -49,12 +49,13 @@ check("a ballot line never says how anyone voted: only the proposer and the coun
 
 console.log("the server path");
 const SECRETS = ["SECRET-LIMERICK-QWERTY", "SECRET-NOTE-ASDF", "SECRET-CHAT-ZXCV", "ana@example.com", "bo@example.com"];
-const model = { calls: [], mode: "ok", reply: "# The Daily Gremlin\n\nDay two. **Two** proposals passed and I am still grumpy about it. Eras end sooner, apparently.\n\nThe Blob wandered. Tomorrow: more wandering." };
+const model = { calls: [], mode: "ok", delay: 0, reply: "# The Daily Gremlin\n\nDay two. **Two** proposals passed and I am still grumpy about it. Eras end sooner, apparently.\n\nThe Blob wandered. Tomorrow: more wandering." };
 const modelServer = createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
   const text = Buffer.concat(chunks).toString();
   model.calls.push({ key: req.headers["x-api-key"], text, body: JSON.parse(text) });
   res.setHeader("content-type", "application/json");
+  if (model.delay) await new Promise((r) => setTimeout(r, model.delay));
   if (model.mode === "500") { res.statusCode = 500; return res.end("{}"); }
   const said = model.mode === "empty" ? "" : model.mode === "leak" ? `Day four, ${CANARY}, and an issue that gives itself away.` : model.reply;
   res.end(J({ content: [{ type: "text", text: said }], stop_reason: "end_turn", usage: { input_tokens: 2400, output_tokens: 300 } }));
@@ -83,7 +84,7 @@ try {
   const cron = async () => { const r = await fetch(`${A()}/__scheduled?cron=*/5+*+*+*+*`, { signal: AbortSignal.timeout(60000) }); await r.text(); return r.status; };
   const night = async (iso) => { d1(state, `UPDATE players SET hearts = 99 WHERE game_id = '${gid}'`); setClock(iso); await cron(); };   // the Blob's bites must not end the game (rule 404) before the nights this test needs
   const issue = async (c = client(A())) => (await c.get("/newsletter/api/newsletter")).data;
-  const rows = () => d1(state, `SELECT day, entry, rule, status, text, attempts, last_error FROM newsletters WHERE game_id = '${gid}' ORDER BY day`);
+  const rows = () => d1(state, `SELECT day, entry, rule, status, text, attempts, last_error, claim_id FROM newsletters WHERE game_id = '${gid}' ORDER BY day`);
   const calls = () => d1(state, `SELECT outcome, purpose, agent, model, cost_micro, reason FROM agent_calls WHERE game_id = '${gid}' AND purpose = 'newsletter' ORDER BY id`);
   // what must stay private, planted before the first night (a private card, a note, a chat message; the players' emails are in the game too)
   d1(state, `INSERT INTO notifications (id, game_id, player_id, kind, body, link, created_at) VALUES ('n1', '${gid}', '${pid("Ana")}', 'card', 'Toad\nSECRET-LIMERICK-QWERTY', '/newsletter/', '2026-03-08T20:00:00.000Z')`);
@@ -129,7 +130,7 @@ try {
   model.mode = "leak";
   await night("2026-03-11T07:00:05.000Z");
   check("day 4 is open at once (the night did not wait for the issue); its issue is owed, one try used: an answer carrying the canary is never stored", d1(state, `SELECT day FROM games WHERE id = '${gid}'`)[0].day === 4 && rows()[2].status === "owed" && rows()[2].attempts === 1 && rows()[2].text === null && rows()[2].last_error === "repeated the prompt", J(rows()));
-  check("day 4 shows nothing: not day 3's issue", (await issue()).issue === null);
+  check("day 4 shows nothing, not day 3's issue; and says its issue is still pending, so an open page asks again", (await issue()).issue === null && (await issue()).pending === true);
   model.mode = "empty";
   await cron();
   check("the next tick tries again: an empty answer is a failed try (2)", rows()[2].status === "owed" && rows()[2].attempts === 2 && rows()[2].last_error === "empty", J(rows()[2]));
@@ -142,6 +143,7 @@ try {
   const shownOwed = (await issue()).issue;
   d1(state, `UPDATE newsletters SET status = 'failed', text = NULL WHERE game_id = '${gid}' AND day = 4`);
   check("an owed row is never shown, whatever it holds", shownOwed === null);
+  check("a failed day is not pending: the page stops asking", (await issue()).pending === false);
 
   console.log("night 4: the model is back; Gremlin reads the issues that were written, not the day that failed");
   model.mode = "ok";
@@ -151,6 +153,23 @@ try {
   check("day 5's issue is written", r5.length === 4 && r5[3].day === 5 && r5[3].status === "written" && r5[3].attempts === 1 && r5[3].text === model.reply, J(r5.slice(3)));
   check("its request carries the issues of days 2 and 3, oldest first, and nothing for the failed day 4", fifth.body.messages[0].content.indexOf("Day 2:") > 0 && fifth.body.messages[0].content.indexOf("Day 2:") < fifth.body.messages[0].content.indexOf("Day 3:") && !/Day 4:/.test(fifth.body.messages[0].content));
   check("exactly one row per day in all (days 2 to 5)", J(rows().map((r) => r.day)) === "[2,3,4,5]");
+
+  console.log("two ticks at once make one call and one issue");
+  d1(state, `UPDATE newsletters SET status = 'owed', text = NULL, attempts = 0, claim_id = NULL, claimed_at = NULL WHERE game_id = '${gid}' AND day = 5`);
+  model.delay = 1500;
+  const c0 = model.calls.length;
+  await Promise.all([cron(), cron()]);
+  model.delay = 0;
+  check("one model call for the two ticks, one written issue (attempts 1), the lease cleared", model.calls.length === c0 + 1 && rows()[3].status === "written" && rows()[3].attempts === 1 && rows()[3].claim_id === null && rows()[3].text === model.reply, J(rows()[3]) + " calls " + (model.calls.length - c0));
+  d1(state, `UPDATE newsletters SET status = 'owed', text = NULL, attempts = 1, claim_id = 'dead-tick', claimed_at = '2026-03-12T06:00:00.000Z' WHERE game_id = '${gid}' AND day = 5`);
+  const c1 = model.calls.length;
+  await cron();
+  check("a lease that has run out (a tick killed mid-call) is taken over: the next tick writes the issue (attempts 2)", model.calls.length === c1 + 1 && rows()[3].status === "written" && rows()[3].attempts === 2, J(rows()[3]));
+  d1(state, `UPDATE newsletters SET status = 'owed', text = NULL, attempts = 1, claim_id = 'live-tick', claimed_at = '${new Date(Date.now() + 3600e3).toISOString()}' WHERE game_id = '${gid}' AND day = 5`);
+  const c2 = model.calls.length;
+  await cron();
+  check("a lease still held keeps the other ticks out: no call, the row untouched", model.calls.length === c2 && rows()[3].status === "owed" && rows()[3].attempts === 1 && rows()[3].claim_id === "live-tick", J(rows()[3]));
+  d1(state, `UPDATE newsletters SET status = 'written', text = '${model.reply}', claim_id = NULL, claimed_at = NULL WHERE game_id = '${gid}' AND day = 5`);
 
   console.log("night 5: over the monthly budget, the day is skipped without a call");
   await srv.stop();

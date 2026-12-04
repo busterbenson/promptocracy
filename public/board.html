@@ -298,7 +298,7 @@ import { createNotes } from "/js/notes.js";
         open: async n => { CARDS.close(); if (TAB !== "workshop") setTab("workshop"); await WS.open(n, false); } }),
       refresh: async () => { await refresh(); loadNotes(); } });
     YOURS = createYours({ api, me: () => ME, cardKey: p => PROP.cardKey(p) });
-    NEWS = createNewsletter({ api });
+    NEWS = createNewsletter({ api, pollMs: window.__NEWS_POLL_MS || 60000 });   // the test sets __NEWS_POLL_MS
     HIST = createHistory({ api, pill, rpill: n => PROP.rpill(n), pPill: p => PROP.pPill(p), wPill, rulings: () => (DATA && DATA.rulings) || [] });
     NB = createNotes({ api, me: () => (ME && ME.player ? ME : null), pill, rpill: n => PROP.rpill(n), when: whenText, panel: () => $("p-notes"), redraw: () => { drawTabs(); drawBook(); } });
     drawTabs(); drawBook();
@@ -309,6 +309,7 @@ import { createNotes } from "/js/notes.js";
     // the rulebook shows each rule's settings, so it waits for the board's reply (which carries them)
     const [rules, history] = await Promise.all([fetch(BASE + "/api/rules").then(async r => { if (!r.ok) throw new Error("rules " + r.status); return r.text(); }).catch(() => null), fetch(BASE + "/api/rule-history").then(r => r.ok ? r.json() : null).catch(() => null), boardLoaded]);
     await Promise.all([PROP.load(), BAL.load(), WS.load(), NEWS.load()]);
+    NEWS.day(DAY && DAY.day); NEWS.watch(() => { if (TAB === "summary") drawBook(); });
     if (rules === null) { $("rules").innerHTML = '<p class="err" style="padding:20px 28px">Rules unavailable right now.</p>'; drawBook(); return; }
     // each rule's history (generated from the game repo's git log), with how many days ago each change was: a rule not in it has never changed
     const today = DAY && Number.isFinite(DAY.day) ? DAY.day : null, revisions = {};
@@ -890,6 +891,7 @@ import { createNotes } from "/js/notes.js";
     if (g.ok) { DATA = g.data; }
     if (b.ok) { BOARD = b.data; if (VIEW) VIEW.setData(b.data, myKey()); }
     await Promise.all([PROP ? PROP.load() : 0, BAL ? BAL.load() : 0, WS ? WS.load() : 0, YOURS && TAB === "yours" ? YOURS.load() : 0, HIST && TAB === "history" ? HIST.load() : 0, NEWS ? NEWS.load() : 0, NB && hasNotes() ? NB.load() : 0]);
+    if (NEWS) { NEWS.day(DAY && DAY.day); NEWS.watch(() => { if (TAB === "summary") drawBook(); }); }   // today's issue is written a little after the day opens: ask again while it is owed
     drawWho(); if (g.ok) drawGame(g.data); if (b.ok) drawBoard(b.data); drawTabs(); drawDay(); drawBook(); drawMoveBar(); syncChats(true);   // the day or the lock changed: the chats read their state again
     if (BOOK) BOOK.redraw();
     if (CARDS && CARDS.isOpen()) CARDS.redraw();

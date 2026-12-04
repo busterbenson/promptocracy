@@ -16,26 +16,32 @@ export async function newsletterInputs(env: Env, game: any, n: number) {
   return { recap, events, past };
 }
 
+/** How long a tick holds the try it is making: longer than the call's own timeout and its writes, short enough that a tick killed mid-call frees the issue for the next one. @rule 106.1 */
+export const NEWSLETTER_LEASE_MS = 2 * 60_000;
+
 /**
- * Writes the issue day n owes, if it owes one. Returns what happened ("none" when nothing is owed or another tick has it). Never throws. No key or no budget marks the day `skipped` (no retries). Otherwise the try is
- * CLAIMED first (attempts + 1, so two overlapping ticks make one call and anything that goes wrong after, a throw included, has counted): a failed call, a refusal, an empty answer or one that repeats the prompt
- * leaves the row `owed` for the next tick, and the third failed try marks it `failed`. A written issue lands only on a row still `owed`. @rule 106.1
+ * Writes the issue day n owes, if it owes one. Returns what happened ("none" when nothing is owed or another tick holds it). Never throws. No key or no budget marks the day `skipped` (no retries). Otherwise
+ * the try is LEASED first: `attempts + 1` with a claim id and a time, only when no tick holds a lease that has not run out, so two overlapping ticks make one call; only the holder may store its result or its
+ * failure, and a tick killed after the claim frees the issue when the lease runs out. A failed call, a refusal, an empty answer or one that repeats the prompt leaves the row `owed` for the next tick, and the
+ * third failed try marks it `failed`. @rule 106.1
  */
 export async function writeNewsletter(env: Env, game: any, n: number, nowMs: number): Promise<"none" | "written" | "skipped" | "retry" | "failed"> {
   const row: any = await env.DB.prepare("SELECT entry, attempts FROM newsletters WHERE game_id = ? AND day = ? AND status = 'owed' AND EXISTS (SELECT 1 FROM days WHERE game_id = newsletters.game_id AND n = newsletters.day AND status = 'open')").bind(game.id, n).first();
   if (!row) return "none";
-  const mark = (status: string, why: string | null) => env.DB.prepare("UPDATE newsletters SET status = ?, last_error = ? WHERE game_id = ? AND day = ? AND status = 'owed'").bind(status, why, game.id, n).run();
+  const mark = (status: string, why: string | null) => env.DB.prepare("UPDATE newsletters SET status = ?, last_error = ?, claim_id = NULL, claimed_at = NULL WHERE game_id = ? AND day = ? AND status = 'owed'").bind(status, why, game.id, n).run();
   if ((Number(row.attempts) || 0) >= NEWSLETTER_TRIES) { await mark("failed", "tries used"); return "failed"; }   // a tick killed after its claim, or a failed write of the failure, must not leave a row that calls forever
   if (!env.MODEL_API_KEY) { await mark("skipped", "no key"); return "skipped"; }
   const tz = timeZoneOf(game);
   if ((await monthSpend(env, game, tz, nowMs)).over) { await mark("skipped", "over_budget"); return "skipped"; }
-  const attempts = (Number(row.attempts) || 0) + 1;
-  const claim = await env.DB.prepare("UPDATE newsletters SET attempts = ? WHERE game_id = ? AND day = ? AND status = 'owed' AND attempts = ?").bind(attempts, game.id, n, attempts - 1).run();
-  if (!claim.meta?.changes) return "none";   // another tick took this try
+  const me = crypto.randomUUID();
+  const claim = await env.DB.prepare(
+    "UPDATE newsletters SET attempts = attempts + 1, claim_id = ?, claimed_at = ? WHERE game_id = ? AND day = ? AND status = 'owed' AND attempts < ? AND (claimed_at IS NULL OR claimed_at < ?)",
+  ).bind(me, nowIso(nowMs), game.id, n, NEWSLETTER_TRIES, nowIso(nowMs - NEWSLETTER_LEASE_MS)).run();
+  if (!claim.meta?.changes) return "none";   // another tick holds this try
   const fail = async (why: string) => {
-    const done = attempts >= NEWSLETTER_TRIES;
-    await env.DB.prepare("UPDATE newsletters SET last_error = ?, status = ? WHERE game_id = ? AND day = ? AND status = 'owed'").bind(String(why).slice(0, 200), done ? "failed" : "owed", game.id, n).run();
-    return done ? "failed" as const : "retry" as const;
+    await env.DB.prepare("UPDATE newsletters SET last_error = ?, claim_id = NULL, claimed_at = NULL, status = CASE WHEN attempts >= ? THEN 'failed' ELSE 'owed' END WHERE game_id = ? AND day = ? AND status = 'owed' AND claim_id = ?").bind(String(why).slice(0, 200), NEWSLETTER_TRIES, game.id, n, me).run();
+    const now: any = await env.DB.prepare("SELECT status FROM newsletters WHERE game_id = ? AND day = ?").bind(game.id, n).first();
+    return now?.status === "failed" ? "failed" as const : "retry" as const;
   };
   try {
     const inputs = await newsletterInputs(env, game, n);
@@ -48,7 +54,7 @@ export async function writeNewsletter(env: Env, game: any, n: number, nowMs: num
     if (!r.ok) return await fail(r.reason);
     if (!text) return await fail("empty");
     if (leak) return await fail("repeated the prompt");
-    const w = await env.DB.prepare("UPDATE newsletters SET text = ?, status = 'written', written_at = ?, last_error = NULL WHERE game_id = ? AND day = ? AND status = 'owed'").bind(text, nowIso(nowMs), game.id, n).run();
+    const w = await env.DB.prepare("UPDATE newsletters SET text = ?, status = 'written', written_at = ?, last_error = NULL, claim_id = NULL, claimed_at = NULL WHERE game_id = ? AND day = ? AND status = 'owed' AND claim_id = ?").bind(text, nowIso(nowMs), game.id, n, me).run();
     return w.meta?.changes ? "written" : "none";
   } catch (e: any) {
     console.error(`newsletter ${game.slug} day ${n}:`, e?.message || "error");
