@@ -62,6 +62,11 @@ o = order({ pieces: [piece(1, 1, "a"), piece(5, 0, "b"), piece(0, 5, "c")] });
 check("1x1 pieces keep the old order: nearest (smaller x + y) draws last, a tie keeps its place", o[2] === "P:a" && o.length === 3, o.join());
 o = order({ pieces: [piece(3, 3, "mid"), piece(0, 0, "near"), piece(8, 8, "far")] });
 check("three pieces on a diagonal draw far, mid, near", o.join() === "P:far,P:mid,P:near", o.join());
+// Codex P2 (12-04): with no structure under them, a piece and a creature must not read each other as the structure they stand on (onStructure() is undefined, and so is a piece's item.o)
+o = order({ pieces: [piece(0, 0)], creatures: [creature(9, 1, 1)] });
+check("no structures: a creature behind a piece (larger x + y) draws first", before(o, "C:9", "P:teal"), o.join());
+o = order({ structures: [house], pieces: [piece(0, 0), piece(1, 1, "red")], creatures: [creature(9, 1, 0)] });
+check("off-structure pieces and creatures keep their own order next to a structure", before(o, "P:red", "P:teal") && before(o, "C:9", "P:teal"), o.join());
 const m = sceneSVG({ tiles, pieces: [piece(2, 6)], creatures: [], structures: [house] }, { id: "t" }).markup;
 const shadows = [...m.matchAll(/class="(piece-shadow|creature-shadow|piece|structure-art|creature)"/g)].map((r) => r[1]);
 check("every shadow is drawn before every figure", shadows.lastIndexOf("piece-shadow") < Math.min(...["piece", "structure-art"].map((k) => shadows.indexOf(k))), shadows.join());

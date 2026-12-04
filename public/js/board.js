@@ -107,7 +107,8 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
   const depth = ({ p, c, o }) => { if (o) return o.at.x + o.at.y; const at = (p || c).at, on = onStructure(at), d = at.x + at.y; return on ? on.at.x + on.at.y - .5 + (d - on.at.x - on.at.y) / 64 : d; };
   const foot = (item, w, h, at, on) => ({ item, x0: at.x, y0: at.y, x1: at.x + w, y1: at.y + h, d: depth(item), on });
   const things = [...drawn.map((o) => foot({ o }, o.w, o.h, o.at))];
-  const standOn = (at) => things.find((t) => t.item.o === onStructure(at));
+  // only a structure is stood on: off a structure there is no dependency (a piece's item.o is undefined too, so matching on undefined tied pieces together)
+  const standOn = (at) => { const o = onStructure(at); return o ? things.find((t) => t.item.o === o) : undefined; };
   for (const p of pieces) things.push(foot({ p }, 1, 1, p.at, standOn(p.at)));
   for (const c of creatures) things.push(foot({ c }, 1, 1, c.at, standOn(c.at)));
   const standing = drawOrder(things).map((t) => t.item);
