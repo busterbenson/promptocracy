@@ -108,22 +108,24 @@ function stanceOf(o) {
 }
 // The size classes (public/js/size-class.js): the entry's `art.scale`, sent by /api/board as `scale`.
 export { SIZE_CLASSES, sizeClassOf, CREATURE_CLASS_TALL, STRUCTURE_CLASS_TALL, CLASS_MAX_ASPECT, CLASS_FOOTPRINT, classFootprint, classesForSize, fitClass };
-export function creatureArtSVG(c, { part = "" } = {}) {
+/** Where a creature's drawing goes, relative to its tile's centre (the floor ellipse's centre, FOOT_DROP 0): { href, x, y, w, h, fit, rx, cut }, or null when it has none to draw.
+ *  The one place the numbers live: creatureArtSVG draws from it and the 3D board (board3d-scene.js) stands the same picture up from it. `rx` is the floor ellipse's half width. */
+export function creatureArtPlace(c) {
   if (!c || typeof c.art !== "string" || !ART_ADDR.test(c.art)) return null;
-  const k = HH / HW, { st, href } = stanceOf(c);
-  if (!st) {   // not cut yet (or cannot be): the drawing as served, its bottom on the tile's centre
-    const side = HEIGHT * 1.35, half = side * 0.3;
-    const e = (w, fill) => `<ellipse cx="0" cy="0" rx="${(half * w).toFixed(2)}" ry="${(half * w * k).toFixed(2)}" fill="url(#${fill})"/>`;
-    const under = `<g clip-path="url(#tt)">${e(SHADOW.soft, "gAO")}${e(SHADOW.core, "gContact")}</g>`;
-    const over = `<image class="cart-img" data-art="${c.art}" href="${href}" x="${(-side / 2).toFixed(2)}" y="${(-side + 2).toFixed(2)}" width="${side.toFixed(2)}" height="${side.toFixed(2)}" preserveAspectRatio="xMidYMax meet"/>`;
-    return part === "shadow" ? under : part === "art" ? over : under + over;
-  }
+  const { st, href } = stanceOf(c);
+  if (!st) { const side = HEIGHT * 1.35; return { href, x: -side / 2, y: -side + 2, w: side, h: side, fit: "xMidYMax meet", rx: side * 0.3, cut: false }; }   // not cut yet (or cannot be): the drawing as served, its bottom on the tile's centre
   // Cut: the floor ellipse's centre on the tile's centre, like a player's piece (FOOT_DROP 0), sized so that ellipse is about as
   // wide as a sitting piece's (CREATURE_RX) and the figure no taller than CREATURE_TALL.
-  const u = creatureScale(c, st), rx = st.rx * u;
-  const e = (w, fill) => `<ellipse cx="0" cy="0" rx="${(rx * w).toFixed(2)}" ry="${(rx * w * k).toFixed(2)}" fill="url(#${fill})"/>`;
+  const u = creatureScale(c, st);
+  return { href, x: -st.cx * u, y: -st.cy * u, w: st.w * u, h: st.h * u, fit: "none", rx: st.rx * u, cut: true };
+}
+export function creatureArtSVG(c, { part = "" } = {}) {
+  const a = creatureArtPlace(c);
+  if (!a) return null;
+  const k = HH / HW;
+  const e = (w, fill) => `<ellipse cx="0" cy="0" rx="${(a.rx * w).toFixed(2)}" ry="${(a.rx * w * k).toFixed(2)}" fill="url(#${fill})"/>`;
   const under = `<g clip-path="url(#tt)">${e(SHADOW.soft, "gAO")}${e(SHADOW.core, "gContact")}</g>`;
-  const over = `<image class="cart-img" data-art="${c.art}" href="${href}" x="${(-st.cx * u).toFixed(2)}" y="${(-st.cy * u).toFixed(2)}" width="${(st.w * u).toFixed(2)}" height="${(st.h * u).toFixed(2)}" preserveAspectRatio="none"/>`;
+  const over = `<image class="cart-img" data-art="${c.art}" href="${a.href}" x="${a.x.toFixed(2)}" y="${a.y.toFixed(2)}" width="${a.w.toFixed(2)}" height="${a.h.toFixed(2)}" preserveAspectRatio="${a.fit}"/>`;
   return part === "shadow" ? under : part === "art" ? over : under + over;
 }
 /** Where the top of a creature's cut drawing is, relative to its tile's centre (negative = above it), or null while it has no cut drawing: the fitted view takes it in. */
