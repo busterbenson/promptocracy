@@ -1,22 +1,31 @@
-// History's per-day list: under each past day, its counted proposals and commissions, newest day first. A row is the P-pill (and the
+// History's per-day list: every day that has ended, newest first (a day with an empty ballot is a day too), each with its counted proposals and commissions, that night's public History lines and that night's newsletter
+// issue, collapsed. A row is the P-pill (and the
 // W-pill of a commission's ticket), the proposer's pill and the one sentence the server wrote (src/lib/history.js): what it was, how it came
 // out and the count. The pills open the cards the site already has. Read-only.
 // The night's rulings (rule 106.5) sit in the day whose night made them, after that day's rows, one collapsed line each (its number, the question,
 // its rule pills); a tap opens the ruling's text. A day with a ruling and no counted proposal is still a day here.
-//   const H = createHistory({ api, pill, rpill, pPill, wPill, rulings })
+// The night lines are the public History's own words; the issue is the newsletter that told that night (`compact` is newsletter.js's collapsed copy of it).
+//   const H = createHistory({ api, pill, rpill, pPill, wPill, rulings, issue })
 //     pill(by, mine)   the player pill        rpill(n)   a rule pill        pPill(p)   the P-pill (a button when it has a card)
 //     wPill(n)         the ticket pill        rulings()  [{day, n, question, relies_on, text}] from /api/game
+//     issue(i)   an issue's collapsed copy, or ""
 //   H.load()   reads /api/history (the newest days)      H.more()   the next older days      H.html()   the list
+//   H.loadLatest()   reads the newest ended day alone      H.latestHTML()   that day, as the Summary's column shows it (its issue is the card above it, so it is left out)
 //   H.open("9-1")   opens that ruling (kept across redraws)      H.toggled(el)   remembers a <details> the reader opened or closed
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-export function createHistory({ api, pill, rpill, pPill, wPill, rulings = () => [] }) {
-  const S = { days: null, next: null, err: "", busy: false, open: new Set() };
+export function createHistory({ api, pill, rpill, pPill, wPill, rulings = () => [], issue = () => "" }) {
+  const S = { days: null, next: null, err: "", busy: false, open: new Set(), latest: null };
 
   /** @rule 104.4 */
   async function load() {
     const r = await api("/api/history");
     if (r.ok) { S.days = r.data.days; S.next = r.data.next; S.err = ""; } else S.err = (r.data && r.data.error) || "Something went wrong.";
+  }
+  /** The newest ended day alone, for the Summary. @rule 104.4 */
+  async function loadLatest() {
+    const r = await api("/api/history?days=1");
+    if (r.ok && r.data && r.data.days) S.latest = r.data.days[0] || null;
   }
   /** @rule 104.4 */
   async function more() {
@@ -42,25 +51,38 @@ export function createHistory({ api, pill, rpill, pPill, wPill, rulings = () => 
     return `<li class="hrow" data-pn="${esc(p.n)}"><span class="hpills">${pillOf(p)}${p.ticket ? wPill(p.ticket.n) : ""}${pill(p.by, p.mine)}</span><span class="hsent">${withPills(p.sentence)}</span></li>`;
   }
   /** One ruling, collapsed to its number, its question and its rule pills; open, its text. @rule 106.5 */
-  function rulingRow(r) {
+  function rulingRow(r, withId = true) {
     const k = `${r.day}-${r.n}`;
-    return `<details class="hrr" id="ruling-${k}" data-ruling="${k}"${S.open.has(k) ? " open" : ""}><summary><span class="hrn">Ruling ${k}</span><span class="hrq">${esc(r.question)}</span><span class="hrp">${(r.relies_on || []).map((n) => rpill(String(n))).join(" ")}</span></summary><p class="hrt">${esc(r.text)}</p></details>`;
+    return `<details class="hrr"${withId ? ` id="ruling-${k}"` : ""} data-ruling="${k}"${S.open.has(k) ? " open" : ""}><summary><span class="hrn">Ruling ${k}</span><span class="hrq">${esc(r.question)}</span><span class="hrp">${(r.relies_on || []).map((n) => rpill(String(n))).join(" ")}</span></summary><p class="hrt">${esc(r.text)}</p></details>`;
   }
-  /** @rule 104.4, 106.5 */
+  /** A night's public History lines, quiet: the one line each, rule numbers as pills. @rule 104.4 */
+  const nightHTML = (d) => (d.night && d.night.length ? `<ul class="hnight" aria-label="Night of day ${esc(d.day)}">${d.night.map((t) => `<li>${withPills(t)}</li>`).join("")}</ul>` : "");
+  /** One day: its ballot (or that it was empty), its rulings, that night's lines and, in History, that night's issue collapsed. @rule 104.4, 106.1, 106.5 */
+  function dayHTML(d, rows, rs, withIssue) {   // History's own days carry the ruling ids (a link lands on one); the Summary's copy of the latest day does not, so an id is on the page once
+    return `<section class="hday" aria-label="Day ${esc(d.day)}"><h3 class="hrh">Day ${esc(d.day)}</h3>${rows.length ? `<ul class="hrows">${rows.map(row).join("")}</ul>` : `<p class="mnote hnone">Nothing was on the ballot.</p>`}${rs.length ? `<div class="hrul">${rs.map((r) => rulingRow(r, withIssue)).join("")}</div>` : ""}${nightHTML(d)}${withIssue ? issue(d.issue) : ""}</section>`;
+  }
+  const rulingsOf = () => (Array.isArray(rulings()) ? rulings() : []).filter((r) => r && Number.isInteger(r.day) && Number.isInteger(r.n));
+  /** @rule 104.4, 106.1, 106.5 */
   function html() {
     if (S.err && !S.days) return `<p class="notice err" role="alert">${esc(S.err)}</p>`;
     if (!S.days) return "";
-    const ruled = (Array.isArray(rulings()) ? rulings() : []).filter((r) => r && Number.isInteger(r.day) && Number.isInteger(r.n));
-    const items = new Map(S.days.map((d) => [d.day, d.items]));
-    for (const r of ruled) if (!items.has(r.day)) items.set(r.day, []);
-    const days = [...items.keys()].sort((a, b) => b - a).map((d) => {
-      const rows = items.get(d), rs = ruled.filter((r) => r.day === d).sort((a, b) => a.n - b.n);
-      return `<section class="hday" aria-label="Day ${esc(d)}"><h3 class="hrh">Day ${esc(d)}</h3>${rows.length ? `<ul class="hrows">${rows.map(row).join("")}</ul>` : ""}${rs.length ? `<div class="hrul">${rs.map(rulingRow).join("")}</div>` : ""}</section>`;
+    const ruled = rulingsOf();
+    const byDay = new Map(S.days.map((d) => [d.day, d]));
+    for (const r of ruled) if (!byDay.has(r.day)) byDay.set(r.day, { day: r.day, items: [], night: [], issue: null });
+    const days = [...byDay.keys()].sort((a, b) => b - a).map((n) => {
+      const d = byDay.get(n);
+      return dayHTML(d, d.items, ruled.filter((r) => r.day === n).sort((a, b) => a.n - b.n), true);
     }).join("");
     const rest = S.next != null ? `<button type="button" class="linkbtn" data-hmore>Earlier days</button>` : "";
     return `${days}${rest}${S.err ? `<p class="notice err" role="alert">${esc(S.err)}</p>` : ""}`;
   }
+  /** The newest ended day for the Summary's column: no issue (it is the card above, today's). @rule 104.4, 106.5 */
+  function latestHTML() {
+    const d = S.latest;
+    if (!d) return "";
+    return dayHTML(d, d.items, rulingsOf().filter((r) => r.day === d.day).sort((a, b) => a.n - b.n), false);
+  }
   const open = (k) => { S.open.add(k); };
   const toggled = (el) => { const k = el && el.dataset && el.dataset.ruling; if (k) el.open ? S.open.add(k) : S.open.delete(k); };
-  return { load, more, html, open, toggled };
+  return { load, loadLatest, more, html, latestHTML, open, toggled };
 }

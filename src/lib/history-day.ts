@@ -6,6 +6,27 @@ import { landedFromArgs } from "./landed.js";
 import { commissionsFor } from "./ticket-view";
 import { Env, colorOf } from "./util";
 
+/** Most night lines one day shows: a night's History is a few dozen lines, so this only stops a runaway. @rule 104.4 */
+export const NIGHT_LINES_MAX = 150;
+
+/**
+ * The public History lines of each given night, oldest first (the order the night wrote them): the `events` of that day's night phase, which are the lines /api/game already serves to anyone. Text only, no player
+ * id, no time. Keyed by the day whose night it was; a day with none has no entry. @rule 104.4
+ */
+export async function nightLines(env: Env, game: any, days: number[]): Promise<Map<number, string[]>> {
+  const out = new Map<number, string[]>();
+  if (!days.length) return out;
+  const rows = (await env.DB.prepare(
+    "SELECT day, text FROM events WHERE game_id = ? AND phase = 'night' AND day <= ? AND day >= ? ORDER BY day DESC, COALESCE(night_seq, 0), id LIMIT ?",
+  ).bind(game.id, days[0], days[days.length - 1], NIGHT_LINES_MAX * days.length).all()).results as any[];
+  for (const r of rows) {
+    const list = out.get(r.day) ?? [];
+    if (list.length < NIGHT_LINES_MAX) list.push(String(r.text));
+    out.set(r.day, list);
+  }
+  return out;
+}
+
 /** The days' items: `days` newest first and contiguous in the way History pages them (the rows read are those between the newest and the oldest). @rule 104.4 */
 export async function historyDays(env: Env, game: any, days: number[], viewerId: string | null = null): Promise<{ day: number; items: any[] }[]> {
   if (!days.length) return [];

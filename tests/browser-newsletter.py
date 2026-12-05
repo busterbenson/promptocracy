@@ -1,7 +1,7 @@
-# The newsletter at the top of the Summary tab in real Chromium (called by tests/newsletter-browser.mjs; rule 106.1). Game "shop", today is day 5, an issue for day 5 is written (three paragraphs, one with a very long unbroken word).
-# Checks: the article is the FIRST thing in the Summary, above the Gremlin bar; its heading is "<masthead> · Day 5"; three paragraphs, escaped (no markup from the text becomes elements); no helper text, no "read more";
+# The newsletter on the Summary tab, under the Era bar, in real Chromium (called by tests/newsletter-browser.mjs; rule 106.1). Game "shop", today is day 5, an issue for day 5 is written (three paragraphs, one with a very long unbroken word).
+# Checks: the article is directly under the Era bar (the header of the day's cards), in the ballot's column and as wide as it, above the ballot; its heading is "<masthead> · Day 5"; three paragraphs, escaped (no markup from the text becomes elements); no helper text, no "read more";
 # the line length is at most 68ch at 1280; no sideways scroll of the page or the card at 390; a visitor sees it too; at 390 and 1280 in light and dark; and with no issue for today (the day moved on) the slot is empty and takes no room.
-# Usage: browser-newsletter.py <base> <screenshot dir or -> <Ada's session cookie> <issue|none|late>   (none: no issue is written for today; late: the issue is owed when the page opens and written a few seconds later)
+# Usage: browser-newsletter.py <base> <screenshot dir or -> <Ada's session cookie> <issue|comments|none|late>   (comments: the issue has its Gremlin note and a comment under it; none: no issue is written for today; late: the issue is owed when the page opens and written a few seconds later)
 import sys
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -47,6 +47,45 @@ with sync_playwright() as p:
         c.close(); b.close()
         if failed: print(f"\n{len(failed)} failed"); sys.exit(1)
         print("\nall ok"); sys.exit(0)
+    if mode == "comments":
+        # the issue is also a Gremlin note (migration 0040): its comments are read by everyone, a player who has joined has a Comment control, a visitor has nothing to press
+        for who, ck in (("Ada", cookie), ("visitor", None)):
+            for scheme in ("light", "dark"):
+                for w, h in ((390, 844), (1280, 900)):
+                    if who == "visitor" and scheme != "light": continue
+                    tag = f"{who}-{w}-{scheme}"
+                    c, page, errors = new_page(b, w, h, scheme, ck)
+                    if page.locator('#chatcol [data-c="min"]').count() and page.locator('#chatcol [data-c="min"]').is_visible():
+                        page.click('#chatcol [data-c="min"]')
+                    page.wait_for_selector("#p-summary article.news .ncomment", timeout=8000)
+                    art = page.locator("#p-summary article.news")
+                    check(f"{tag}: Bo's comment is under the issue, with his player pill, the day and time, in the card", art.locator(".ncomment").count() >= 1 and "Bo says: nice issue" in art.locator(".ncomments").inner_text() and art.locator(".ncomment .plpill").count() >= 1 and "Day 5" in art.locator(".ncomment").first.inner_text(), art.inner_text()[-300:])
+                    if who == "visitor":
+                        check(f"{tag}: a visitor reads the comments and has no button, no link and no form", art.locator("[data-news], a, textarea").count() == 0)
+                    else:
+                        btn = art.locator('[data-news="open"]')
+                        check(f"{tag}: a player who has joined has one control, Comment, 44px tall, and no form until it is pressed", btn.count() == 1 and art.locator("[data-news]").count() == 1 and art.locator("textarea").count() == 0 and btn.evaluate("e => e.getBoundingClientRect().height") >= 44, art.inner_text()[-200:])
+                        if tag == "Ada-390-light":
+                            btn.click()
+                            check(f"{tag}: pressing it opens a labelled box (Comment) with a Post button, and nothing else is added", art.locator("label").inner_text().strip() == "Comment" and art.locator("textarea").count() == 1 and art.locator('[data-news="post"]').inner_text().strip() == "Post" and art.locator(".nbform p").count() == 0)
+                            page.fill("#p-summary article.news textarea", "Ada comments from the Summary")
+                            art.locator('[data-news="post"]').click()
+                            page.wait_for_function("document.querySelector('#p-summary article.news').innerText.includes('Ada comments from the Summary')")
+                            check(f"{tag}: Post adds the comment under the issue and closes the box", art.locator("textarea").count() == 0 and art.locator(".ncomment").count() == 2 and art.locator('[data-news="open"]').count() == 1)
+                            btn.click(); page.fill("#p-summary article.news textarea", "A half-written comment")
+                            page.evaluate("document.getElementById('tab-history').click(); document.getElementById('tab-summary').click()")
+                            check(f"{tag}: leaving the tab and coming back keeps what was being typed", page.locator("#p-summary article.news textarea").input_value() == "A half-written comment")
+                            page.fill("#p-summary article.news textarea", "")
+                            page.evaluate("document.getElementById('tab-history').click(); document.getElementById('tab-summary').click()")
+                    over = page.evaluate("(() => { const a = document.querySelector('#p-summary article.news'); return {page: document.documentElement.scrollWidth - innerWidth, card: a.scrollWidth - a.clientWidth}; })()")
+                    check(f"{tag}: no sideways scroll of the page or the card with the comments", over["page"] <= 0 and over["card"] <= 0, str(over))
+                    page.evaluate("window.scrollTo(0, document.querySelector('#p-summary article.news').getBoundingClientRect().top + scrollY - 60)")
+                    page.wait_for_timeout(200)
+                    if out != "-": page.screenshot(path=f"{out}/summary-issue-comments-{tag}.png", full_page=False)
+                    check(f"{tag}: no console errors", not errors, str(errors)); c.close()
+        b.close()
+        if failed: print(f"\n{len(failed)} failed"); sys.exit(1)
+        print("\nall ok"); sys.exit(0)
     for who, ck in ((("Ada", cookie), ("visitor", None)) if mode == "issue" else (("Ada", cookie),)):
         for scheme in (("light", "dark") if mode == "issue" else ("light",)):
             for w, h in ((390, 844), (1280, 900)):
@@ -67,10 +106,10 @@ with sync_playwright() as p:
                 except Exception: print("NO ARTICLE; errors:", errors, "; summary:", page.locator("#p-summary").inner_html()[:600], "; api:", page.evaluate("fetch('/shop/api/newsletter').then(r => r.text())"))
                 art = page.locator("#p-summary article.news")
                 check(f"{tag}: one newsletter article", art.count() == 1)
-                check(f"{tag}: it is the first thing in the Summary, above the Gremlin bar and the day's cards", page.evaluate("(() => { const s = document.getElementById('p-summary'); const a = s.querySelector('article.news'); const g = s.querySelector('[data-slot=gremlin-bar]'); const grid = s.querySelector('.sgrid'); return a.getBoundingClientRect().top < (g.offsetHeight ? g.getBoundingClientRect().top : grid.getBoundingClientRect().top) && s.firstElementChild.contains(a); })()"))
+                check(f"{tag}: it is the first card under the Era bar, above the ballot, in the ballot's column and as wide as it (not a full-width card with half of it empty)", page.evaluate("(() => { const s = document.getElementById('p-summary'); const a = s.querySelector('article.news'), era = s.querySelector('#sera'), bal = s.querySelector('#sballot'); const A = a.getBoundingClientRect(), E = era.getBoundingClientRect(), B = bal.getBoundingClientRect(); return {gap: Math.round(A.top - E.bottom), above: A.bottom <= B.top + 1, left: Math.round(A.left - B.left), width: Math.round(A.width - B.width), eraAbove: E.bottom <= A.top + 1}; })()") in ({"gap": 16, "above": True, "left": 0, "width": 0, "eraAbove": True},), page.evaluate("(() => { const s = document.getElementById('p-summary'); const a = s.querySelector('article.news'), era = s.querySelector('#sera'), bal = s.querySelector('#sballot'); const A = a.getBoundingClientRect(), E = era.getBoundingClientRect(), B = bal.getBoundingClientRect(); return JSON.stringify({gap: Math.round(A.top - E.bottom), above: A.bottom <= B.top + 1, left: Math.round(A.left - B.left), width: Math.round(A.width - B.width)}); })()"))
                 check(f"{tag}: the heading is the masthead and the day", art.locator("h2").inner_text().strip() == "The Daily Gremlin · Day 5", art.locator("h2").inner_text())
                 check(f"{tag}: three paragraphs, the text escaped (the <b> in it is text, not an element)", art.locator("p").count() == 3 and art.locator("b").count() == 0 and "<b>" in art.inner_text(), art.inner_text()[:200])
-                check(f"{tag}: nothing else in the card: no button, link or helper line", art.locator("button, a, small, .muted").count() == 0)
+                check(f"{tag}: nothing else in the card: no button, link or helper line (an issue with no note has no comments and no control)", art.locator("[data-news], a, small, .muted, .nthread").count() == 0)
                 over = page.evaluate("(() => { const a = document.querySelector('#p-summary article.news'); return {page: document.documentElement.scrollWidth - innerWidth, card: a.scrollWidth - a.clientWidth, right: Math.round(a.getBoundingClientRect().right - innerWidth)}; })()")
                 check(f"{tag}: no sideways scroll of the page or the card, and the card's right edge is inside the window", over["page"] <= 0 and over["card"] <= 0 and over["right"] <= 0, str(over))
                 gutter = page.evaluate("Math.round(document.querySelector('#p-summary article.news').getBoundingClientRect().left)")

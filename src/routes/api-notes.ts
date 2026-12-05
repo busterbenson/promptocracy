@@ -2,6 +2,8 @@
 // 404 "There are no notes in this game." otherwise. The site stores and shows the posts; the game's rules only decide which players may post (rule code never reads a post).
 //   GET  /<slug>/api/notes[?before=<id>]       PUBLIC, like a ticket's discussion: {notes: [{id, author, by, body, day, at, comments: [...]}], next, count, can: {post: {allowed, reason?, locked?}}}.
 //                                              30 notes a page, newest first; each note's comments oldest first; hidden posts left out. `by` is {name, color} for a player, null for Gremlin or Chalant. Never a player id or email.
+//   GET  /<slug>/api/notes/<id>                PUBLIC: one note with every comment, {note: {id, author, by, body, day, at, comments: [...]}, can: {post}} (`can` is whether the viewer may COMMENT on it); 404 for a note
+//                                              that is not there, is a comment, or is hidden. The newsletter's issue reads its comments this way (its Gremlin note, migration 0040).
 //   POST /<slug>/api/notes {body}              a signed-in player leaves a note (1..2000 characters). A note or comment that names Gremlin is answered by him (rule 805.2, src/lib/thread.ts): the
 //                                              answer lands later as a `gremlin` comment under the note (`reply_to` = the post he answers); until then the poster's page marks that post `reply_pending`.
 //   POST /<slug>/api/notes/<id>/comments {body}  a comment under a note: one level, no comment on a comment.
@@ -27,12 +29,12 @@ const noNotes = () => json({ error: NONE }, 404);
 const asId = (raw: unknown): number | null => (typeof raw === "string" && /^\d{1,9}$/.test(raw) && Number(raw) > 0 ? Number(raw) : null);
 
 /** Whether this viewer may post, with the reason when not (what the form shows beside a disabled button). Never throws on a rule that fails: that is a refusal too. @rule 805.1, 107.1 */
-async function canPost(env: Env, game: any, player: any, nowMs: number): Promise<{ allowed: boolean; reason?: string; locked?: boolean }> {
+async function canPost(env: Env, game: any, player: any, nowMs: number, post: { kind: "note" } | { kind: "comment"; note: number; to: string } = { kind: "note" }): Promise<{ allowed: boolean; reason?: string; locked?: boolean }> {
   if (!player) return { allowed: false, reason: "Log in to post." };
   if (game.status === "over") return { allowed: false, reason: "The game is over." };
   const { game: g, day } = await loadToday(env, game, nowMs);
   if (g.status === "playing" && day && isLocked(g, day, nowMs)) return { allowed: false, reason: lockMessage(day.n), locked: true };
-  const r = checkPostNote(g, lightContext(g, undefined, player as any), { ref: player.id }, { kind: "note" });
+  const r = checkPostNote(g, lightContext(g, undefined, player as any), { ref: player.id }, post);
   return "error" in r ? { allowed: false, reason: r.error } : { allowed: true };
 }
 
@@ -76,6 +78,27 @@ async function view(env: Env, game: any, player: any, nowMs: number, before: num
     can: { post: await canPost(env, game, player, nowMs) },
   };
 }
+
+/** GET /api/notes/<id> (ctx.params.id): one shown note, its shown comments, and whether this viewer may comment. @rule 805.1 */
+export const one = async (ctx: Ctx) => {
+  const { env } = ctx, game = ctx.data.game!;
+  if (!hasNotes(game)) return noNotes();
+  const id = asId(ctx.params.id);
+  const row: any = id === null ? null : await env.DB.prepare(
+    `SELECT n.id, n.author_kind, n.player_id, n.body, n.day, n.at, p.display_name AS name, p.color FROM notes n LEFT JOIN players p ON p.game_id = n.game_id AND p.id = n.player_id
+     WHERE n.id = ? AND n.game_id = ? AND n.parent_id IS NULL AND n.hidden_at IS NULL`,
+  ).bind(id, game.id).first();
+  if (!row) return json({ error: "There is no such note." }, 404);
+  const nowMs = await clockNow(env);
+  const player = await getPlayer(env, ctx.request, game);
+  const pending = await pendingFor(env, game, player, nowMs);
+  const comments = (await env.DB.prepare(
+    `SELECT n.id, n.reply_to, n.author_kind, n.body, n.day, n.at, p.display_name AS name, p.color FROM notes n LEFT JOIN players p ON p.game_id = n.game_id AND p.id = n.player_id
+     WHERE n.game_id = ? AND n.hidden_at IS NULL AND n.parent_id = ? ORDER BY n.id`,
+  ).bind(game.id, row.id).all()).results as any[];
+  const to = row.author_kind === "player" ? row.player_id : row.author_kind;
+  return json({ note: { ...shape(row, pending), comments: comments.map((c) => shape(c, pending)) }, can: { post: await canPost(env, game, player, nowMs, { kind: "comment", note: row.id, to }) } });
+};
 
 /** @rule 805.1 */
 export const get = async (ctx: Ctx) => {

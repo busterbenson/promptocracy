@@ -47,6 +47,20 @@ try {
   ruling(2, 1, "Can a tie break to the older player?", '["104.3"]', "A tie is not a majority, so the proposal does not pass (104.3).");
   ruling(2, 2, "Is a failed repeal counted as a vote against the next one?", '["403"]', "No. Each proposal is counted alone (104.1).");
   ruling(1, 1, "Do Ghosts vote?", '[]', "No. A Ghost has no vote (604).");
+  // that night's public lines (day 4's night had an empty ballot and still happened), and the newsletter issues (an issue is a Gremlin note: migration 0040). Issue N tells night N-1, so it sits under day N-1.
+  const ev = (day, text, seq) => d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase, night_seq) VALUES ('${gid}', 'note', '${text}', '2026-11-2${day}T08:00:0${seq}.000Z', ${day}, 'night', ${seq})`);
+  ev(2, "W1 was approved. Ada paid 6 points.", 1); ev(2, "Era 1, Ada rules, ended (rule 402).", 2); ev(3, "A storm appears over 3N 2E.", 1); ev(4, "The Blob wandered to 2S 1W.", 1); ev(4, "Bo got a Flower (I1).", 2);
+  d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase, night_seq) VALUES ('${gid}', 'note', 'DAYLINE-OMEGA: ada moved.', '2026-11-22T20:00:00.000Z', 2, 'day', NULL)`);
+  const issue = (day, text, comment) => {
+    const q = (x) => x.replace(/'/g, "''");
+    d1(state, `INSERT INTO notes (game_id, author_kind, body, day, at) VALUES ('${gid}', 'gremlin', '${q(text)}', ${day}, '2026-11-2${day}T08:15:00.000Z')`);
+    const nid = d1(state, `SELECT id FROM notes WHERE game_id = '${gid}' AND body = '${q(text)}'`)[0].id;
+    d1(state, `INSERT INTO newsletters (game_id, day, entry, rule, status, text, attempts, created_at, written_at, note_id) VALUES ('${gid}', ${day}, 'The Daily Gremlin', 208, 'written', '${q(text)}', 1, '2026-11-2${day}T08:00:00.000Z', '2026-11-2${day}T08:15:00.000Z', ${nid})`);
+    if (comment) d1(state, `INSERT INTO notes (game_id, parent_id, author_kind, player_id, body, day, at) VALUES ('${gid}', ${nid}, 'player', '${pid("Bo")}', '${q(comment)}', ${day}, '2026-11-2${day}T09:00:00.000Z')`);
+  };
+  issue(3, "Night two was loud. The Era ended and the gremlin sulked about it for a paragraph.\n\nSecond paragraph of day three's issue, with more grumbling.", "Bo says: loud indeed");
+  issue(4, "Night three was a storm and a shrug.\n\nMore of day four's issue.", null);
+  issue(5, "Night four had nothing on the ballot and plenty in the dungeon. Roll for initiative.\n\nThe rest of day five's issue.", null);
   const cookie = [...ada.jar].find(([k]) => k === "s|/shop")[1];
   const r = await promisify(execFile)(PYTHON, [ROOT + "/tests/browser-history.py", srv.base, shots || "-", cookie], { timeout: 280000, maxBuffer: 1 << 24 });
   process.stdout.write(r.stdout);

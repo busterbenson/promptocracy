@@ -21,6 +21,7 @@ import { getSettings, validTimeZone } from "./settings.js";
 import { nightDecided, nightDecidedBinds, nightPending } from "./carry.js";
 import { Env, nowIso } from "./util";
 import { writeNewsletter } from "./newsletter";
+import { linkIssueNotes } from "./newsletter-notes";
 
 export type DayRow = { game_id: string; n: number; starts_at: string; ends_at: string; status: string; electorate?: number | null; locked_at: string | null; deadline_at?: string | null; last_error: string | null };
 export type DayTurn = { moved_at: string | null; ended_at: string | null; gave_at?: string | null } | null;
@@ -496,6 +497,9 @@ export async function tickGame(env: Env, gameIn: any, nowMs: number): Promise<st
 async function newsletterTick(env: Env, game: any, n: number, nowMs: number) {
   try { await writeNewsletter(env, game, n, nowMs); }
   catch (e: any) { console.error(`newsletter ${game.slug} day ${n}:`, e?.message || e); }
+  // every written issue gets its note (comments are that note's, rule 805.1): this tick's issue, and any a deploy or a late notes rule left without one
+  try { await linkIssueNotes(env, game); }
+  catch (e: any) { console.error(`newsletter note ${game.slug}:`, e?.message || e); }
 }
 
 // Runs the night's steps for a locked day, then finalizes it. A failure keeps the lock: it is written to the day

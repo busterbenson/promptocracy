@@ -298,8 +298,9 @@ import { createNotes } from "/js/notes.js";
         open: async n => { CARDS.close(); if (TAB !== "workshop") setTab("workshop"); await WS.open(n, false); } }),
       refresh: async () => { await refresh(); loadNotes(); } });
     YOURS = createYours({ api, me: () => ME, cardKey: p => PROP.cardKey(p) });
-    NEWS = createNewsletter({ api, pollMs: window.__NEWS_POLL_MS || 60000 });   // the test sets __NEWS_POLL_MS
-    HIST = createHistory({ api, pill, rpill: n => PROP.rpill(n), pPill: p => PROP.pPill(p), wPill, rulings: () => (DATA && DATA.rulings) || [] });
+    NEWS = createNewsletter({ api, me: () => (ME && ME.player ? ME : null), pill, when: whenText, redraw: () => { if (TAB === "summary" || TAB === "history") drawBook(); }, pollMs: window.__NEWS_POLL_MS || 60000 });   // the test sets __NEWS_POLL_MS
+    NEWS.bind($("p-summary")); NEWS.bind($("p-history"));
+    HIST = createHistory({ api, pill, rpill: n => PROP.rpill(n), pPill: p => PROP.pPill(p), wPill, rulings: () => (DATA && DATA.rulings) || [], issue: i => NEWS.compact(i) });
     NB = createNotes({ api, me: () => (ME && ME.player ? ME : null), pill, rpill: n => PROP.rpill(n), when: whenText, panel: () => $("p-notes"), redraw: () => { drawTabs(); drawBook(); } });
     drawTabs(); drawBook();
     const meLoaded = loadMe();
@@ -308,7 +309,7 @@ import { createNotes } from "/js/notes.js";
     else { drawGame(g.data); if (hasNotes()) { await NB.load(); drawTabs(); } }
     // the rulebook shows each rule's settings, so it waits for the board's reply (which carries them)
     const [rules, history] = await Promise.all([fetch(BASE + "/api/rules").then(async r => { if (!r.ok) throw new Error("rules " + r.status); return r.text(); }).catch(() => null), fetch(BASE + "/api/rule-history").then(r => r.ok ? r.json() : null).catch(() => null), boardLoaded]);
-    await Promise.all([PROP.load(), BAL.load(), WS.load(), NEWS.load()]);
+    await Promise.all([PROP.load(), BAL.load(), WS.load(), NEWS.load(), HIST.loadLatest()]);
     NEWS.day(DAY && DAY.day); NEWS.watch(() => { if (TAB === "summary") drawBook(); });
     if (rules === null) { $("rules").innerHTML = '<p class="err" style="padding:20px 28px">Rules unavailable right now.</p>'; drawBook(); return; }
     // each rule's history (generated from the game repo's git log), with how many days ago each change was: a rule not in it has never changed
@@ -437,12 +438,12 @@ import { createNotes } from "/js/notes.js";
       ${bl.length ? `<ul class="sl">${bl.map(p => `<li id="sb-${esc(p.n)}"><p class="sbs">${PROP.pPill(p)} ${pill(p.by, p.mine)} ${sentence(p)}</p>
         <div class="sdiff">${p.kind === "commission" && p.ticket ? commissionHTML(p.ticket) : p.kind === "action" && p.action ? PROP.actionBody(p) : `${p.title ? `<p class="sdh">${esc(p.title)}</p>` : ""}<p class="mono head">${esc(p.head || "")}</p><p>${diffOf(p)}</p>`}</div><div class="vrow slot" data-slot="ballot-vote" data-pn="${esc(p.n)}">${BAL ? BAL.box(p.n) : ""}</div></li>`).join("")}</ul>` : `<p class="mnote">Nothing is on today's ballot.</p>`}</section>`;
     const cat = WS ? WS.summaryHTML() : "";
-    return `<div class="slot newsw" data-slot="newsletter">${NEWS ? NEWS.html() : ""}</div><div class="slot gbarw" data-slot="gremlin-bar">${CHAT ? CHAT.barHTML() : ""}</div><div class="sgrid">${eraHTML()}<div class="slot recapw" data-slot="recap"></div>
-      <div class="scol">${ballot}${proposedHTML()}${cat}</div>
-      <div class="scol"><div class="slot" data-slot="recent-days"></div><button type="button" class="linkbtn" data-tab="history">Full history →</button></div></div>`;
+    return `<div class="slot gbarw" data-slot="gremlin-bar">${CHAT ? CHAT.barHTML() : ""}</div><div class="sgrid">${eraHTML()}
+      <div class="scol"><div class="slot newsw" data-slot="newsletter">${NEWS ? NEWS.html() : ""}</div>${ballot}${proposedHTML()}${cat}</div>
+      <div class="scol"><div class="slot" data-slot="recent-days">${HIST ? HIST.latestHTML() : ""}</div><button type="button" class="linkbtn" data-tab="history">Full history →</button></div></div>`;
   }
   function drawBook() {
-    if (TAB === "summary") { $("p-summary").innerHTML = summaryHTML(); if (CHAT) CHAT.drawBar(); }
+    if (TAB === "summary") { const ae = document.activeElement; if (!(ae && ae.tagName === "TEXTAREA" && $("p-summary").contains(ae))) { $("p-summary").innerHTML = summaryHTML(); if (CHAT) CHAT.drawBar(); } }   // a refresh never redraws under the caret of a comment being typed
     else if (TAB === "workshop") $("p-workshop").innerHTML = WS ? WS.tabHTML() : "";
     else if (TAB === "yours") $("p-yours").innerHTML = YOURS ? YOURS.html() : "";
     else if (TAB === "notes") { const ae = document.activeElement; if (!(ae && ae.tagName === "TEXTAREA" && $("p-notes").contains(ae))) $("p-notes").innerHTML = NB ? NB.html() : ""; }   // a refresh never redraws under the caret
@@ -890,7 +891,7 @@ import { createNotes } from "/js/notes.js";
     if (d.ok) { DAY = d.data; DAY_AT = Date.now(); }
     if (g.ok) { DATA = g.data; }
     if (b.ok) { BOARD = b.data; if (VIEW) VIEW.setData(b.data, myKey()); }
-    await Promise.all([PROP ? PROP.load() : 0, BAL ? BAL.load() : 0, WS ? WS.load() : 0, YOURS && TAB === "yours" ? YOURS.load() : 0, HIST && TAB === "history" ? HIST.load() : 0, NEWS ? NEWS.load() : 0, NB && hasNotes() ? NB.load() : 0]);
+    await Promise.all([PROP ? PROP.load() : 0, BAL ? BAL.load() : 0, WS ? WS.load() : 0, YOURS && TAB === "yours" ? YOURS.load() : 0, HIST && TAB === "history" ? HIST.load() : 0, HIST && TAB === "summary" ? HIST.loadLatest() : 0, NEWS ? NEWS.load() : 0, NB && hasNotes() ? NB.load() : 0]);
     if (NEWS) { NEWS.day(DAY && DAY.day); NEWS.watch(() => { if (TAB === "summary") drawBook(); }); }   // today's issue is written a little after the day opens: ask again while it is owed
     drawWho(); if (g.ok) drawGame(g.data); if (b.ok) drawBoard(b.data); drawTabs(); drawDay(); drawBook(); drawMoveBar(); syncChats(true);   // the day or the lock changed: the chats read their state again
     if (BOOK) BOOK.redraw();
