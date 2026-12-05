@@ -96,6 +96,16 @@ with sync_playwright() as p:
                     check(f"{tag}: a visitor reads the comments and has no Comment control and no form", nw.locator('[data-news], textarea').count() == 0)
                 shot(page, f"history-issue-open-{tag}")
                 nw.locator("summary").click()
+                # today's issue (under Day 4) was already read by the Summary's load: opening it must still draw its comments (Codex P2 on #239)
+                n4 = page.locator('#p-history .hday:has(h3:text("Day 4")) details.hnews')
+                n4.locator("summary").click()
+                try:
+                    page.wait_for_selector('#p-history .hday:has(h3:text("Day 4")) details.hnews[open] .ncomment', timeout=4000)
+                    drawn = True
+                except Exception:
+                    drawn = False
+                check(f"{tag}: opening today's issue, whose comments were already read, shows them at once", drawn and "Bo says: nice issue" in n4.locator(".ncomments").inner_text(), n4.inner_text()[:300])
+                n4.locator("summary").click()
                 d2 = text(page, '#p-history .hday:has(h3:text("Day 2"))')
                 check(f"{tag}: day 2 says what each was, how it came out and the count", "Passed and in the rules" in d2 and "Failed" in d2 and "Passed, not applied: its tests failed" in d2 and "A repeal of rule 403" in d2 and "2 of 2 voted; 0 voted yes" in d2, d2)
                 d3 = text(page, '#p-history .hday:has(h3:text("Day 3"))')

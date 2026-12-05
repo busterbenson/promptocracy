@@ -129,9 +129,11 @@ export function createNewsletter({ api, me = () => null, pill = () => "", when =
       if (!d || !d.matches || !d.matches("details.hnews")) return;
       const day = Number(d.dataset.newsDay);
       if (d.open) {
+        const opened = !S.open.has(day);   // a card the redraw draws already open fires toggle too: only the reader's own open redraws, or it would loop
         S.open.add(day);
         const id = Number(d.dataset.newsNote);
-        if (id && !S.threads[id]) { await thread(id); redraw(); }
+        if (id && !S.threads[id]) await thread(id);
+        if (id && opened) redraw();   // a collapsed card is drawn without its comments: draw them now, fetched or already cached (today's issue is cached by load())
       } else S.open.delete(day);
     }, true);
   }

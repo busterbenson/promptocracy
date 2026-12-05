@@ -60,7 +60,7 @@ try {
   };
   issue(3, "Night two was loud. The Era ended and the gremlin sulked about it for a paragraph.\n\nSecond paragraph of day three's issue, with more grumbling.", "Bo says: loud indeed");
   issue(4, "Night three was a storm and a shrug.\n\nMore of day four's issue.", null);
-  issue(5, "Night four had nothing on the ballot and plenty in the dungeon. Roll for initiative.\n\nThe rest of day five's issue.", null);
+  issue(5, "Night four had nothing on the ballot and plenty in the dungeon. Roll for initiative.\n\nThe rest of day five's issue.", "Bo says: nice issue");   // today's: its thread is read by the Summary's load before History opens it
   const cookie = [...ada.jar].find(([k]) => k === "s|/shop")[1];
   const r = await promisify(execFile)(PYTHON, [ROOT + "/tests/browser-history.py", srv.base, shots || "-", cookie], { timeout: 280000, maxBuffer: 1 << 24 });
   process.stdout.write(r.stdout);
