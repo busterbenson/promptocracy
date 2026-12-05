@@ -249,6 +249,10 @@ const state = newState();
 let srv = null, rules = null;
 const startSrv = (mode, extra = []) => startServer(state, SRV_PORT, [...extra, "DEV_MODE=1", `SITE_URL=http://localhost:${SRV_PORT}`, `RULES_BASE_URL=${rules.base}`, "MODEL_API_KEY=stub-key-not-real", `MODEL_BASE_URL=http://127.0.0.1:${MODEL_PORT}`, `ART_STUB=${mode}`]);
 const until = async (f, ms = 20000) => { const end = Date.now() + ms; for (;;) { const v = f(); if (v) return v; if (Date.now() > end) return null; await new Promise((r) => setTimeout(r, 250)); } };
+// A drawing's call is logged AFTER its draw changes state (src/lib/art.ts: `fail` updates art_draws and then logs the call; the done path writes its rows in a batch and then logs the call),
+// so a draw the poll sees as done or failed has not always got its agent_calls row yet: a test that reads agent_calls once a draw has left 'pending' waits for the row, it never assumes it
+// (CI: "Cannot read properties of undefined (reading 'c')" on a `[0].c` of a call that was not there yet).
+const artCallRows = (outcome) => d1(state, `SELECT COUNT(*) AS n FROM agent_calls WHERE purpose = 'art' AND outcome = '${outcome}'`)[0].n;
 try {
   migrate(state);
   rules = await startRulesStub(await freePort(), { "/busterbenson/catalogued/main/RULES.md": readFileSync(pjoin(ROOT, "tests/fixtures/games/catalogued/RULES.md"), "utf8") });
@@ -285,7 +289,7 @@ try {
   const t1 = await Ana.post(CH, { ticket: "W1", body: "SYNTH-ART a frog please" });
   check("his turn writes the entry with its art prompt; the player's line and his reply are the turn's two messages", t1.status === 200 && t1.data.out === "ok" && JSON.parse(tk(1).makes)[0].art.prompt === "a small green frog sitting on a lily pad" && msgs().length === 1, J(t1.data).slice(0, 300));
   check("the page says the drawing is on its way (or already in): a drawing state, never a missing slot", ["drawing", "ready"].includes(t1.data.ticket.entry_views[0].art.state));
-  const got = await until(() => refs(1).length === 1);
+  const got = await until(() => refs(1).length === 1 && artCallRows("ok") >= 1);
   check("a drawing lands: one art_refs row, not saved, with the prompt and its hash; one art_objects row for the same hash", !!got && refs(1)[0].saved === 0 && refs(1)[0].is_default === 0 && refs(1)[0].prompt === "a small green frog sitting on a lily pad" && d1(state, "SELECT * FROM art_objects")[0].hash === refs(1)[0].hash, J(refs(1)));
   const h1 = refs(1)[0].hash;
   check("the draw is done, and the call is logged as art with its cost counted in the month's budget (no player text in it)", draws(1)[0].state === "done" && d1(state, `SELECT * FROM agent_calls WHERE purpose = 'art'`).length === 1 && d1(state, `SELECT * FROM agent_calls WHERE purpose = 'art'`)[0].outcome === "ok" && d1(state, `SELECT * FROM agent_calls WHERE purpose = 'art'`)[0].cost_micro === ART_COST_MICRO && ART_COST_MICRO === 20000 && !J(d1(state, `SELECT * FROM agent_calls WHERE purpose = 'art'`)).includes("frog"));
@@ -535,7 +539,7 @@ console.log("the look after a drawing, on a real Worker (rule 801.2; the model A
   srv = await startSrv("fail");
   const nRefs = refs(1).length;
   const failed = await act(1, { entry: "Frog", action: "redraw", note: "make it greener" });
-  check("Redraw when the model fails answers 200 with the state; the message was spent, nothing was stored", failed.status === 200 && await until(() => draws(1).some((d) => d.state === "failed" && d.reason === "the stub model failed")) && refs(1).length === nRefs, J(draws(1).slice(-1)));
+  check("Redraw when the model fails answers 200 with the state; the message was spent, nothing was stored", failed.status === 200 && await until(() => draws(1).some((d) => d.state === "failed" && d.reason === "the stub model failed") && artCallRows("failed") >= 1) && refs(1).length === nRefs, J(draws(1).slice(-1)));
   check("the page says Drawing failed, with the earlier drawings kept; the call is logged as failed", (await entryArt(1)).state === "failed" && (await entryArt(1)).drawings.length === nRefs && d1(state, "SELECT * FROM agent_calls WHERE purpose = 'art' AND outcome = 'failed'").length === 1);
   await srv.stop();
   srv = await startSrv("text");
@@ -572,9 +576,9 @@ console.log("the look after a drawing, on a real Worker (rule 801.2; the model A
   try {
     await srv.stop();
     srv = await nanoSrv(["GEMINI_API_KEY=stub-gemini-key-not-real"]);
-    const nr0 = refs(1).length, nd0 = draws(1).length;
+    const nr0 = refs(1).length, nd0 = draws(1).length, ok0 = artCallRows("ok");
     const nr = await act(1, { entry: "Frog", action: "redraw", note: "make it greener" });
-    const landed = await until(() => refs(1).length === nr0 + 1 && draws(1).length === nd0 + 1 && draws(1)[nd0].state === "done");
+    const landed = await until(() => refs(1).length === nr0 + 1 && draws(1).length === nd0 + 1 && draws(1)[nd0].state === "done" && artCallRows("ok") >= ok0 + 1);
     const nh = refs(1)[nr0]?.hash, nobj = nh && d1(state, `SELECT * FROM art_objects WHERE hash = '${nh}'`)[0], ncall = d1(state, "SELECT * FROM agent_calls WHERE purpose = 'art' AND outcome = 'ok' ORDER BY id DESC LIMIT 1")[0];
     check("with IMAGE_MODEL set to Nano a Redraw is drawn by Google: one draw done, the picture stored once under tmp/<its hash>, its object row names Nano as the model", nr.status === 200 && !!landed && !!nh && nobj?.model === "gemini-nano-banana-2.1" && nobj.content_type === "image/jpeg" && sha(r2Get(state, tmpKey(nh))) === nh, J({ st: nr.status, landed: !!landed, nobj }));
     check("the draw is logged as art by Nano with Google's own token counts (142 in, 2,122 out) and counted in the month's budget at the Nano estimate", ncall?.model === "gemini-nano-banana-2.1" && ncall.cost_micro === NANO_COST_MICRO && ncall.input_tokens === 142 && ncall.output_tokens === 2122, J(ncall));
@@ -598,9 +602,9 @@ console.log("the look after a drawing, on a real Worker (rule 801.2; the model A
     console.log("a Nano setting with no key is a failed drawing, not a crash");
     // a Google that never answers, through the Worker's own draw(): cut off at the 25 s deadline, a failed draw, counted as billed
     gState.mode = "hang";
-    const kH = draws(1).length, tH = Date.now();
+    const kH = draws(1).length, tH = Date.now(), fH = artCallRows("failed");
     await act(1, { entry: "Frog", action: "redraw", note: "make it greener" });
-    const dH = (await until(() => draws(1).length === kH + 1 && draws(1)[kH].state !== "pending", 45000)) && draws(1)[kH];
+    const dH = (await until(() => draws(1).length === kH + 1 && draws(1)[kH].state !== "pending" && artCallRows("failed") > fH, 45000)) && draws(1)[kH];
     check("a Google that never answers ends the draw as failed by the 25 s deadline (not before 20 s, not after 35 s), with a timeout reason, nothing stored, and the call counted at the Nano estimate", dH && dH.state === "failed" && /timeout|timed out/i.test(dH.reason) && Date.now() - tH > 20000 && Date.now() - tH < 35000 && refs(1).length === nr0 + 1 && d1(state, `SELECT cost_micro AS c FROM agent_calls WHERE purpose = 'art' AND outcome = 'failed' AND reason LIKE '%time%' ORDER BY id DESC LIMIT 1`)[0].c === NANO_COST_MICRO, J(dH) + ` ${Date.now() - tH}ms`);
     gState.mode = "ok";
     await srv.stop();

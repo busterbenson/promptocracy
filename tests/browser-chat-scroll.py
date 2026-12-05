@@ -8,6 +8,7 @@
 import os, sys
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
+from browser_launch import launch
 
 base, out, ada_cookie, bea_cookie, TICKET = sys.argv[1:6]
 host = urlparse(base).hostname
@@ -131,7 +132,7 @@ def scenario(b, dev, engine, cookie, conv):
 with sync_playwright() as p:
     for engine in ("webkit", "chromium"):
         try:
-            b = getattr(p, engine).launch()
+            b = launch(p, engine)   # the shared launcher: fonts and every other outside host answered locally
         except Exception as e:
             check(f"{engine} launches (python -m playwright install {engine})", False, str(e).splitlines()[0])
             continue

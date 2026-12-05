@@ -52,8 +52,18 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
     A.next = r.data.next || null;
   }
   /** @rule 801.2 */
+  // A ticket's page can be asked for by a read (the card opening, the poll after a drawing or a reply) while a player's own action on it is in flight, and
+  // the two answers come back in either order. Every write of S.detail[n] takes the next number: an action's answer when it is stored, a read's when it was ASKED.
+  // A read that comes back after a newer write is the older picture and is dropped: it must never put a held ticket back over the Resume that just un-held it
+  // (CI, browser-ticket-hold.py:96: the card opens from the cached page, Resume is tapped, the card's own read lands after it and the pill stays On hold).
+  const SEEN = {};
+  let SEQ = 0;
+  const setDetail = (n, t) => { S.detail[n] = t; SEEN[n] = ++SEQ; };
   async function loadOne(n) {
+    const asked = ++SEQ;
     const r = await api(`/api/tickets/${encodeURIComponent(n)}`);
+    if ((SEEN[n] || 0) > asked) return;
+    SEEN[n] = asked;
     if (r.ok && r.data && r.data.ticket) S.detail[n] = r.data.ticket; else delete S.detail[n];
   }
   const player = () => !!(me() && me().player);
@@ -473,7 +483,7 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
   /** @rule 801.2 */
   async function save(n) {
     const r = await api(`/api/tickets/${encodeURIComponent(n)}/edit`, bodyOf(S.form));
-    if (r.ok) { S.detail[n] = r.data.ticket; return true; }
+    if (r.ok) { setDetail(n, r.data.ticket); return true; }
     S.err = (r.data && r.data.error) || "Something went wrong.";
     return false;
   }
@@ -523,7 +533,7 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
       S.artBusy = true; S.artErr[key] = "";
       try {
         const r = await api(`/api/tickets/${encodeURIComponent(n)}/art`, { entry: name, action: el.dataset.act, ...(el.dataset.hash ? { hash: el.dataset.hash } : {}), ...(redraw ? { note } : {}) });
-        if (r.ok && r.data && r.data.ticket) { S.detail[n] = r.data.ticket; syncArt(r.data.ticket); if (redraw) delete S.rd[el.dataset.rk]; } else S.artErr[key] = (r.data && r.data.error) || "Something went wrong.";
+        if (r.ok && r.data && r.data.ticket) { setDetail(n, r.data.ticket); syncArt(r.data.ticket); if (redraw) delete S.rd[el.dataset.rk]; } else S.artErr[key] = (r.data && r.data.error) || "Something went wrong.";
       } finally { S.artBusy = false; }
       paintArt(n);
       watchArt(n);
@@ -548,7 +558,7 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
       else if (a === "confirm") {
         if (await save(n)) {
           const r = await api(`/api/tickets/${encodeURIComponent(n)}/confirm`, {});
-          if (r.ok) { S.detail[n] = r.data.ticket; S.form = null; S.note = ""; }
+          if (r.ok) { setDetail(n, r.data.ticket); S.form = null; S.note = ""; }
           else { S.err = (r.data && r.data.error) || "Something went wrong."; await loadOne(n); S.form = null; }
           await refresh();
           // Locked in: the card goes away and the player lands in the chat on that ticket, whose slip says LOCKED (Buster, 2026-11-26)
@@ -559,7 +569,7 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
         }
       } else if (a === "discard") {
         const r = await api(`/api/tickets/${encodeURIComponent(n)}/discard`, {});
-        if (r.ok) { S.detail[n] = r.data.ticket; S.form = null; cards.close(); await load(); await refresh(); } else { S.err = (r.data && r.data.error) || "Something went wrong."; await loadOne(n); }
+        if (r.ok) { setDetail(n, r.data.ticket); S.form = null; cards.close(); await load(); await refresh(); } else { S.err = (r.data && r.data.error) || "Something went wrong."; await loadOne(n); }
       } else if (a === "unlock") {
         const t = S.detail[n];
         const r = await api(`/api/proposals/${encodeURIComponent(t && t.unlock_id || "")}/withdraw`, {});
@@ -567,16 +577,16 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
         S.form = null; await loadOne(n); await refresh(); tellChat(n);
       } else if (a === "hold" || a === "resume" || a === "cancel") {
         const r = await api(`/api/tickets/${encodeURIComponent(n)}/${a}`, {});
-        if (r.ok) { S.askCancel = ""; S.detail[n] = r.data.ticket; await load(); if (S.view === "all") await loadAll(true); await refresh(); } else { S.err = (r.data && r.data.error) || "Something went wrong."; await loadOne(n); }
+        if (r.ok) { S.askCancel = ""; setDetail(n, r.data.ticket); await load(); if (S.view === "all") await loadAll(true); await refresh(); } else { S.err = (r.data && r.data.error) || "Something went wrong."; await loadOne(n); }
       } else if (a === "reopen") {
         const r = await api(`/api/tickets/${encodeURIComponent(n)}/reopen`, {});
-        if (r.ok) { S.detail[n] = r.data.ticket; S.form = null; await refresh(); } else { S.err = (r.data && r.data.error) || "Something went wrong."; await loadOne(n); }
+        if (r.ok) { setDetail(n, r.data.ticket); S.form = null; await refresh(); } else { S.err = (r.data && r.data.error) || "Something went wrong."; await loadOne(n); }
       } else if (a === "post") {
         const ta = document.getElementById("wkPost");
         const body = ta ? ta.value : "";
         S.draftPost[n] = body;
         const r = await api(`/api/tickets/${encodeURIComponent(n)}/post`, { body });
-        if (r.ok) { S.detail[n] = r.data.ticket; S.draftPost[n] = ""; if (r.data.ticket.reply_pending) waitForReply(n); } else S.err = (r.data && r.data.error) || "Something went wrong.";
+        if (r.ok) { setDetail(n, r.data.ticket); S.draftPost[n] = ""; if (r.data.ticket.reply_pending) waitForReply(n); } else S.err = (r.data && r.data.error) || "Something went wrong.";
       }
     } finally { S.busy = false; cards.redraw(); }
   }
@@ -616,7 +626,7 @@ ${editing ? formHTML(t) : factsHTML(t)}${unlockHTML(t)}${reopenHTML(t)}${holdHTM
 
   /** A ticket page the chat window got back from a turn (Gremlin wrote the draft): the card shows it and the form is made again from it. @rule 801.2 */
   function apply(t) {
-    S.detail[t.n] = t;
+    setDetail(t.n, t);
     if (S.form && S.form.n === t.n) {
       // what the player has typed in the open form stays; every field they have not touched takes what Gremlin wrote
       const typed = new Set(S.touched), fresh = formFrom(t);

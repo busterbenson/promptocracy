@@ -36,6 +36,9 @@ try {
   await run("main");
   const held = d1(state, "SELECT state, held_at FROM tickets WHERE number = 1")[0];
   if (held.state !== "Ready" || held.held_at !== null) throw new Error("the main run should leave W1 Ready and not on hold: " + JSON.stringify(held));
+  await run("stale-read");
+  const held2 = d1(state, "SELECT state, held_at FROM tickets WHERE number = 1")[0];
+  if (held2.state !== "Ready" || held2.held_at !== null) throw new Error("the stale-read run should leave W1 Ready and not on hold: " + JSON.stringify(held2));
   dev("clock", "2099-06-01T00:00:00.000Z");   // past the day's end (startPlaying gives day 1 an end in 2099-01): the midnight lock
   await run("locked");
   dev("clock", new Date().toISOString());

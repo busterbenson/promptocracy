@@ -451,8 +451,18 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
   function minimize() { S.open = false; putAway(); remember(false); place(); }
 
   // ---- loading and sending --------------------------------------------------------------------------------------------------------
-  /** Your history with him, and the window's state. @rule 106.7 */
-  async function load() {
+  /**
+   * Your history with him, and the window's state. While it is out `LOAD` is its promise: send() waits for it, because the answer REPLACES the lines and the slips,
+   * so a message sent while the read was out had its line and its new slip wiped by the older picture coming back (CI, browser-propose-bar.py:242: the slip never
+   * showed, always on a second visit whose read is the slow one, as it checks the draft again). @rule 106.7
+   */
+  let LOAD = null;
+  function load() {
+    const p = readHistory().finally(() => { if (LOAD === p) LOAD = null; });
+    LOAD = p;
+    return p;
+  }
+  async function readHistory() {
     if (!live()) return;
     S.loading = true;
     const asked = S.ticket;
@@ -515,6 +525,11 @@ ${sl.uses_note ? `<p class="cnote unote">${textHTML(sl.uses_note)}</p>` : ""}${s
   async function send() {
     const text = S.draft.trim();
     if (!text || S.busy || S.switching) return;   // mid-switch the box's ticket is not yet the one on screen: nothing is sent until the switch lands (rule 801.6)
+    if (LOAD) {   // the first read of the history is still out and would replace this message's line and slip when it lands: the send waits for it (busy meanwhile: no second send, no typing)
+      S.busy = true; draw();
+      try { await LOAD; } catch { /* the read's own error is shown by the read */ } finally { S.busy = false; }
+      if (S.switching || S.draft.trim() !== text) { draw(); return; }
+    }
     S.busy = true; S.err = ""; S.pin = null;   // a new message is about the newest draft again
     const optimistic = { id: -1, role: "player", body: text, date: S.state ? S.state.date : "", ticket: S.ticket };
     S.msgs.push(optimistic); S.draft = "";

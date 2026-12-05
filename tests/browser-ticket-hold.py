@@ -2,7 +2,8 @@
 # (price 6, she has 2 points); Bo's W2 is Ready too and is not hers. Modes: "main" (the buttons, hold and resume at 1280 and 390 in light and dark, Cancel's
 # question, the list and Yours reading On hold, a card of someone else's and a visitor's with no buttons), "locked" (the lock turns all three off with its
 # sentence), "cancel" (Cancel asks, Yes closes the ticket as Shelved, unpaid).
-# Usage: browser-ticket-hold.py <base> <screenshot dir or -> <Ada's session cookie> <main|locked|cancel>
+# "stale-read" is the one where the card's own read of the ticket comes back after Resume.
+# Usage: browser-ticket-hold.py <base> <screenshot dir or -> <Ada's session cookie> <main|stale-read|locked|cancel>
 import re, sys
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
@@ -118,6 +119,27 @@ with sync_playwright() as p:
         open_ticket(page, "W1")
         check("visitor: a Ready ticket has none of the three buttons", page.locator("#mroot [data-w-hold]").count() == 0)
         check("visitor: no console errors", not errors, str(errors)); c.close()
+    elif mode == "stale-read":
+        # The card opens from the page it already has, and asks the server for the ticket again. That read can come back AFTER the player's own tap on it (CI,
+        # line 96 of an earlier version: Resume tapped, the pill stayed On hold). Here the server answers the read at once, while the ticket is held, and the page
+        # gets the answer 3 s later: after Resume has been answered. It must not put the ticket back on hold.
+        for w, h, scheme in [(390, 844, "dark"), (1280, 900, "light")]:
+            tag = f"{w}-{scheme}"
+            c, page, errors = new_page(b, w, h, scheme)
+            open_ticket(page, "W1")
+            page.click('#mroot [data-w="hold"]'); page.wait_for_function("document.querySelector('#mroot .mpill').textContent.trim() === 'On hold'")
+            page.keyboard.press("Escape"); page.wait_for_selector("#mroot", state="hidden")
+            page.evaluate("""() => { const f = window.fetch; window.__slowReads = 0;
+              window.fetch = async (u, o) => { const r = await f(u, o); if (/\\/api\\/tickets\\/W1$/.test(String(u)) && (!o || !o.method || o.method === "GET")) { window.__slowReads++; await new Promise((res) => setTimeout(res, 3000)); } return r; }; }""")
+            open_ticket(page, "W1")
+            check(f"{tag}: stale read: the card opens from the held page it has, with Resume", pill(page) == "On hold" and page.locator('#mroot [data-w="resume"]').count() == 1, pill(page))
+            page.click('#mroot [data-w="resume"]'); page.wait_for_function("document.querySelector('#mroot .mpill').textContent.trim() === 'Ready'")
+            shot(page, f"stale-read-resumed-{tag}")
+            page.wait_for_function("window.__slowReads >= 1"); page.wait_for_timeout(3600)   # the delayed read lands now
+            check(f"{tag}: stale read: the read that was asked before Resume and answered after it does not put the ticket back on hold", pill(page) == "Ready" and page.locator('#mroot [data-w="hold"]').count() == 1 and page.locator('#mroot [data-w="resume"]').count() == 0, pill(page))
+            page.keyboard.press("Escape"); page.wait_for_selector("#mroot", state="hidden")
+            check(f"{tag}: stale read: the list reads Ready", row_state(page, "W1") == "Ready", row_state(page, "W1"))
+            check(f"{tag}: stale read: no console errors", not errors, str(errors)); c.close()
     elif mode == "locked":
         for w, h in [(1280, 900), (390, 844)]:
             tag = f"{w}-locked"
