@@ -447,7 +447,7 @@ import { createNotes } from "/js/notes.js";
     else if (TAB === "workshop") $("p-workshop").innerHTML = WS ? WS.tabHTML() : "";
     else if (TAB === "yours") $("p-yours").innerHTML = YOURS ? YOURS.html() : "";
     else if (TAB === "notes") { const ae = document.activeElement; if (!(ae && ae.tagName === "TEXTAREA" && $("p-notes").contains(ae))) $("p-notes").innerHTML = NB ? NB.html() : ""; }   // a refresh never redraws under the caret
-    else if (TAB === "history") $("p-history").innerHTML = `<div class="hdays"><div class="slot" data-slot="history-days">${HIST ? HIST.html() : ""}</div><ul class="log" id="log">${((DATA && DATA.events) || []).map(e => `<li><b>${esc(whenText(e.created_at) || String(e.created_at || "").slice(0, 10))}</b> · ${esc(e.text)}</li>`).join("")}</ul></div>`;
+    else if (TAB === "history") { const ae = document.activeElement; if (!(ae && ae.tagName === "TEXTAREA" && $("p-history").contains(ae))) $("p-history").innerHTML = `<div class="hdays"><div class="slot" data-slot="history-days">${HIST ? HIST.html() : ""}</div><ul class="log" id="log">${((DATA && DATA.events) || []).map(e => `<li><b>${esc(whenText(e.created_at) || String(e.created_at || "").slice(0, 10))}</b> · ${esc(e.text)}</li>`).join("")}</ul></div>`; }   // a refresh (Gremlin's reply poll) never redraws under the caret of a comment being typed
   }
 
   // ---- the day: the strip at the top of the Summary --------------------------------------------------------------------
