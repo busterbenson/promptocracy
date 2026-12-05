@@ -132,10 +132,9 @@ export function createNewsletter({ api, me = () => null, pill = () => "", when =
         const opened = !S.open.has(day);   // a card the redraw draws already open fires toggle too: only the reader's own open redraws, or it would loop
         S.open.add(day);
         const id = Number(d.dataset.newsNote);
-        // the reader's own open reads the comments again (others may have commented, the moderator may have hidden one) and draws them;
-        // a card the redraw draws open fetches only what was never read, so the redraw cannot loop
+        // only the reader's own open reads the comments (again: others may have commented, the moderator may have hidden one) and draws them.
+        // A card the redraw draws open never fetches: a fetch there redraws, the redraw fires toggle again, and a failed read (a hidden note's 404) would loop.
         if (id && opened) { await thread(id); redraw(); }
-        else if (id && !S.threads[id]) { await thread(id); redraw(); }
       } else S.open.delete(day);
     }, true);
   }
