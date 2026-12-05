@@ -863,7 +863,8 @@ await run("run.sh --dry-run: the real launcher runs the real entry in its dry mo
   const home = join(TMP, "home-runsh");
   mkdirSync(join(home, "chalantbot"), { recursive: true });
   writeFileSync(join(home, "chalantbot", ".env"), "CLAUDE_API_KEY=sk-ant-oat01-not-a-real-token\nPROMPTOCRACY_MODERATOR_TOKEN_ENTRY_TEST=t\n");
-  const envFor = (stateDir) => ({ PATH: process.env.PATH, HOME: home, MODERATOR_NODE: process.execPath, MODERATOR_STATE_DIR: stateDir, MODERATOR_NOTIFY_DIR: join(stateDir, "notify"), PROMPTOCRACY_API: "http://127.0.0.1:9", PROMPTOCRACY_GAME_REPO_ENTRY_TEST: join(stateDir, "no-such-repo.git") });
+  // MODERATOR_NO_SYNC: the real run.sh must not fetch or fast-forward the checkout this test runs from (moderator/sync-checkout.sh has its own test).
+  const envFor = (stateDir) => ({ PATH: process.env.PATH, HOME: home, MODERATOR_NO_SYNC: "1", MODERATOR_NODE: process.execPath, MODERATOR_STATE_DIR: stateDir, MODERATOR_NOTIFY_DIR: join(stateDir, "notify"), PROMPTOCRACY_API: "http://127.0.0.1:9", PROMPTOCRACY_GAME_REPO_ENTRY_TEST: join(stateDir, "no-such-repo.git") });
   const go = (script, stateDir, extra = []) => spawnSync("/bin/bash", [script, "entry-test", ...extra], { encoding: "utf8", timeout: 120_000, env: envFor(stateDir) });
   // The real entry, against a dead API: the dry run gets as far as the site's pending route (exit 1), and nothing else the launcher does at midnight is started.
   const st1 = join(TMP, "runsh-real"); mkdirSync(st1, { recursive: true });

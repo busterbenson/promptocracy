@@ -8,6 +8,14 @@ export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 ENV_FILE="$HOME/chalantbot/.env"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 NODE="${MODERATOR_NODE:-/opt/homebrew/bin/node}"   # the tests point this at the node that runs them
+# The night runs THIS checkout's moderator/ and engine, so bring it to origin/main first (moderator/sync-checkout.sh: fast-forward only,
+# never fails the night). Night 11 ran 5 commits behind main and failed W21's build on an engine without the day's `newsletter` effect.
+# If the sync changed this script, start again from the new copy (once).
+if [ "${MODERATOR_SYNCED:-0}" != 1 ] && [ "${MODERATOR_NO_SYNC:-0}" != 1 ]; then
+  self_before="$(cksum < "$HERE/run.sh")"
+  bash "$HERE/sync-checkout.sh" "$HERE/.."
+  if [ "$(cksum < "$HERE/run.sh")" != "$self_before" ]; then MODERATOR_SYNCED=1 exec /bin/bash "$HERE/run.sh" "$@"; fi
+fi
 get() { grep -E "^$1=" "$ENV_FILE" 2>/dev/null | head -1 | cut -d= -f2- | sed -e 's/^["'"'"']//' -e 's/["'"'"']$//'; }
 [ -f "$ENV_FILE" ] || { echo "moderator: no $ENV_FILE" >&2; exit 2; }
 # The subscription credential only (sk-ant-oat01-...), never an API key: plan usage, not API dollars.
