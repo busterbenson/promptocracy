@@ -13,7 +13,23 @@ g rev-parse --git-dir >/dev/null 2>&1 || { say "checkout NOT synced: $DIR is not
 branch="$(g symbolic-ref --short -q HEAD || echo detached)"
 [ "$branch" = main ] || { say "checkout NOT synced: on $branch, not main"; exit 0; }
 [ -z "$(g status --porcelain --untracked-files=no)" ] || { say "checkout NOT synced: uncommitted changes to tracked files"; exit 0; }
-g fetch -q origin main 2>/dev/null || { say "checkout NOT synced: fetch from origin failed"; exit 0; }
+# The fetch is bounded (MODERATOR_SYNC_TIMEOUT seconds, default 60): an origin that accepts the connection and then stalls must not
+# hold the night's start. Plain bash, no `timeout` binary (launchd's PATH may not have one): the fetch runs in the background and a
+# watcher kills it (and the upload-pack it started) when time is up.
+limit="${MODERATOR_SYNC_TIMEOUT:-60}"
+g fetch -q origin main >/dev/null 2>&1 &
+fetch=$!
+waited=0
+while kill -0 "$fetch" 2>/dev/null && [ "$waited" -lt "$limit" ]; do sleep 1; waited=$((waited + 1)); done
+# Every descendant, deepest first (git -> sh -c '<upload-pack>' -> the stalled process), so nothing is left behind.
+tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do tree "$c"; done; echo "$1"; }
+if kill -0 "$fetch" 2>/dev/null; then
+  pids="$(tree "$fetch")"
+  kill -TERM $pids 2>/dev/null; sleep 1; kill -KILL $pids 2>/dev/null
+  wait "$fetch" 2>/dev/null
+  say "checkout NOT synced: fetch from origin timed out after $limit s"; exit 0
+fi
+wait "$fetch" || { say "checkout NOT synced: fetch from origin failed"; exit 0; }
 before="$(g rev-parse --short=7 HEAD)"
 g merge -q --ff-only origin/main >/dev/null 2>&1 || { say "checkout NOT synced: main can't fast-forward to origin/main (local commits?)"; exit 0; }
 after="$(g rev-parse --short=7 HEAD)"

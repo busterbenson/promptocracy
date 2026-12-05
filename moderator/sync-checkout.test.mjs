@@ -86,6 +86,23 @@ console.log("unreachable origin");
   void origin;
 }
 
+console.log("a stalled origin: the fetch is cut off and the night starts on the checkout it has");
+{
+  const { co } = setup("stalled");
+  // A local origin whose upload-pack never answers (Codex on #237 reproduced the hang this way).
+  const marker = `sync-test-stall-${process.pid}`;
+  // The stalled process itself carries the marker on its command line (a bare `sleep` would not), so the check below sees it if it survives.
+  git(co, "config", "remote.origin.uploadpack", `'${process.execPath}' -e 'setTimeout(() => {}, 30000)' ${marker}; git-upload-pack`);
+  const before = git(co, "rev-parse", "HEAD");
+  const t0 = Date.now();
+  const r = sync(co, { MODERATOR_SYNC_TIMEOUT: "2" });
+  const took = (Date.now() - t0) / 1000;
+  check("returns within a few seconds of the timeout, not after the stall", took < 10, `${took}s`);
+  const left = spawnSync("pgrep", ["-f", marker], { encoding: "utf8" }).stdout.trim();
+  check("the stalled upload-pack is killed too, not left running", left === "", left);
+  check("not synced, says the fetch timed out, exit 0", r.status === 0 && git(co, "rev-parse", "HEAD") === before && /checkout NOT synced: fetch from origin timed out after 2 s/.test(r.stderr), r.stderr);
+}
+
 console.log("switched off");
 {
   const { co } = setup("off");
