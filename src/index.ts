@@ -201,6 +201,8 @@ async function route(request: Request, env: Env, execCtx: ExecutionContext): Pro
   if (sub === "api" && segs.length === 4 && segs[2] === "me" && segs[3] === "items") return run({ get: apiMe.items }, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "me" && segs[3] === "emails") return run({ post: apiMe.emails }, method, ctx);
   if (sub === "api" && segs.length === 4 && segs[2] === "notifications" && segs[3] === "read") return run(apiNotificationsRead, method, ctx);
+  // /api/notes/<id>: one note with its comments (rule 805.1)
+  if (sub === "api" && segs.length === 4 && segs[2] === "notes") { ctx.params.id = segs[3]; return run({ get: apiNotes.one }, method, ctx); }
   // /api/notes/<id>/comments: a comment under a note (rule 805.1)
   if (sub === "api" && segs.length === 5 && segs[2] === "notes" && segs[4] === "comments") { ctx.params.id = segs[3]; return run({ post: apiNotes.comment }, method, ctx); }
   // The moderator's notes (rules 805.1, 805.3): Chalant's note or comment, and the hide
