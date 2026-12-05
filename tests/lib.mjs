@@ -167,7 +167,9 @@ export function r2Put(state, key, bytes, type = "image/png") {
 export async function startServer(state, port, bindings = []) {
   if (!existsSync(WRANGLER)) throw new Error("Run `npm install` first.");
   // --test-scheduled: GET /__scheduled runs the Worker's cron (the midnight run) once, so tests can fire it.
-  const args = ["dev", "--config", localConfig(), "--port", String(port), "--persist-to", state, "--ip", "127.0.0.1", "--test-scheduled"];
+  // The inspector port is wrangler's other listening port (default 9229, the same for every `wrangler dev`): two servers started together (a test's second server beside its first, or two suites on one
+  // machine) fought over it and the loser died with 'Address already in use (socket "direct:1:default")' (CI: tests/proposals.mjs, tests/draft-check.mjs, e2e). Each server gets its own.
+  const args = ["dev", "--config", localConfig(), "--port", String(port), "--inspector-port", String(await freePort()), "--persist-to", state, "--ip", "127.0.0.1", "--test-scheduled"];
   // wrangler.toml [vars] holds the PRODUCTION MAIL_FROM, SITE_URL and NIGHT_HOLD_MINUTES. Local runs blank them
   // (email goes to the outbox, links use the local origin, a failing night rule is skipped at once) unless a test sets its own.
   const given = new Set(bindings.map((b) => b.split("=")[0]));

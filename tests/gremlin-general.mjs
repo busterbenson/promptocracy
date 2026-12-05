@@ -457,8 +457,11 @@ try {
   const st = await Ana.get(CH);
   check("no key: a canned line, nothing stored, not counted; the window says she is not ready; the history still reads", nk.status === 200 && nk.data.out === "unavailable" && nk.data.messages[0].body === CANNED_LINES.unavailable && rows("Ana").length === nAna2 && st.data.state.ready === false && st.data.messages.length > 0);
   const stillLocks = await Ana.get(CH);
-  // a draft the rule check passed (or never checked): props() orders by created_at in whole seconds then a random id, so "the first draft" was sometimes the house-tile one the check blocked (409), a flake
-  const lockable = props("Ana", `status = 'draft' AND (rule_check IS NULL OR (rule_check NOT LIKE '%"status":"blocked"%' AND rule_check NOT LIKE '%"status":"unchecked"%'))`)[0];
+  // The draft this check locks in is the one the test made on purpose for it: Ana's amend of 401 (a rule check that passed, an engine-ready sentence). It was "the first draft" (props() orders by
+  // created_at in whole seconds, and at this fixed clock every draft shares it, so by a RANDOM id): sometimes a house-tile draft the check blocked (409, CI 2026-11-26), and "the first one the
+  // check did not block" still left drafts of other kinds whose lock-in has its own refusals (an action's, an add's sentence), so the pick is by what the draft is, never by where it sorts.
+  const lockable = props("Ana", `status = 'draft' AND kind = 'amend' AND target = '401' AND after_text = '${POINTS}'`)[0];
+  check("the draft this check locks in exists: Ana's amend of 401 from the recorded answer, still a draft with a passed check", !!lockable && JSON.parse(lockable.rule_check || "{}").status === "ok", J(lockable && lockable.rule_check));
   const nkConfirm = await Ana.post(`${P}/${lockable.id}/confirm`, {});
   check("without a key the proposal routes (Lock it in, Unlock) still work: they are not hers", stillLocks.status === 200 && nkConfirm.status === 200, `read ${stillLocks.status}; confirm ${nkConfirm.status} ${JSON.stringify(nkConfirm.data).slice(0, 200)}`);
 } catch (e) {

@@ -30,7 +30,7 @@ def text(page, sel):
 def box(page, sel):
     return page.locator(sel).first.bounding_box()
 
-def new_page(b, w, h, scheme, cookie=None, slug="shop"):
+def new_page(b, w, h, scheme, cookie=None, slug="shop", pre=None):
     c = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=1, color_scheme=scheme, has_touch=w < 500)
     if cookie: c.add_cookies([{"name": "s", "value": cookie, "domain": host, "path": "/" + slug}])
     page = c.new_page()
@@ -50,6 +50,7 @@ def new_page(b, w, h, scheme, cookie=None, slug="shop"):
         page.unroute_all(behavior="ignoreErrors")
         close()
     c.close = close_clean
+    if pre: pre(c)   # before the page's own scripts run
     page.goto(base + f"/{slug}/", wait_until="domcontentloaded")
     page.wait_for_selector("#scores li"); page.wait_for_function("document.getElementById('rules').textContent.indexOf('Loading') < 0"); page.wait_for_selector("#movebar")
     page.wait_for_timeout(300)
@@ -268,6 +269,25 @@ with sync_playwright() as p:
         c.close()
 
     # ============================================================ nokey: Gremlin can't be reached
+    # ============================================================ late-history: the window's first read of the history comes back after a send
+    if mode == "late-history":
+        # Propose opens his window and reads the history; a player who types at once sends before that read is back (CI: the slip never showed, line 242 of an earlier
+        # version, always the second visit of a player who already had a draft, whose read is the slow one: it checks the draft again). The read was asked before
+        # the send, so its answer is the older picture: it must not take the new line and the new slip off the window. Here the server answers the read at once
+        # and the page gets the answer 5 s later, after the send has been answered.
+        for w, h in [(390, 844), (1280, 900)]:
+            tag = f"{w}-light"
+            c, page, errors = new_page(b, w, h, "light", dee_c, pre=lambda ctx: ctx.add_init_script("""(() => { const f = window.fetch; window.__slowReads = 0;
+              window.fetch = async (u, o) => { const r = await f(u, o); if (/\\/api\\/chat\\/gremlin(\\?|$)/.test(String(u)) && (!o || !o.method || o.method === "GET") && window.__slowReads === 0) { window.__slowReads++; await new Promise((res) => setTimeout(res, 5000)); window.__readLanded = true; } return r; }; })()"""))
+            page.click('#pzone [data-p="bar-menu"]'); page.click('#pzone [data-p="bar-propose"]'); page.wait_for_selector("#chatcol .chat[data-agent=gremlin]")
+            line = f"SYNTH-ACTION-OBJ give Eve one point late {w}"
+            page.fill("#chatText", line); page.click('#chatcol [data-c="send"]'); page.wait_for_selector(f"#chatLog :text('late {w}')")
+            page.wait_for_function("window.__readLanded === true", timeout=20000); page.wait_for_timeout(800)   # the read lands now, and the window draws it
+            lg = text(page, "#chatLog")
+            check(f"{tag}: late history: his line and Gremlin's answer to it are still in the window after the first read lands", f"late {w}" in lg and lg.count(f"late {w}") == 1, lg[-300:])
+            check(f"{tag}: late history: and so is the new draft's slip (a dashed slot in the bar)", count(page, "#chatLog .slip:not(.past):not(.refused)") >= 1 and count(page, "#pzone .tkstep.pr .tkm.dr") >= 1, text(page, "#pzone"))
+            check(f"{tag}: late history: no page errors", not errors, str(errors)); c.close()
+
     if mode == "nokey":
         for w, h in [(1280, 900), (390, 844)]:
             tag = f"{w}-light"
