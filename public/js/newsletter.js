@@ -132,8 +132,10 @@ export function createNewsletter({ api, me = () => null, pill = () => "", when =
         const opened = !S.open.has(day);   // a card the redraw draws already open fires toggle too: only the reader's own open redraws, or it would loop
         S.open.add(day);
         const id = Number(d.dataset.newsNote);
-        if (id && !S.threads[id]) await thread(id);
-        if (id && opened) redraw();   // a collapsed card is drawn without its comments: draw them now, fetched or already cached (today's issue is cached by load())
+        // the reader's own open reads the comments again (others may have commented, the moderator may have hidden one) and draws them;
+        // a card the redraw draws open fetches only what was never read, so the redraw cannot loop
+        if (id && opened) { await thread(id); redraw(); }
+        else if (id && !S.threads[id]) { await thread(id); redraw(); }
       } else S.open.delete(day);
     }, true);
   }
