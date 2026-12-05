@@ -123,8 +123,6 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 /* the board itself only: each piece is a nested svg with its own size */
 .board-wrap>svg{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
 .board-wrap>svg.dragging{cursor:grabbing}
-.board-wrap>canvas.board3d{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
-.board-wrap>canvas.board3d.dragging{cursor:grabbing}
 .sea-grid{stroke:var(--sea-line);stroke-width:1;fill:none}
 .foam{fill:var(--foam)}
 .fog{stroke:var(--sea-line);stroke-width:1.2;stroke-dasharray:3 3}
@@ -140,10 +138,7 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 .board-ctl{position:absolute;right:12px;bottom:12px;display:flex;gap:6px}
 .board-ctl button{width:36px;height:36px;border-radius:10px;border:1.5px solid var(--line);background:var(--surface);cursor:pointer;font-family:var(--font-mono);font-weight:700;padding:0}
 .board-ctl button.wide{width:auto;padding:0 10px;font-size:.66rem}
-.board-ctl button.three-d{position:absolute;right:0;bottom:calc(100% + 6px)}   /* just above the row, at its right end: the row itself stays as wide as it was, so it covers no more of the board */
-.board-ctl button.three-d[aria-pressed=true]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
-.tip{position:absolute;left:12px;bottom:14px;pointer-events:none;color:var(--ink-muted);font-family:var(--font-mono);font-size:.7rem;font-weight:600;white-space:nowrap;max-width:calc(100% - 200px);overflow:hidden;text-overflow:ellipsis;z-index:5;letter-spacing:.03em}
-@media (pointer:coarse){.board-ctl button{height:44px;min-width:44px}.tip{max-width:calc(100% - 250px)}}   /* a thumb needs 44 px */
+.tip{position:absolute;left:12px;bottom:14px;pointer-events:none;color:var(--ink-muted);font-family:var(--font-mono);font-size:.7rem;font-weight:600;white-space:nowrap;max-width:calc(100% - 150px);overflow:hidden;text-overflow:ellipsis;z-index:5;letter-spacing:.03em}
 .side{padding:14px 16px;display:flex;flex-direction:column;gap:10px;border-left:1px solid var(--line)}
 .sideh{font-family:var(--font-mono);font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted);font-weight:600;margin:0}
 .players{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
