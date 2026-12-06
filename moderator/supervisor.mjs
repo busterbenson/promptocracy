@@ -86,6 +86,25 @@ export function mayChange(problem) {
   return [...files];
 }
 
+/**
+ * The one line that says what a failure was, from the text a check printed. The check's output ends with node's TAP summary (`# tests 12`, `# fail 1`, `# duration_ms 11.8`),
+ * so its LAST line is never the failure: night 11's report listed six "failures" that were that line. A failing test gives its own `not ok` line and its `error:`; any other
+ * text gives its last line that is not TAP bookkeeping. The same failure gives the same line on every run (no timings), which the give-up key relies on. @rule 107.4
+ */
+export function errorSummary(text) {
+  const lines = String(text ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  const bookkeeping = (l) => /^#/.test(l) || /^\d+\.\.\d+$/.test(l) || /^(---|\.\.\.)$/.test(l) || /^(duration_ms|type|location|failureType|code|stack|operator):/.test(l);
+  const bad = lines.findIndex((l) => /^not ok \d+/.test(l));   // a nested failing test prints before the suite that holds it, so the first is the innermost
+  if (bad >= 0) {
+    const name = lines[bad].replace(/^not ok \d+\s*-?\s*/, "").replace(/\s+#.*$/, "");
+    const at = lines.findIndex((l, i) => i > bad && i <= bad + 14 && /^error:/.test(l));
+    let why = at >= 0 ? lines[at].replace(/^error:\s*/, "") : "";
+    if (/^[|>][+-]?$/.test(why)) why = lines[at + 1] ?? "";
+    return `${name}${why ? `: ${why.replace(/^'|'$/g, "")}` : ""}`;
+  }
+  return lines.filter((l) => !bookkeeping(l)).at(-1) ?? "the checks failed and printed no message";
+}
+
 /** Null when `after` is `before` with only the attrs of existing entries changed. @rule 701.1 */
 export function catalogProblem(before, after) {
   let a, b;
@@ -186,7 +205,7 @@ export async function fixOne({ dir, problem, before, state, seeds = SEEDS, label
       if (sg.length) { fail(`the simulated night refuses your change:\n${sg.slice(0, 6).join("\n")}`); continue; }
       const what = clip(String(result?.what ?? "").replace(/\s+/g, " ").trim() || "The rule's code was corrected.", 300);
       git(["add", "-A"], dir);
-      git(["commit", "-q", "-m", `Night fix${label ? ` (${label})` : ""}: ${problem.kind === "night_rule" ? `rule ${problem.rule}` : "the game's checks"}\n\n${what}\n\nThe failure: ${clip(String(problem.error).trim().split("\n").pop(), 300)}\nChecked: the bundler's checks, the game's tests (${chk.out}), and ${after.seeds} simulated nights on the live board.\n\nNight-Fix: ${ruleNums.join(", ") || "checks"}`], dir);
+      git(["commit", "-q", "-m", `Night fix${label ? ` (${label})` : ""}: ${problem.kind === "night_rule" ? `rule ${problem.rule}` : "the game's checks"}\n\n${what}\n\nThe failure: ${clip(errorSummary(problem.error), 300)}\nChecked: the bundler's checks, the game's tests (${chk.out}), and ${after.seeds} simulated nights on the live board.\n\nNight-Fix: ${ruleNums.join(", ") || "checks"}`], dir);
       const commit = git(["rev-parse", "HEAD"], dir).trim();
       log({ event: "fixed", ...idOf(problem), attempt: tries, commit, what });
       return { fixed: true, commit, what, attempts: tries, after };
@@ -206,21 +225,21 @@ const idOf = (p) => ({ kind: p.kind, ...(p.rule ? { rule: p.rule } : {}) });
 export async function fixLoop({ dir, state, seeds = SEEDS, label, model, claude, log = () => {}, until = Infinity, now = () => Date.now(), budgetMs, attempts, history = true }) {
   const detect = (o) => detectAll({ ...o, history });
   const fixes = [], gaveUp = [];
-  const key = (p) => `${p.kind}:${p.rule ?? ""}:${clip(String(p.error).split("\n").pop(), 80)}`;
+  const key = (p) => `${p.kind}:${p.rule ?? ""}:${clip(errorSummary(p.error), 80)}`;
   let d = detect({ dir, state, seeds });
-  const first = d.problems.map((p) => ({ ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), ...(p.seeds ? { seeds: p.seeds, of: p.of } : {}) }));
+  const first = d.problems.map((p) => ({ ...idOf(p), error: clip(errorSummary(p.error), 300), ...(p.seeds ? { seeds: p.seeds, of: p.of } : {}) }));
   let rounds = 0;
   for (; rounds < 12; rounds++) {
     const todo = d.problems.filter((p) => !gaveUp.some((g) => g.key === key(p)));
     if (!todo.length || now() >= until) break;
     const p = todo[0];
-    log({ event: "problem", ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), seeds: p.seeds });
+    log({ event: "problem", ...idOf(p), error: clip(errorSummary(p.error), 300), seeds: p.seeds });
     const r = await fixOne({ dir, problem: p, before: d.sim, state, seeds, label, model, claude, log, ...(budgetMs ? { budgetMs: Math.min(budgetMs, Math.max(0, until - now())) } : {}), ...(attempts ? { attempts } : {}) });
-    if (r.fixed) fixes.push({ ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), commit: r.commit, what: r.what, attempts: r.attempts });
-    else gaveUp.push({ key: key(p), ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), why: r.why, attempts: r.attempts, ...(r.needsPlatform ? { needsPlatform: r.needsPlatform } : {}) });
+    if (r.fixed) fixes.push({ ...idOf(p), error: clip(errorSummary(p.error), 300), commit: r.commit, what: r.what, attempts: r.attempts });
+    else gaveUp.push({ key: key(p), ...idOf(p), error: clip(errorSummary(p.error), 300), why: r.why, attempts: r.attempts, ...(r.needsPlatform ? { needsPlatform: r.needsPlatform } : {}) });
     d = detect({ dir, state, seeds });
   }
-  return { ok: d.problems.length === 0, found: first, fixes, left: d.problems.map((p) => ({ ...idOf(p), error: clip(String(p.error).trim().split("\n").pop(), 300), ...(gaveUp.find((g) => g.key === key(p)) ?? {}), key: undefined })), sim: d.sim, rounds };
+  return { ok: d.problems.length === 0, found: first, fixes, left: d.problems.map((p) => ({ ...idOf(p), error: clip(errorSummary(p.error), 300), ...(gaveUp.find((g) => g.key === key(p)) ?? {}), key: undefined })), sim: d.sim, rounds };
 }
 
 /**
@@ -895,7 +914,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (args.includes("--sim")) {
     // The simulation alone, on the live board and the game's main: reads only (a clone and three GETs).
     const work = mkdtempSync(join(tmpdir(), `supervisor-${slug}-`));
-    try { const dir = join(work, "game"); execFileSync("git", ["clone", "-q", "--branch", "main", "--", repoUrl, dir], { timeout: 120_000 }); const d = detect({ dir, state: await stateFromPublic({ api: api0, slug }), seeds: Number(opt("--seeds", SEEDS)) }); console.log(d.problems.length ? d.problems.map((p) => `${p.kind}${p.rule ? ` rule ${p.rule}` : ""}: ${clip(String(p.error).trim().split("\n").pop(), 300)}${p.seeds ? ` (${p.seeds} of ${p.of})` : ""}`).join("\n") : `green: ${simSummary(d.sim)}; checks ${d.check.out}`); process.exit(d.problems.length ? 1 : 0); }
+    try { const dir = join(work, "game"); execFileSync("git", ["clone", "-q", "--branch", "main", "--", repoUrl, dir], { timeout: 120_000 }); const d = detect({ dir, state: await stateFromPublic({ api: api0, slug }), seeds: Number(opt("--seeds", SEEDS)) }); console.log(d.problems.length ? d.problems.map((p) => `${p.kind}${p.rule ? ` rule ${p.rule}` : ""}: ${clip(errorSummary(p.error), 300)}${p.seeds ? ` (${p.seeds} of ${p.of})` : ""}`).join("\n") : `green: ${simSummary(d.sim)}; checks ${d.check.out}`); process.exit(d.problems.length ? 1 : 0); }
     finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
   }
   const token = process.env[`PROMPTOCRACY_MODERATOR_TOKEN_${slug.toUpperCase().replace(/-/g, "_")}`];
