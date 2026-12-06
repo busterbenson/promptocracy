@@ -117,6 +117,25 @@ try {
   check("Ana and Cy punch Dee at once: every answer is a 200 or a 409 'The board changed under you.', at least one lands, and Dee's hearts and the struck lines agree with the wins",
     race.every((r) => r.status === 200 || r.status === 409) && wins >= 1 && pl("Dee").hearts === 3 - wins && lines(gid, "player_struck").length === sBefore + wins && lines(gid, "player_hurt").filter((l) => /^Dee /.test(l.text)).length >= wins, race.map((r) => r.status + " " + r.text).join(" | "));
 
+  console.log("one striker, two targets at once: the once-a-day record can't be raced");
+  d1(state, `DELETE FROM events WHERE game_id = '${gid}' AND kind IN ('player_struck', 'creature_struck')`);
+  d1(state, `UPDATE players SET hearts = 3, dead_day = NULL, ghost_day = NULL WHERE game_id = '${gid}'`);
+  put("Ana", 0, 0); put("Bo", 1, 0); put("Dee", 0, 1); put("Cy", 7, 7);   // Ana is next to both Bo and Dee
+  const two = await Promise.all([punch(ana, "cobalt"), punch(ana, "vermilion")]);
+  const anaLines = d1(state, `SELECT COUNT(*) AS n FROM events e JOIN players p ON p.id = e.player_id WHERE e.game_id = '${gid}' AND e.kind = 'player_struck' AND p.display_name = 'Ana'`)[0].n;
+  check("Ana punches Bo and Dee at once: exactly one lands (the other is a 409: the rule refused it, or the day's record had grown under it), one struck line, and one of them has 2 hearts",
+    two.filter((r) => r.status === 200).length === 1 && two.every((r) => r.status === 200 || r.status === 409) && anaLines === 1 && pl("Bo").hearts + pl("Dee").hearts === 5, two.map((r) => r.status + " " + r.text).join(" | "));
+
+  console.log("a striker killed in the same breath: no strike lands after their death");
+  d1(state, `DELETE FROM events WHERE game_id = '${gid}' AND kind IN ('player_struck', 'creature_struck', 'died', 'player_hurt')`);
+  d1(state, `UPDATE players SET hearts = 3, dead_day = NULL, ghost_day = NULL WHERE game_id = '${gid}'`);
+  d1(state, `UPDATE players SET hearts = 1 WHERE game_id = '${gid}' AND display_name = 'Bo'`); put("Dee", 7, 0);
+  const duel = await Promise.all([punch(ana, "cobalt"), punch(bo, "teal")]);
+  const evs = d1(state, `SELECT e.id, e.kind, p.display_name AS who FROM events e JOIN players p ON p.id = e.player_id WHERE e.game_id = '${gid}' AND e.kind IN ('player_struck', 'died') ORDER BY e.id`);
+  const boDied = evs.find((e) => e.kind === "died" && e.who === "Bo"), boLate = boDied ? evs.filter((e) => e.kind === "player_struck" && e.who === "Bo" && e.id > boDied.id).length : 0;
+  check("Ana (3 hearts) and Bo (1 heart) punch each other at once: at least one lands (the other is a 200, a 409 'The board changed under you.', or a 403 'You're dead' if it was asked after the death), every 200 has its struck line, and if Bo died no punch of his is recorded after his death",
+    duel.every((r) => [200, 403, 409].includes(r.status)) && duel.some((r) => r.status === 200) && evs.filter((e) => e.kind === "player_struck").length === duel.filter((r) => r.status === 200).length && boLate === 0, duel.map((r) => r.status + " " + r.text).join(" | ") + J(evs));
+
   console.log("the day's gates");
   d1(state, `DELETE FROM events WHERE game_id = '${gid}' AND kind IN ('player_struck', 'creature_struck')`);
   put("Cy", 4, 4); put("Dee", 4, 5);
