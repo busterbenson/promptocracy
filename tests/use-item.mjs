@@ -115,6 +115,23 @@ try {
   check("Dee holds one Pebble and uses it twice at once: exactly one 200 and one 409 ('The board changed under you.' or 'You have no Pebble.'); she holds 0, got Flowers once (3), and History has one used line",
     wins.length === 1 && lost.length === 1 && /changed under you|You have no Pebble/.test(lost[0].data.error) && held("Dee", "I2") === 0 && held("Dee", "I1") === f0 + 3 && lines(gid, ...USED).length === l0 + 1, race.map((r) => r.status + " " + r.text).join(" | "));
 
+  console.log("a use racing the strike that kills the user: no item and no reward after the death");
+  // The window is between the use's rules-check and its commit, and the local worker serves a request whole, so two real requests never land in it (tried: the strike and the use started 0..117 ms apart,
+  // 40 rounds: always one whole request before the other). So the death is made to happen IN the window: with DEV_MODE the route runs the SQL in the dev_controls row "before_use_batch" between the two,
+  // and the row here is exactly what a strike's commit does to Dee (rule 709.1: her last heart, dead_day = today).
+  const before = { e: nEvents(), pebbles: held("Dee", "I2"), flowers: held("Dee", "I1") };
+  d1(state, `UPDATE players SET hearts = 1, dead_day = NULL, ghost_day = NULL WHERE game_id = '${gid}' AND display_name = 'Dee'`);
+  hold("Dee", "I2", 1);
+  const kill = `UPDATE players SET hearts = 0, dead_day = 6 WHERE game_id = '${gid}' AND display_name = 'Dee'`;
+  d1(state, `INSERT INTO dev_controls (key, value) VALUES ('before_use_batch', '${kill.replaceAll("'", "''")}') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
+  const raced = await use(dee, "I2");
+  d1(state, `DELETE FROM dev_controls WHERE key = 'before_use_batch'`);
+  const deeNow = d1(state, `SELECT hearts, dead_day FROM players WHERE game_id = '${gid}' AND display_name = 'Dee'`)[0];
+  check("Dee passes the rules' check, then her last heart goes before the use commits: 409 'The board changed under you.', she is dead, keeps her Pebble, got no Flowers, and no 'used' line was written",
+    raced.status === 409 && /changed under you/.test(raced.data.error) && deeNow.dead_day === 6 && held("Dee", "I2") === 1 && held("Dee", "I1") === before.flowers && nEvents() === before.e, raced.status + " " + raced.text + J([deeNow, held("Dee", "I2"), held("Dee", "I1"), nEvents() - before.e]));
+  d1(state, `UPDATE players SET hearts = 3, dead_day = NULL, ghost_day = NULL WHERE game_id = '${gid}'`);
+  hold("Dee", "I2", before.pebbles); hold("Dee", "I1", before.flowers);
+
   console.log("the day's gates");
   const end = await eli.post("/striking/api/end-turn", {}), afterEnd = await use(eli, "I2"), eliDay = await day(eli);
   check("after End turn a use is refused 'Your turn has ended for today.' (202.4), nothing is offered, and nothing is written", end.status === 200 && afterEnd.status === 409 && afterEnd.data.error === "Your turn has ended for today." && held("Eli", "I2") === 1 && J(eliDay.you.use_item) === "{}", afterEnd.text + J(eliDay.you.use_item));
