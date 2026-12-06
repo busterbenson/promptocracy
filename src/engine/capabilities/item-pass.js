@@ -2,11 +2,13 @@
 // Adds: the `moveItem` effect, at night. The platform decides nothing about WHICH item, FROM whom or TO whom: a rule does. Unlike a give it is not the giver's choice, so it uses no turn and is not
 // counted as a give (a day's gives, ctx.today.gives, never include it); it is logged in item_moves and History says "<from> passed <an item> to <to>."
 
+import { gainedOn, lostOldest } from "./item-use.js";
+
 /**
  * The op the night's board writes for a moveItem effect, applied to the in-memory players `P` (a Map by ref): the item must be an item of the catalog, `from` must hold one, `to` must be a
  * different player of the game. Refused (thrown), never dropped, so a rule can't pass its tests with an effect that would do nothing. @rule 704.1
  */
-export function passOp(e, P, catalog) {
+export function passOp(e, P, catalog, n = null) {
   const entry = catalog.find((x) => x.id === e.entry);
   if (!entry || entry.kind !== "item") throw new Error(`moveItem: ${e.entry} is not an item entry of the catalog`);
   const from = P.get(e.from), to = P.get(e.to);
@@ -17,6 +19,8 @@ export function passOp(e, P, catalog) {
   from.items[entry.id] -= 1;
   if (from.items[entry.id] === 0) delete from.items[entry.id];
   to.items[entry.id] = (to.items[entry.id] ?? 0) + 1;
+  lostOldest(from, entry.id);   // the oldest unit leaves and the receiver's new one is acquired tonight (capability item-use: acquired stays in step with items)
+  gainedOn(to, entry.id, 1, n ?? 0);
   return { op: "item_moved", entry: entry.id, from: from.ref, to: to.ref, rule: e.rule ?? null };
 }
 

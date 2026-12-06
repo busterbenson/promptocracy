@@ -300,6 +300,9 @@ that a move onto it would chart (rule 504.1) is already charted.
 ### 708 Striking [m]
 **708.1** A living player next to a hostile creature can strike it, and it loses 1 heart. A strike never takes a creature's last heart unless two living players flank it, one on each side in a straight line through it; otherwise it stays at 1 heart. A creature that isn't hostile can't be struck.
 
+### 709 Using an item [m]
+**709.1** From the day after a player got a Pebble, they can use it up to get 1 to 5 Flowers back. A Pebble not used by the 5th day after it was acquired is taken away.
+
 ## 800. The workshop
 
 ### 801 Commissions [m]

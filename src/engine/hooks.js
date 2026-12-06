@@ -76,7 +76,7 @@ const OPTIONAL_DECIDE = Object.freeze(["ending", ...Object.entries(capabilityHoo
 
 /** What giveItem answers when no rule is about the item (rule 704.1): the day's answer leaves such an item out, so it gets no button. */
 export const NO_RULE_GIVES = "No rule lets you give that.";
-export const ACTION_KINDS = Object.freeze(["move", "propose", "vote", "end_turn", "give_heart", "give_item", "give_creature", "strike"]);
+export const ACTION_KINDS = Object.freeze(["move", "propose", "vote", "end_turn", "give_heart", "give_item", "give_creature", "strike", "use_item"]);
 // The statuses a refusal may carry (what the routes answer with). 400 is the default.
 export const REFUSAL_STATUSES = Object.freeze([400, 403, 409, 500]);
 export const MAX_CHART_TILES = 500;
@@ -166,7 +166,7 @@ export function rngFor(pin, label = "") {
 //   day        the day number (rule 203.1), or null before the game's first day
 //   now        ISO time of the request
 //   settings   the game's settings (src/lib/settings.js getSettings)
-//   players    [{ref, color, score, x, y, z, living, hearts, state: "living" | "dead" | "ghost", deadDay, items}]  (rule 603.1); items = {entryId: count}, the catalog items they hold (rule 704.1)
+//   players    [{ref, color, score, x, y, z, living, hearts, state: "living" | "dead" | "ghost", deadDay, items}]  (rule 603.1); items = {entryId: count}, the catalog items they hold (rule 704.1); acquired = {entryId: [day, ...]}, the day each unit they hold was acquired, oldest first (capability item-use)
 //   creatures  [{id, entry, x, y, z, hearts | null, resting, items}]  items = {entryId: count}, the catalog items it holds (rule 704.1): the creatures on the board, in the order they appeared (rule 602)
 //   nextCreatureId  the id the next creature to appear gets (an appear effect, then step or rest it by this id in the same night)
 //   catalog    [{id, kind, name, madeBy, requester, attrs}]  requester: the player (ref) whose commission made the entry, or null (a starter entry): the game's catalog entries (rule 701); read an attribute with attr()  (ref is the engine's stable reference to a player)
@@ -185,7 +185,7 @@ export function makeContext(o) {
     settings: o.settings,
     players: (o.players ?? []).map((p) => {
       const state = p.state ?? (p.living === false ? "dead" : "living");
-      return { ref: p.ref, color: p.color, score: p.score ?? 0, x: p.x, y: p.y, z: p.z ?? 0, living: state === "living", hearts: p.hearts ?? 3, state, deadDay: p.deadDay ?? null, items: { ...(p.items ?? {}) } };
+      return { ref: p.ref, color: p.color, score: p.score ?? 0, x: p.x, y: p.y, z: p.z ?? 0, living: state === "living", hearts: p.hearts ?? 3, state, deadDay: p.deadDay ?? null, items: { ...(p.items ?? {}) }, ...Object.assign({}, ...CAPABILITIES.map((k) => k.player?.(p) ?? {})) };
     }),
     creatures: (o.creatures ?? []).map((c) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z ?? 0, hearts: c.hearts ?? null, resting: !!c.resting, ...Object.assign({}, ...CAPABILITIES.map((k) => k.creature?.(c) ?? {})) })),
     nextCreatureId: o.nextCreatureId ?? 1 + Math.max(0, ...(o.creatures ?? []).map((c) => c.id)),

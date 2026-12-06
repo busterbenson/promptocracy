@@ -1,6 +1,6 @@
 // The action simulation's inside half (rule 107.8: "can it fire?" for a rule a PLAYER triggers). It runs GAME CODE, so moderator/night-sim.mjs starts it sandboxed,
 // like the night simulation's child:   node action-sim-child.mjs <game dir> <state file> <rule numbers, comma separated, or "all">
-// For each rule's action hooks (actionAllowed, afterAction, giveItem, giveCreature, strikeCreature, giveHeart, nameItem, writeSpell, postNote, championChange) it tries the actions a
+// For each rule's action hooks (actionAllowed, afterAction, giveItem, giveCreature, strikeCreature, useItem, giveHeart, nameItem, writeSpell, postNote, championChange) it tries the actions a
 // player could take against the board in the state file: a move onto every neighbouring tile and onto one tile of every tile entry, structure and creature (also right
 // after a piece left that tile, with the turn's move already used, and holding one of every item); every item given to another player and to every kind of creature
 // (holding it, standing next to the creature); a heart to a dead player; naming and spell-writing with every item; a note and a comment; the turn guard's kinds. Each
@@ -16,7 +16,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const eng = (f) => import(pathToFileURL(join(HERE, "..", "src", f)).href);
 const [gameDir, stateFile, rulesArg = "all"] = process.argv.slice(2);
 const out = { trials: 0, rules: {} };
-const VETO = ["actionAllowed"], OPT_IN = ["giveHeart", "championChange"], ANSWER = ["giveItem", "giveCreature", "strikeCreature", "nameItem", "writeSpell", "postNote"];
+const VETO = ["actionAllowed"], OPT_IN = ["giveHeart", "championChange"], ANSWER = ["giveItem", "giveCreature", "strikeCreature", "useItem", "nameItem", "writeSpell", "postNote"];
 const ACTION_HOOKS = [...VETO, "afterAction", ...OPT_IN, ...ANSWER];
 
 try {
@@ -100,6 +100,14 @@ try {
       for (const [w, c] of [["", lazy({})], [" (standing next to it)", near], [" (standing next to it, on its last heart)", last]]) {
         const action = { kind: "strike", creature: cr.id }, name = `${p.ref} strikes the ${cr.entry} at ${at(cr)}${w}`;
         add("actionAllowed", c, [actor, action], name); add("strikeCreature", c, [actor, cr.id], name); add("afterAction", c, [actor, action], name);
+      }
+    }
+    // ---- using up each item (capability item-use): without holding it, holding one acquired long ago, and holding one acquired today (a rule may let a unit be used only from the day after)
+    for (const it of items) {
+      const held = (days) => lazy({ players: withMe(p, (q) => ({ items: { ...(q.items ?? {}), [it.id]: 1 }, acquired: { ...(q.acquired ?? {}), [it.id]: [days] } })) });
+      for (const [w, c] of [["", lazy({})], [" (holding one it got on day 0)", held(0)], [" (holding one it got today)", held(day)]]) {
+        const action = { kind: "use_item", entry: it.id }, name = `${p.ref} uses ${it.name ?? it.id} (${it.id})${w}`;
+        add("actionAllowed", c, [actor, action], name); add("useItem", c, [actor, it.id], name); add("afterAction", c, [actor, action], name);
       }
     }
     // ---- a heart to a dead player (one of the others counted as dead when nobody is)

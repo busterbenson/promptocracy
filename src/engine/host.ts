@@ -15,6 +15,7 @@ import { Env, nowIso, who } from "../lib/util";
 import { createBoard, runNight } from "./board-night.js";
 import { healGain, maxHearts } from "./capabilities/heal.js";
 import { eraEndedOf } from "./capabilities/era-ended.js";
+import { NO_RULE_USES } from "./capabilities/item-use.js";
 import { choosePlacements } from "./capabilities/placement.js";
 import { endGameStatements } from "../lib/end";
 import { grantStatements } from "../lib/items";
@@ -59,10 +60,12 @@ export function rulesFor(game: { slug: string }) {
 
 type PlayerRow = { id: string; color: string; score: number; x: number; y: number; z: number; hearts?: number; dead_day?: number | null; ghost_day?: number | null };
 type Held = Record<string, Record<string, number>>; // player id -> entry id -> how many (rule 704.1)
+type Acquired = Record<string, Record<string, number[]>>; // player id -> entry id -> the day each held unit was acquired, oldest first (rule 704.1; capability `item-use`)
+export { NO_RULE_USES };
 /** A player's state (rule 603.1): living, dead, or a Ghost (603.3). @rule 603.1, 603.3 */
 export const stateOf = (p: { dead_day?: number | null; ghost_day?: number | null }): "living" | "dead" | "ghost" => (p.dead_day == null ? "living" : p.ghost_day != null ? "ghost" : "dead");
 /** @rule 102, 603.1 */
-const playersOf = (rows: PlayerRow[], held: Held = {}) => rows.map((p) => ({ ref: p.id, color: p.color, score: p.score, x: p.x, y: p.y, z: p.z, hearts: p.hearts ?? 3, state: stateOf(p), deadDay: p.dead_day ?? null, items: held[p.id] ?? {} }));
+const playersOf = (rows: PlayerRow[], held: Held = {}, acquired: Acquired = {}) => rows.map((p) => ({ ref: p.id, color: p.color, score: p.score, x: p.x, y: p.y, z: p.z, hearts: p.hearts ?? 3, state: stateOf(p), deadDay: p.dead_day ?? null, items: held[p.id] ?? {}, acquired: acquired[p.id] ?? {} }));
 const PLAYER_COLS = "id, color, score, x, y, z, hearts, dead_day, ghost_day";
 
 /** The items each player holds (rule 704.1). @rule 704.1 */
@@ -71,6 +74,45 @@ export async function loadHeld(env: Env, gameId: string): Promise<Held> {
   const rows = (await env.DB.prepare("SELECT player_id, entry_id, SUM(count) AS n FROM player_items WHERE game_id = ? AND count > 0 GROUP BY player_id, entry_id").bind(gameId).all()).results as any[];
   for (const r of rows) (held[r.player_id] ??= {})[r.entry_id] = r.n;
   return held;
+}
+
+const acquiredUsers = new WeakMap<object, boolean>();
+/** Whether any of the game's rule modules reads ctx.players[i].acquired: only then is the day each unit was acquired derived (it reads the game's History), so a game that never reads it pays nothing. @rule 704.1 */
+export const usesAcquired = (game: { slug: string }): boolean => {
+  const { bundle } = bundleFor(game);
+  let u = acquiredUsers.get(bundle);
+  if (u === undefined) { u = ((bundle as any).modules ?? []).some((m: any) => Object.values(m ?? {}).some((f) => typeof f === "function" && String(f).includes("acquired"))); acquiredUsers.set(bundle, u); }
+  return u;
+};
+/**
+ * The day each unit a player holds was acquired, oldest first, one number per unit (rule 704.1; capability `item-use`), derived from the records that already exist (no table of its own): a
+ * unit came by a give or a pass (an item_moves row, one unit, its day) or by a grant (its "got" History line, which carries the count and the day; item_moves has no count). Units leave the
+ * oldest first (a give, a pass, a use, a take), so the units held now are the most recent ones that came in. A unit from before the first day is 0. `held` is what each player holds now,
+ * so only they are derived; a count with fewer records than units (it should not happen) is padded with 0 at the front. @rule 704.1
+ */
+export async function loadAcquired(env: Env, gameId: string, held: Held): Promise<Acquired> {
+  if (!Object.keys(held).length) return {};
+  const [moves, grants] = await Promise.all([
+    env.DB.prepare("SELECT player_id, entry_id, day, COUNT(*) AS n FROM item_moves WHERE game_id = ? AND kind IN ('give', 'move') GROUP BY player_id, entry_id, day").bind(gameId).all(),
+    env.DB.prepare("SELECT player_id, json_extract(args, '$.entry') AS entry_id, day, SUM(json_extract(args, '$.count')) AS n FROM events WHERE game_id = ? AND kind = 'item_granted' AND player_id IS NOT NULL GROUP BY player_id, entry_id, day").bind(gameId).all(),
+  ]);
+  const came = new Map<string, Map<number, number>>();   // "player|entry" -> day -> units
+  for (const r of [...(moves.results as any[]), ...(grants.results as any[])]) {
+    if (!r.entry_id || !(held[r.player_id]?.[r.entry_id] > 0)) continue;
+    const byDay = came.get(`${r.player_id}|${r.entry_id}`) ?? new Map<number, number>();
+    byDay.set(r.day ?? 0, (byDay.get(r.day ?? 0) ?? 0) + Number(r.n ?? 0));
+    came.set(`${r.player_id}|${r.entry_id}`, byDay);
+  }
+  const out: Acquired = {};
+  for (const [pid, items] of Object.entries(held)) {
+    for (const [entry, count] of Object.entries(items)) {
+      const days: number[] = [];
+      for (const d of [...(came.get(`${pid}|${entry}`) ?? new Map<number, number>()).entries()].sort((a, b) => a[0] - b[0])) for (let i = 0; i < d[1]; i++) days.push(d[0]);
+      const mine = days.slice(Math.max(0, days.length - count));
+      (out[pid] ??= {})[entry] = [...Array(count - mine.length).fill(0), ...mine];
+    }
+  }
+  return out;
 }
 
 /** The once-grants already given, "<once id>|<player id>" (rule 704.1; capability `item-grants`): a grant with `once` is recorded in item_moves as `rule:<id>`. @rule 704.1 */
@@ -212,8 +254,9 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     loadSpellbook(env, game.id, game.day || null, hasSpellbook(game)),
     usesVisits(game) ? loadVisits(env, game.id) : Promise.resolve([]),
   ]);
+  const acquired = usesAcquired(game) ? await loadAcquired(env, game.id, held) : {};
   return makeContext({
-    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held), leftToday, today: daily, visits, ...book,
+    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, acquired), leftToday, today: daily, visits, ...book,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: rngOf(env, game, "board"), biteRules: biteRulesOf(game),
   });
@@ -324,6 +367,26 @@ export function checkStrikeCreature(game: any, ctx: any, striker: { ref: string 
   if (vetoed) return vetoed;
   try {
     const r = rulesFor(game).strikeCreature(ctx, striker, creature);
+    return r.ok ? { ok: true, rule: r.rule } : { error: r.error, status: r.status, rule: r.rule };
+  } catch (e) {
+    if (!(e instanceof RuleError)) throw e;
+    console.error(e.message);
+    return { error: "A rule could not be checked. Try again later.", status: 500, rule: e.rule };
+  }
+}
+
+// Does the game have using of items at all (a module for the useItem hook, rule 704.1; capability `item-use`)? The day's answer offers it only then.
+/** @rule 704.1 */
+export const hasUseItem = (game: any): boolean => rulesFor(game).implementers("useItem").length > 0;
+
+// May `user` use up one `entry` (rule 704.1; capability `item-use`)? Every rule's actionAllowed may veto it, as any action; then the useItem hook, which is opt-in and default deny: it needs one rule that
+// allows it, so a game with no rule for using items refuses every use. {ok, rule}: the rule that allowed it, or the refusal the route sends.
+/** @rule 704.1 */
+export function checkUseItem(game: any, ctx: any, user: { ref: string }, entry: string): { ok: true; rule: number } | Refusal {
+  const vetoed = checkAction(game, ctx, user, { kind: "use_item", entry });
+  if (vetoed) return vetoed;
+  try {
+    const r = rulesFor(game).useItem(ctx, user, entry);
     return r.ok ? { ok: true, rule: r.rule } : { error: r.error, status: r.status, rule: r.rule };
   } catch (e) {
     if (!(e instanceof RuleError)) throw e;
@@ -578,7 +641,8 @@ export async function chooseSpawn(env: Env, game: any) {
 /** @rule 401, 402 */
 async function nightContext(env: Env, game: any, nowMs: number) {
   const pieces = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all();
-  return makeContext({ day: game.day || null, now: nowIso(nowMs), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], await loadHeld(env, game.id)),
+  const held = await loadHeld(env, game.id);
+  return makeContext({ day: game.day || null, now: nowIso(nowMs), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, usesAcquired(game) ? await loadAcquired(env, game.id, held) : {}),
     creatures: creaturesOf(await loadCreatures(env, game.id), game.day || null, await loadCreatureHeld(env, game.id)), structures: structuresOf(await loadStructures(env, game.id)),
     catalog: await catalogWithRequesters(env, game), biteRules: biteRulesOf(game) });
 }
@@ -959,6 +1023,17 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
          SELECT ?, 'item_passed', ?, ?, ?, 'night', 'itemPassed', json(?), ?, ${NEXT_NIGHT_SEQ} WHERE ${held} AND ${open}`,
       ).bind(game.id, `${pn(op.from)} passed a ${itemName(op.entry)} to ${pn(op.to)}.`, now, n, JSON.stringify({ from: op.from, to: op.to, entry: op.entry }), op.to, game.id, n, ...hb, ...ob));
       stmts.push(env.DB.prepare(`UPDATE player_items SET count = count - 1 WHERE game_id = ? AND player_id = ? AND entry_id = ? AND count >= 1 AND ${open}`).bind(game.id, op.from, op.entry, ...ob));
+    } else if (op.op === "take") {
+      // A rule took items away from a player at night (rule 704.1; capability `item-use`): only while they still hold what the board saw, so a retried night takes once. The line is written first
+      // (its guard reads the holdings), the count goes down last, as a pass does.
+      const held = "EXISTS (SELECT 1 FROM player_items WHERE game_id = ? AND player_id = ? AND entry_id = ? AND count >= ?)";
+      const hb = [game.id, op.player, op.entry, op.count];
+      const label = `${entryName(op.entry)} (${op.entry})`;
+      stmts.push(env.DB.prepare(
+        `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id, night_seq)
+         SELECT ?, 'item_taken', ?, ?, ?, 'night', 'itemTaken', json(?), ?, ${NEXT_NIGHT_SEQ} WHERE ${held} AND ${open}`,
+      ).bind(game.id, `${names.get(op.player)?.name ?? "A player"} lost ${op.count === 1 ? `a ${label}` : `${op.count} of ${label}`}.`, now, n, JSON.stringify({ player: op.player, entry: op.entry, count: op.count }), op.player, game.id, n, ...hb, ...ob));
+      stmts.push(env.DB.prepare(`UPDATE player_items SET count = count - ? WHERE game_id = ? AND player_id = ? AND entry_id = ? AND count >= ? AND ${open}`).bind(op.count, game.id, op.player, op.entry, op.count, ...ob));
     } else if (op.op === "spell_cast") {
       // A rule cast a written spell (rule 704.1): it is marked cast (on its target, or on no one) and History tells its name, its text and its effect, the first time anyone but its writer sees them.
       const w = words.get(op.spell);

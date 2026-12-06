@@ -5,7 +5,9 @@ export type Tile = { x: number; y: number; z: number; entry?: string | null };
 export type Settings = Record<string, any>;
 export type Player = { ref: string; color: string; score: number; x: number; y: number; z: number; living: boolean; hearts: number; state: "living" | "dead" | "ghost"; deadDay: number | null;
   /** The catalog items they hold: entry id to how many (rule 704.1). {} when none. */
-  items: Readonly<Record<string, number>> };
+  items: Readonly<Record<string, number>>;
+  /** The day each unit of each item they hold was acquired (a give, a pass or a grant brings it that day; 0 before the first day): entry id to a list of days, oldest first, one number per unit, the same length as items[entry] (rule 704.1; capability item-use). {} when none, and always {} in the turn guard's own board-less question. */
+  acquired: Readonly<Record<string, readonly number[]>> };
 export type Creature = { id: number; entry: string; x: number; y: number; z: number; hearts: number | null; resting: boolean;
   /** The catalog items it holds: entry id to how many (rule 704.1; capability creature-items). {} when it holds nothing. */
   items: Readonly<Record<string, number>> };
@@ -76,7 +78,9 @@ export type Action =
   /** Give a creature on the board an item of the catalog (rule 704.1; capability creature-items). creature: its id; entry: the item's catalog id. afterAction is called with it once the give is allowed. */
   | { kind: "give_creature"; creature?: number; entry?: string }
   /** Strike a creature on the board (rules 601.2, 601.3; capability creature-strike). creature: its id. afterAction is called with it once the strike is allowed; a rule's hurt effect is how it costs the creature hearts. */
-  | { kind: "strike"; creature?: number };
+  | { kind: "strike"; creature?: number }
+  /** Use up one of an item you hold (rule 704.1; capability item-use). entry: the item's catalog id. afterAction is called with it once the use is allowed; a rule's grant effect is how the player gets something back. */
+  | { kind: "use_item"; entry?: string };
 /** A refusal. status is 400 (default), 403, 409 or 500. */
 export type Refusal = { error: string; status?: 400 | 403 | 409 | 500 };
 export type Effect =
@@ -89,6 +93,8 @@ export type Effect =
   | { type: "heal"; player: string; hearts: number }
   /** night only (capability item-pass; rule 704.1): one of the item `entry` goes from the player `from`, who must hold it, to the different player `to`, without a give action. Not a give (ctx.today.gives never lists it). Logged in the item moves and in History. */
   | { type: "moveItem"; entry: string; from: string; to: string }
+  /** night only (capability item-use; rule 704.1): takes up to `count` (1 to 20) of the item `entry` from the player, the OLDEST units first, never below what they hold. A take that changes nothing writes nothing; otherwise History says "<name> lost a <Item> (<id>)." Refused (the night rule is skipped) for a player not in the game or an entry that is not an item of the catalog. */
+  | { type: "take"; player: string; entry: string; count: number }
   /** night only (capability item-spells; rule 704.1): casts the written spell `spell` (an id from ctx.spells.written) on the player `target` (never its writer), or on no one (null). It is then in ctx.spells.active from the next day. History shows its name, text and effect. */
   | { type: "castSpell"; spell: number; target: string | null }
   /** afterAction or night (capability private-card; rule 701.1): shows ONE player a card, the catalog entry `entry` with `text` (1 to 600 characters, such as a limerick). Only that player sees it, in their own notifications; no History or log line is written, so nothing about it (words, tile, recipient) is public. */
@@ -160,6 +166,10 @@ export type Hooks = {
    *  with { kind: "strike", creature } and can return hurt(creature, n) for the struck creature only. The engine checks that the creature is on the board; whether the striker is living, next to it, hostile, or on its
    *  last heart is the rules' to ask. Every module's actionAllowed is asked first, with { kind: "strike", creature }. */
   strikeCreature?(ctx: Ctx, striker: Actor, creature: number): Refusal | null | undefined;
+  /** Whether `user` may use up one of the catalog item `entry` (rule 704.1; capability item-use). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined` says nothing (the rule is not about that item);
+   *  a use needs one rule that answers null and none that refuses, so a game with no such rule refuses every use (default deny); the engine adds only "You have no <item>." A use costs no move and is a public History line; afterAction
+   *  is then called with { kind: "use_item", entry } and can return grant(...) for what the player gets back (a random count from ctx.rng, for instance). Read when each unit was acquired from ctx.players[i].acquired. */
+  useItem?(ctx: Ctx, user: Actor, entry: string): Refusal | null | undefined;
   /** Whether `poster` may leave a note or a comment on the site (rule 805.1; capability notes). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined` says nothing; a post needs one rule that
    *  answers null and none that refuses. The text is never passed and a rule can't read posts. A game with no module for this hook has no Notes page. A post is not a turn action: actionAllowed is not asked. */
   postNote?(ctx: Ctx, poster: Actor, post: NotePost): Refusal | null | undefined;
@@ -204,6 +214,8 @@ export const effects: {
   grant(player: string, entry: string, count?: number, opts?: { once?: string }): Effect;
   /** night only: pass one `entry` item from the player `from` (who holds it) to the different player `to`, without a give action (rule 704.1; capability item-pass). */
   moveItem(entry: string, from: string, to: string): Effect;
+  /** night only: take up to `count` (1 to 20, default 1) of the item `entry` from the player, the oldest units first, never below what they hold (rule 704.1; capability item-use). Taking what they do not hold changes nothing and writes nothing. */
+  take(player: string, entry: string, count?: number): Effect;
   /** night only: cast the written spell `spell` (an id from ctx.spells.written) on `target`, never its writer, or on no one (null) (rule 704.1; capability item-spells). */
   castSpell(spell: number, target?: string | null): Effect;
   /** afterAction or night: show the player a card, the catalog entry `entry` with the words `text`, privately (rule 701.1; capability private-card). */
