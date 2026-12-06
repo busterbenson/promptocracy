@@ -303,6 +303,9 @@ that a move onto it would chart (rule 504.1) is already charted.
 ### 709 Punching [m]
 **709.1** A living player next to another living player can punch them, and they lose 1 heart. A player can punch once a day, and a strike of a creature (708) counts as that punch.
 
+### 710 Using an item [m]
+**710.1** From the day after a player got a Pebble, they can use it up to get 1 to 5 Flowers back. A Pebble not used by the 5th day after it was acquired is taken away.
+
 ## 800. The workshop
 
 ### 801 Commissions [m]

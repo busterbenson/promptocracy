@@ -9,7 +9,7 @@ import { join as pjoin } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "./lib.mjs";
 import { NO_RULE_POSTS } from "../src/engine/capabilities/notes.js";
-import { ACTION_KINDS, APPLIED_EFFECTS, HOOKS, NIGHT_EFFECTS, NO_RULE_GIVES, RuleError, RuleSetError, assembleRules, deepFreeze, defineRule, effects, makeContext, makeTiles, refuse, rngFor, seededRng, validateActionType, validateEffect } from "../src/engine/hooks.js";
+import { ACTION_KINDS, APPLIED_EFFECTS, EFFECT_TYPES, HOOKS, NIGHT_EFFECTS, NO_RULE_GIVES, RuleError, RuleSetError, assembleRules, deepFreeze, defineRule, effects, makeContext, makeTiles, refuse, rngFor, seededRng, validateActionType, validateEffect } from "../src/engine/hooks.js";
 import { lintModule } from "../src/engine/lint.js";
 import { applyBoard, createBoard } from "../src/engine/board-night.js";
 import { loadGame, makeCtx, validateEffect as testingValidateEffect, validateEffects as testingValidateEffects } from "../src/engine/testing.js";
@@ -181,7 +181,7 @@ check("rngFor (the one seam for ctx.rng): unset is the real random source; a see
   return J(run("s", "g:night 1")) === J(run("s", "g:night 1")) && J(run("s", "g:night 1")) !== J(run("s", "g:night 2")) && J(run("s", "g:night 1")) !== J(run("t", "g:night 1"))
     && real.every((v) => v >= 0 && v < 1) && J(real) !== J(again) && f() === 0.04 && f() === 0.04 && rngFor("fixed:1", "x")() < 1;
 })());
-check("the action kinds are move, propose, vote, end_turn, give_heart, give_item, give_creature, strike, strike_player; and deepFreeze is idempotent", J(ACTION_KINDS) === '["move","propose","vote","end_turn","give_heart","give_item","give_creature","strike","strike_player"]' && deepFreeze(deepFreeze({ a: { b: 1 } })).a.b === 1);
+check("the action kinds are move, propose, vote, end_turn, give_heart, give_item, give_creature, strike, strike_player, use_item; and deepFreeze is idempotent", J(ACTION_KINDS) === '["move","propose","vote","end_turn","give_heart","give_item","give_creature","strike","strike_player","use_item"]' && deepFreeze(deepFreeze({ a: { b: 1 } })).a.b === 1);
 
 console.log("effects");
 check("a chart effect needs integer tiles inside the world, at most 500", validateEffect({ type: "chart", tiles: [{ x: 1, y: 2, z: 0 }] }) === null && validateEffect({ type: "chart", tiles: [{ x: 1.5, y: 0 }] }) !== null && validateEffect({ type: "chart", tiles: [{ x: 2e6, y: 0 }] }) !== null && validateEffect({ type: "chart", tiles: Array.from({ length: 501 }, () => ({ x: 0, y: 0 })) }) !== null && validateEffect({ type: "chart" }) !== null);
@@ -387,7 +387,7 @@ check("hookClaimProblems: every hook the LOADED module has must be a tagged func
 }
 
 console.log("how rules share a hook");
-check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","strikeCreature":"veto","strikePlayer":"veto","onJoin":"sequence","postNote":"veto","nameItem":"veto","writeSpell":"veto"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
+check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","strikeCreature":"veto","strikePlayer":"veto","useItem":"veto","onJoin":"sequence","postNote":"veto","nameItem":"veto","writeSpell":"veto"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
 check("championChange (402.4): a game with no module for it has no Champion's change (a refusal); with one it is allowed; any module may refuse, with its rule named; a bad answer is a RuleError", (() => {
   const none = assembleRules([one, order]).championChange(ctx, A);
   const yes = assembleRules([one, order, m(402, { championChange: () => null })]).championChange(ctx, A);
@@ -827,6 +827,90 @@ console.log("built entries are placed, structures, a creature's drawing, protect
   check("afterAction gets {kind: 'strike', creature} and may return hurt for the struck creature; hurt is on the applied list and still not a night effect", (() => {
     const after = assembleRules([one, order, m(618, { afterAction: (c, a, act) => (act.kind === "strike" ? [effects.hurt(act.creature, 1)] : []) })]).afterAction(world(), A, { kind: "strike", creature: 1 });
     return J(after) === J([effects.hurt(1, 1)]) && APPLIED_EFFECTS.includes("hurt") && !NIGHT_EFFECTS.includes("hurt");
+  })());
+}
+
+{
+  console.log("item-use: a player uses up an item; a rule takes an item at night; every player's ctx carries the day each unit was acquired (rule 704.1; W21)");
+  const cat = [{ id: "I1", kind: "item", name: "Flower", madeBy: "W4", attrs: {} }, { id: "I3", kind: "item", name: "Snowy Fur", madeBy: "W21", attrs: {} }];
+  const world = (items = { I3: 1 }, acquired = { I3: [2] }) => makeContext({ now: "t", settings: DEFAULT_SETTINGS, catalog: cat, tiles: makeTiles([]), rng: seededRng("k"), day: 5, players: [{ ref: "a", x: 0, y: 0, items, acquired }, { ref: "b", x: 1, y: 1 }] });
+  const useBy = (mods, c = world(), entry = "I3") => assembleRules([one, order, ...mods]).useItem(c, A, entry);
+  check("useItem: no module at all is a refusal \"The game's rules have no using of items.\" (409, rule 0): default deny", (() => {
+    const r = useBy([]);
+    return r.ok === undefined && r.error === "The game's rules have no using of items." && r.status === 409 && r.rule === 0 && assembleRules([one, order]).implementers("useItem").length === 0;
+  })());
+  check("useItem: a module that only says undefined is a refusal too ('No rule lets you use that.'); null allows and names the rule", (() => {
+    const silent = useBy([m(622, { useItem: () => undefined })]), yes = useBy([m(622, { useItem: () => null })]);
+    return silent.error === "No rule lets you use that." && silent.status === 409 && silent.rule === 0 && yes.ok === true && yes.rule === 622;
+  })());
+  check("useItem: a refusal wins over an earlier allow and keeps its rule and status; a user who holds none gets 'You have no Snowy Fur.' (the engine's one addition); a bad answer is a RuleError naming the rule", (() => {
+    const wins = useBy([m(622, { useItem: () => null }), m(623, { useItem: () => refuse("not today", 409) })]);
+    const none = useBy([m(622, { useItem: () => null })], world({}, {}));
+    const bad = throws(() => useBy([m(622, { useItem: () => ({ status: 409 }) })])), bad2 = throws(() => useBy([m(622, { useItem: () => true })]));
+    return wins.error === "not today" && wins.rule === 623 && wins.status === 409 && none.error === "You have no Snowy Fur." && none.status === 409 && none.rule === 622 && bad instanceof RuleError && bad.rule === 622 && bad2 instanceof RuleError;
+  })());
+  check("useItem passes the user and the item's id to the rule, and the rule can read when each unit was acquired", (() => {
+    let got = null;
+    useBy([m(622, { useItem: (c, u, e) => { got = [u.ref, e, c.players[0].acquired.I3[0], c.day]; return null; } })]);
+    return J(got) === J(["a", "I3", 2, 5]);
+  })());
+  check("a game with a useItem module is a game with using of items (the implementers list); use_item is an action kind and useItem a wired veto hook; an action kind of the turn guard", assembleRules([one, order, m(622, { useItem: () => null })]).implementers("useItem").length === 1
+    && ACTION_KINDS.includes("use_item") && HOOKS.useItem.mode === "veto" && HOOKS.useItem.wired === true);
+  check("afterAction gets {kind: 'use_item', entry} and may return a grant (the rule's own random count from ctx.rng); grant is already an applied effect", (() => {
+    const mod = m(622, { afterAction: (c, a, act) => (act.kind === "use_item" ? [effects.grant(a.ref, "I1", 1 + Math.floor(c.rng() * 5))] : []) });
+    const after = assembleRules([one, order, mod]).afterAction(world(), A, { kind: "use_item", entry: "I3" });
+    return after.length === 1 && after[0].type === "grant" && after[0].count >= 1 && after[0].count <= 5 && validateEffect(after[0]) === null && APPLIED_EFFECTS.includes("grant");
+  })());
+  check("take: effects.take(player, entry, count) validates 1 to 20 whole counts (default 1) for a player and an entry, refuses the rest; it is a night effect and NOT an applied afterAction effect", (() => {
+    const ok = [effects.take("a", "I3"), effects.take("a", "I3", 1), effects.take("a", "I3", 20)].map(validateEffect);
+    const bad = [effects.take("a", "I3", 0), effects.take("a", "I3", 21), effects.take("a", "I3", 1.5), effects.take("", "I3"), effects.take("a", ""), { type: "take", player: "a", entry: "I3" }].map(validateEffect);
+    return ok.every((x) => x === null) && bad.every((x) => typeof x === "string") && J(effects.take("a", "I3")) === J({ type: "take", player: "a", entry: "I3", count: 1 }) && NIGHT_EFFECTS.includes("take") && EFFECT_TYPES.includes("take") && !APPLIED_EFFECTS.includes("take");
+  })());
+  check("take: a night rule may return it; a take from afterAction validates (it is the host that refuses it, as any effect not applied there)", (() => {
+    const night = assembleRules([one, order, m(622, { night: (c) => [effects.take("a", "I3", 1)] })]).night(world(), { applied: [] });
+    const nope = throws(() => assembleRules([one, order, m(622, { onEnacted: () => [effects.take("a", "I3", 1)] })]).onEnacted(world(), { number: 1 }));
+    return J(night) === J([{ ...effects.take("a", "I3", 1), rule: 622 }]) && nope instanceof RuleError && /take effect can't be returned by onEnacted/.test(nope.message);
+  })());
+  check("ctx.players[i].acquired: {entry: [day, ...]} per player, a copy ({} when none), frozen, and the same length as items for a consistent holder; the board-less ctx has {}", (() => {
+    const c = world({ I3: 2 }, { I3: [1, 4] });
+    const lonely = makeContext({ now: "t", settings: DEFAULT_SETTINGS, players: [{ ref: "z", x: 0, y: 0 }] });
+    return J(c.players[0].acquired) === J({ I3: [1, 4] }) && c.players[0].acquired.I3.length === c.players[0].items.I3 && J(c.players[1].acquired) === "{}" && Object.isFrozen(c.players[0].acquired) && Object.isFrozen(c.players[0].acquired.I3) && J(lonely.players[0].acquired) === "{}";
+  })());
+  const play = (acquired, items) => ({ ref: "a", x: 0, y: 0, z: 0, hearts: 3, state: "living", deadDay: null, items, acquired });
+  const fresh = (players = [play({ I3: [1, 2, 2, 4] }, { I3: 4 }), { ref: "b", x: 1, y: 1, z: 0, hearts: 3, state: "living", items: {}, acquired: {} }]) => createBoard({ n: 6, players, creatures: [], catalog: cat, tiles: makeTiles([]), nextId: 1 });
+  check("createBoard take: removes the OLDEST units first (the acquired days stay in step with the holdings), writes one op with the count it really took, and the next rule's snapshot shows it", (() => {
+    const b = fresh(); b.apply([effects.take("a", "I3", 2)]);
+    const r = b.result(), snap = b.snapshot().players[0];
+    return J(r.ops) === J([{ op: "take", player: "a", entry: "I3", count: 2, rule: null }]) && r.players[0].items.I3 === 2 && J(r.players[0].acquired.I3) === J([2, 4]) && J(snap.acquired) === J({ I3: [2, 4] }) && snap.items.I3 === 2;
+  })());
+  check("createBoard take: never below what the player holds (asked for 5, held 4: all 4 go, the op says 4); taking the last unit leaves no entry; taking what they don't hold writes NO op and changes nothing", (() => {
+    const b = fresh(); b.apply([effects.take("a", "I3", 5)]);
+    const none = fresh(); none.apply([effects.take("b", "I3", 3), effects.take("a", "I1", 2)]);
+    return J(b.result().ops) === J([{ op: "take", player: "a", entry: "I3", count: 4, rule: null }]) && J(b.result().players[0].items) === "{}" && J(b.result().players[0].acquired) === "{}" && none.result().ops.length === 0 && none.result().players[0].items.I3 === 4;
+  })());
+  check("createBoard take: an unknown player, or an entry that is not an item of the catalog, throws (refused, never dropped: the night skips that rule); a list that fails halfway is undone, acquired included", (() => {
+    const b = fresh();
+    const e1 = throws(() => b.apply([effects.take("zz", "I3", 1)])), e2 = throws(() => b.apply([effects.take("a", "C9", 1)]));
+    const e3 = throws(() => b.apply([effects.take("a", "I3", 1), effects.take("zz", "I3", 1)]));
+    return e1 && /no player zz/.test(e1.message) && e2 && /not an item entry/.test(e2.message) && e3 && J(b.result().players[0].acquired.I3) === J([1, 2, 2, 4]) && b.result().players[0].items.I3 === 4 && b.result().ops.length === 0;
+  })());
+  check("createBoard grant and moveItem keep acquired in step: a night grant adds units acquired tonight (day n) at the end, a pass takes the giver's oldest unit and gives the receiver one acquired tonight", (() => {
+    const b = fresh(); b.apply([effects.grant("a", "I3", 2), effects.moveItem("I3", "a", "b")]);
+    const [a, bb] = b.result().players;
+    return J(a.acquired.I3) === J([2, 2, 4, 6, 6]) && a.items.I3 === 5 && J(bb.acquired.I3) === J([6]) && bb.items.I3 === 1;
+  })());
+  check("the build's effects check (checkModuleEffects) runs afterAction for using each item: a take returned there, or a take with a count of 0 at night, is reported with the rule number; a grant after a use is fine", (() => {
+    const catalog = [{ id: "I1", kind: "item", name: "Flower", attrs: {} }, { id: "I3", kind: "item", name: "Snowy Fur", attrs: {} }];
+    const takesAfter = m(622, { afterAction: (c, a, act) => (act.kind === "use_item" ? [effects.take(a.ref, "I3", 1)] : []) });
+    const zero = m(623, { night: () => [{ type: "take", player: "p1", entry: "I3", count: 0 }] });
+    const fine = m(624, { afterAction: (c, a, act) => (act.kind === "use_item" ? [effects.grant(a.ref, "I1", 2)] : []), night: (c) => [effects.take("p1", "I3", 1)] });
+    const r = checkModuleEffects([takesAfter, zero, fine], { catalog });
+    return r.problems.some((p) => /rule 622 afterAction: the take effect can't be returned by afterAction/.test(p)) && r.problems.some((p) => /rule 623 night: take needs/.test(p)) && !r.problems.some((p) => /rule 624/.test(p));
+  })());
+  check("createBoard with players that carry no acquired (a test, an older state) still works: a take just removes the count", (() => {
+    const b = createBoard({ n: 6, players: [{ ref: "a", x: 0, y: 0, z: 0, hearts: 3, state: "living", items: { I3: 2 } }], creatures: [], catalog: cat, tiles: makeTiles([]), nextId: 1 });
+    b.apply([effects.take("a", "I3", 1)]);
+    return b.result().players[0].items.I3 === 1 && b.result().ops.length === 1;
   })());
 }
 

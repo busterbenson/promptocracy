@@ -20,7 +20,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 
 /** What a public-pages state cannot know. @rule 107.4 */
-export const PUBLIC_APPROX = Object.freeze(["leftToday (who left which tile today)", "visits (every own move onto a tile, all days)", "today (today's gives, pickups and moves)", "spells", "firstFinders", "itemNames", "granted (once-grants already given)", "applied (tonight's enacted proposals)", "built entries placed tonight", "requesters of commissions past the first page of /api/tickets"]);
+export const PUBLIC_APPROX = Object.freeze(["leftToday (who left which tile today)", "visits (every own move onto a tile, all days)", "today (today's gives, pickups and moves)", "spells", "firstFinders", "itemNames", "granted (once-grants already given)", "acquired (the day each held unit came: the public pages do not carry it, so a rule that reads it sees none)", "applied (tonight's enacted proposals)", "built entries placed tonight", "requesters of commissions past the first page of /api/tickets"]);
 
 /** The night state from the site's public pages. Read-only: three GETs. @rule 107.4 */
 export async function stateFromPublic({ api = "https://promptocracy.us", slug, fetchImpl = fetch }) {

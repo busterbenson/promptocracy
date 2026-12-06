@@ -2,7 +2,7 @@
 
 A capability is a power the engine gives rules: a hook, an effect, a ctx field, some stored state. Each lives in ONE file in `src/engine/capabilities/`, with a descriptor, and is listed in `src/engine/capabilities/index.js`. `hooks.js`, `board-night.js`, `host.ts`, Gremlin's rule check and the moderator's prompts read the registry, so adding the next capability is one file and one line.
 
-Registered today: placement (701.5), structures (701.5, 704.1), creature-art (701.1), owner (703.4), bite-guard (602.5), departures (504.2), creature-items (704.1, 601.3, 603.2), creature-strike (601.3), player-strike (601.2, 603.1), item-grants (704.1), notes (805.1), heal (601.1), today (504.2, 704.1), era-ended (402.3), first-finder (704.1), item-names (704.1), item-spells (704.1), item-pass (704.1), private-card (701.1), visits (504.2), newsletter (106.1).
+Registered today: placement (701.5), structures (701.5, 704.1), creature-art (701.1), owner (703.4), bite-guard (602.5), departures (504.2), creature-items (704.1, 601.3, 603.2), creature-strike (601.3), player-strike (601.2, 603.1), item-use (704.1), item-grants (704.1), notes (805.1), heal (601.1), today (504.2, 704.1), era-ended (402.3), first-finder (704.1), item-names (704.1), item-spells (704.1), item-pass (704.1), private-card (701.1), visits (504.2), newsletter (106.1).
 Not moved in yet (a follow-up): tile entries (#155), give-heart (603.4), the player items of feat/player-items.
 
 ## The descriptor
@@ -14,7 +14,7 @@ Not moved in yet (a follow-up): tile entries (#155), give-heart (603.4), the pla
 | `storage` | `{migration, table}`, or null: where its state lives |
 | `hooks` | `{name: {mode, wired, optional?}}`: merged into `HOOKS` (`optional` for a decide hook any number of rules may answer, lowest rule number wins) |
 | `effects` | `{type: {validate(e), make(...), night: true}}` or `afterAction: true`: merged into the effect types and `effects.*`; `night` puts it on the night's allow-list, `afterAction` on the list the site applies in an action's own batch (`APPLIED_EFFECTS`; its D1 statements are made in `host.ts` `afterActionStatements`) |
-| `ctxData(o)`, `catalogEntry(e)`, `creature(c)`, `ctxFns(o, out, h)` | plain fields on ctx, extra fields on each `ctx.catalog` entry, extra fields on each `ctx.creatures` entry, functions on ctx |
+| `ctxData(o)`, `catalogEntry(e)`, `creature(c)`, `player(p)`, `ctxFns(o, out, h)` | plain fields on ctx, extra fields on each `ctx.catalog` entry, extra fields on each `ctx.creatures` entry, extra fields on each `ctx.players` entry, functions on ctx |
 | `methods(h)` | the callable methods of its hooks on `assembleRules(...)` (`h` has `implementers`, `call`, `modules`, `RuleError`, `REFUSAL_STATUSES`, `validCoord`, `NO_RULE_GIVES`) |
 
 A capability file imports nothing from `hooks.js` (it is handed `RuleError` and friends), so there is no import cycle.

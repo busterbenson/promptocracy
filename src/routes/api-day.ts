@@ -12,7 +12,7 @@
 //               {allowed, reason?}, the same answers the write routes give (turnBlock)
 import { getPlayer } from "../lib/auth";
 import { clockNow, electorsOf, isLocked, loadToday, lockMessage, settingsOf, timeZoneOf } from "../lib/day";
-import { NO_RULE_GIVES, boardContext, checkChampionChange, checkGiveCreature, checkGiveHeart, checkGiveItem, checkStrikeCreature, checkStrikePlayer, hasGiveCreature, hasGiveHeart, hasGiveItem, hasStrike, hasStrikePlayer, itemEntriesOf, lightContext, loadGiven, stateOf } from "../engine/host";
+import { NO_RULE_GIVES, NO_RULE_USES, boardContext, checkChampionChange, checkGiveCreature, checkGiveHeart, checkGiveItem, checkStrikeCreature, checkStrikePlayer, checkUseItem, hasGiveCreature, hasGiveHeart, hasGiveItem, hasStrike, hasStrikePlayer, hasUseItem, itemEntriesOf, lightContext, loadGiven, stateOf } from "../engine/host";
 import { eraView } from "../lib/eras";
 import { proposalLimitMessage } from "../lib/proposals.js";
 import { turnBlock } from "../lib/turn";
@@ -117,6 +117,24 @@ export const get = async (ctx: Ctx) => {
       }
     }
   }
+  // Using an item (rule 704.1; capability `item-use`): for each item the viewer HOLDS that some rule is about, whether they may use it now, and why not, with the number of the rule that allowed or refused it
+  // (0 when the engine's own reason). A living player or a Ghost is asked like anyone (whether a Ghost may is the rule's to say); an item no rule is about, or one the viewer does not hold, is left out. null in a
+  // game whose rules have no using of items (default deny), and no entries while the day's gate refuses (the lock, End turn).
+  let useItem: Record<string, { name: string; allowed: boolean; reason?: string; rule: number }> | null = null;
+  if (player && (player.dead_day == null || player.ghost_day != null) && day && game.status === "playing" && hasUseItem(game)) {
+    useItem = {};
+    if (!turnBlock(game, day, turn, player, "use_item", nowMs)) {
+      const bctx = await boardContext(env, game, { moved: !!turn?.moved_at, gave: !!turn?.gave_at, given: await loadGiven(env, game.id, player.id, game.day) });
+      const mine = bctx.players.find((p: any) => p.ref === player.id)?.items ?? {};
+      for (const it of itemEntriesOf(game)) {
+        if (!(mine[it.id] >= 1)) continue;
+        const asked: any = checkUseItem(game, bctx, { ref: player.id }, it.id);
+        if (asked.error === NO_RULE_USES) continue;
+        const name = it.name ?? it.id;
+        useItem[it.id] = asked.error ? { name, allowed: false, reason: asked.error, rule: asked.rule ?? 0 } : { name, allowed: true, rule: asked.rule ?? 0 };
+      }
+    }
+  }
   // Striking a player (rules 601.2, 603.1; capability `player-strike`): the other players the viewer may strike NOW, {color: {rule}}, and nothing for one they may not (no reason, no disabled button).
   // null in a game whose rules have no striking of players (default deny), and no entries while the day's gate or a rule refuses.
   let strikePlayer: Record<string, { rule: number }> | null = null;
@@ -148,7 +166,7 @@ export const get = async (ctx: Ctx) => {
     era: era && { n: era.n, name: era.name, champion: era.champion },
     players: rows.map((r) => ({ name: r.name, color: colorOf(r.color), state: stateOf(r), moved: !!r.moved_at, proposed: r.proposed > 0, ended: !!r.ended_at, voted: r.voted ?? 0 })),
     you: player ? {
-      state: stateOf(player), hearts: player.hearts ?? 3, give_heart: give, give_item: giveItem, give_creature: giveCreature, strike, strike_player: strikePlayer,
+      state: stateOf(player), hearts: player.hearts ?? 3, give_heart: give, give_item: giveItem, give_creature: giveCreature, strike, strike_player: strikePlayer, use_item: useItem,
       moved: !!turn?.moved_at, proposed: !!mine?.proposed, proposals: { made: mine?.proposed ?? 0, limit: perDay }, ended: !!turn?.ended_at, voted: mine?.voted ?? 0,
       can: { move: can("move"), propose: can("propose"), end_turn: can("end_turn"), vote: can("vote") },
       champion: era?.you.champion ? (() => {

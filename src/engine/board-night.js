@@ -10,6 +10,7 @@ import { makeContext } from "./hooks.js";
 import { placeOp, removeOp } from "./capabilities/structures.js";
 import { healGain } from "./capabilities/heal.js";
 import { passOp } from "./capabilities/item-pass.js";
+import { copyAcquired, gainedOn, takeOp } from "./capabilities/item-use.js";
 import { castOp } from "./capabilities/item-spells.js";
 
 /** @rule 602.2 */
@@ -42,7 +43,7 @@ function moveOp(P, e, tiles, occupied) {
  * @rule 602.4, 603.1, 603.3
  */
 export function createBoard({ n, players, creatures, catalog, tiles, nextId, structures = [], granted = [], maxHearts = 3, spells = [] }) {
-  const P = new Map(players.map((p) => [p.ref, { ...p, items: { ...(p.items ?? {}) } }]));
+  const P = new Map(players.map((p) => [p.ref, { ...p, items: { ...(p.items ?? {}) }, acquired: copyAcquired(p.acquired) }]));
   const once = new Set(granted);   // "<once id>|<player ref>": the once-grants already given, in earlier nights and tonight (rule 704.1)
   const C = creatures.map((c) => ({ ...c }));
   const SP = spells.map((x) => ({ ...x }));   // the spells written and not yet cast, and the ones cast last night: [{id, entry, caster, effect, target, castNight}]
@@ -59,7 +60,7 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
   // Everything `apply` changes, so a list the board refuses partway can be undone: `apply` is all or nothing, and a night rule that is skipped (src/engine/hooks.js) leaves
   // no half of its effects on the board.
   /** @rule 602.6 */
-  const save = () => ({ P: [...P.entries()].map(([k, p]) => [k, { ...p, items: { ...p.items } }]), C: C.map((c) => ({ ...c })), SP: SP.map((x) => ({ ...x })), S: S.map((x) => ({ ...x })),
+  const save = () => ({ P: [...P.entries()].map(([k, p]) => [k, { ...p, items: { ...p.items }, acquired: copyAcquired(p.acquired) }]), C: C.map((c) => ({ ...c })), SP: SP.map((x) => ({ ...x })), S: S.map((x) => ({ ...x })),
     ops: [...ops], died: [...died], rose: [...rose], blocked: [...blocked], once: [...once], id, tmpId });
   /** @rule 602.6 */
   const restore = (k) => {
@@ -100,6 +101,7 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           if (!entry || entry.kind !== "item") throw new Error(`grant: ${e.entry} is not an item entry of the catalog`);
           if (e.once !== undefined) { const k = `${e.once}|${p.ref}`; if (once.has(k)) break; once.add(k); }
           p.items[entry.id] = (p.items[entry.id] ?? 0) + e.count;
+          gainedOn(p, entry.id, e.count, n);
           ops.push({ op: "grant", player: p.ref, entry: entry.id, count: e.count, once: e.once ?? null, rule: e.rule ?? null });
           break;
         }
@@ -136,7 +138,14 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
         }
         case "moveItem": {
           // A rule passes an item from one player to another (rule 704.1): both are players of the game, the first holds it. The holdings change on the in-memory players, so the NEXT night rule sees them.
-          ops.push(passOp(e, P, catalog));
+          ops.push(passOp(e, P, catalog, n));
+          break;
+        }
+        case "take": {
+          // A rule takes items away from a player (rule 704.1): the oldest units first, never below what they hold. A take that changes nothing makes no op and no History line. The holdings
+          // (and the days they were acquired) change on the in-memory player, so the NEXT night rule sees them.
+          const o = takeOp(e, P, catalog);
+          if (o) ops.push(o);
           break;
         }
         case "castSpell": {
@@ -237,7 +246,7 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
      */
     snapshot() {
       return {
-        players: [...P.values()].map((p) => ({ ...p, items: { ...p.items } })),
+        players: [...P.values()].map((p) => ({ ...p, items: { ...p.items }, acquired: copyAcquired(p.acquired) })),
         creatures: C.filter((c) => !c.gone).map((c) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: !!c.resting, items: { ...(c.items ?? {}) } })),
         structures: S.map((o) => ({ ...o })),
         nextCreatureId: id,
