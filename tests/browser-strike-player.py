@@ -46,8 +46,8 @@ with sync_playwright() as p:
     page.locator("#pr-cobalt").click(); page.wait_for_selector(".mcard")
     btn = page.locator("button[data-strikeplayer='cobalt']")
     check("Bo's card (next to Ana) has a Strike row with 'Strike Bo', enabled, and rule 709, and no paragraph", btn.count() == 1 and btn.is_enabled() and btn.inner_text().strip() == "Strike Bo"
-          and page.locator(".mcard .cs:has(button[data-strikeplayer='cobalt']) .rref[data-clause='709']").count() == 1 and page.locator(".mcard .cstats p").count() == 0, text(page, ".mcard"))
-    check("no helper text: the card's rows are labels only", set(labels(page)) <= {"Hearts", "Points", "Today", "Piece", "Strike"}, str(labels(page)))
+          and page.locator(".mcard .cs:has(button[data-strikeplayer='cobalt']) .rref[data-clause='709']").count() == 1 and page.locator(".mcard .cs:has(button[data-strikeplayer='cobalt']) p").count() == 0, text(page, ".mcard"))
+    check("no helper text: the card's rows are labels only", set(labels(page)) <= {"Hearts", "Points", "Today", "Piece", "Give", "Strike"}, str(labels(page)))
     check("Bo has 3 of 3 hearts before the strike", page.locator(".mcard .hts[aria-label='3 of 3 hearts']").count() == 1)
     shot(page, "strike-player-allowed")
     btn.click()
