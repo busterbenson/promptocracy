@@ -136,6 +136,18 @@ try {
   check("Ana (3 hearts) and Bo (1 heart) punch each other at once: at least one lands (the other is a 200, a 409 'The board changed under you.', or a 403 'You're dead' if it was asked after the death), every 200 has its struck line, and if Bo died no punch of his is recorded after his death",
     duel.every((r) => [200, 403, 409].includes(r.status)) && duel.some((r) => r.status === 200) && evs.filter((e) => e.kind === "player_struck").length === duel.filter((r) => r.status === 200).length && boLate === 0, duel.map((r) => r.status + " " + r.text).join(" | ") + J(evs));
 
+  console.log("a move racing the strike that kills the mover: the piece lies where it fell (603.1)");
+  d1(state, `DELETE FROM events WHERE game_id = '${gid}' AND kind IN ('player_struck', 'creature_struck', 'died', 'player_hurt', 'piece_moved')`);
+  d1(state, `DELETE FROM day_turns WHERE game_id = '${gid}'`);
+  d1(state, `UPDATE players SET hearts = 3, dead_day = NULL, ghost_day = NULL WHERE game_id = '${gid}'`);
+  d1(state, `UPDATE players SET hearts = 1 WHERE game_id = '${gid}' AND display_name = 'Bo'`); put("Ana", 0, 0); put("Bo", 1, 0); put("Dee", 7, 0); put("Cy", 7, 7);
+  const mv = await Promise.all([punch(ana, "cobalt"), bo.post("/striking/api/action", { kind: "move", x: 2, y: 0 })]);
+  const bo2 = d1(state, `SELECT x, y, dead_day FROM players WHERE game_id = '${gid}' AND display_name = 'Bo'`)[0];
+  const ev2 = d1(state, `SELECT e.id, e.kind FROM events e JOIN players p ON p.id = e.player_id WHERE e.game_id = '${gid}' AND p.display_name = 'Bo' AND e.kind IN ('piece_moved', 'died')`);
+  const diedAt = ev2.find((e) => e.kind === "died")?.id, movedAt = ev2.find((e) => e.kind === "piece_moved")?.id;
+  check("Ana kills Bo (1 heart) while Bo moves: Bo is dead, and he is on 2,0 only if his move was recorded before his death; otherwise he lies on 1,0",
+    mv[0].status === 200 && bo2.dead_day === 3 && diedAt && (movedAt ? movedAt < diedAt && bo2.x === 2 : bo2.x === 1 && bo2.y === 0), mv.map((r) => r.status + " " + r.text).join(" | ") + J([bo2, ev2]));
+
   console.log("the day's gates");
   d1(state, `DELETE FROM events WHERE game_id = '${gid}' AND kind IN ('player_struck', 'creature_struck')`);
   put("Cy", 4, 4); put("Dee", 4, 5);
