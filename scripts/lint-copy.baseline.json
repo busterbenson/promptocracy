@@ -1,0 +1,6 @@
+{
+  "why": "Old occurrences scripts/lint-copy.mjs would flag that are Buster's call, not an agent's. Key: file | rule | text (no line number). New occurrences fail; a line here that no longer matches anything fails too, so this list only shrinks.",
+  "allowed": [
+    "public/board.html | title-case | Your Stuff"
+  ]
+}
