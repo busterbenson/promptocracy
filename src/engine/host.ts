@@ -76,19 +76,12 @@ export async function loadHeld(env: Env, gameId: string): Promise<Held> {
   return held;
 }
 
-const acquiredUsers = new WeakMap<object, boolean>();
-/** Whether any of the game's rule modules reads ctx.players[i].acquired: only then is the day each unit was acquired derived (it reads the game's History), so a game that never reads it pays nothing. @rule 704.1 */
-export const usesAcquired = (game: { slug: string }): boolean => {
-  const { bundle } = bundleFor(game);
-  let u = acquiredUsers.get(bundle);
-  if (u === undefined) { u = ((bundle as any).modules ?? []).some((m: any) => Object.values(m ?? {}).some((f) => typeof f === "function" && String(f).includes("acquired"))); acquiredUsers.set(bundle, u); }
-  return u;
-};
 /**
  * The day each unit a player holds was acquired, oldest first, one number per unit (rule 704.1; capability `item-use`), derived from the records that already exist (no table of its own): a
  * unit came by a give or a pass (an item_moves row, one unit, its day) or by a grant (its "got" History line, which carries the count and the day; item_moves has no count). Units leave the
  * oldest first (a give, a pass, a use, a take), so the units held now are the most recent ones that came in. A unit from before the first day is 0. `held` is what each player holds now,
- * so only they are derived; a count with fewer records than units (it should not happen) is padded with 0 at the front. @rule 704.1
+ * so only they are derived (nothing held = no queries); it is loaded for EVERY game's context, never guarded by guessing from the rules' code whether a rule reads `acquired`: a rule may read it through a module-level
+ * helper no exported function mentions, and a wrong guess hands that rule an empty map, a silent wrong answer (Codex P2, PR 244; the bundle keeps live modules, not their source text). The cost is two grouped queries. A count with fewer records than units (it should not happen) is padded with 0 at the front. @rule 704.1
  */
 export async function loadAcquired(env: Env, gameId: string, held: Held): Promise<Acquired> {
   if (!Object.keys(held).length) return {};
@@ -261,7 +254,7 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     loadSpellbook(env, game.id, game.day || null, hasSpellbook(game)),
     usesVisits(game) ? loadVisits(env, game.id) : Promise.resolve([]),
   ]);
-  const acquired = usesAcquired(game) ? await loadAcquired(env, game.id, held) : {};
+  const acquired = await loadAcquired(env, game.id, held);
   return makeContext({
     day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, acquired), leftToday, today: daily, visits, ...book,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
@@ -708,7 +701,7 @@ export async function chooseSpawn(env: Env, game: any) {
 async function nightContext(env: Env, game: any, nowMs: number) {
   const pieces = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all();
   const held = await loadHeld(env, game.id);
-  return makeContext({ day: game.day || null, now: nowIso(nowMs), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, usesAcquired(game) ? await loadAcquired(env, game.id, held) : {}),
+  return makeContext({ day: game.day || null, now: nowIso(nowMs), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, await loadAcquired(env, game.id, held)),
     creatures: creaturesOf(await loadCreatures(env, game.id), game.day || null, await loadCreatureHeld(env, game.id)), structures: structuresOf(await loadStructures(env, game.id)),
     catalog: await catalogWithRequesters(env, game), biteRules: biteRulesOf(game) });
 }
