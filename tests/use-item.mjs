@@ -1,4 +1,4 @@
-// Using up an item and taking one away (rule 704.1; capability `item-use`, W21, no migration): a real `wrangler dev` on a throwaway LOCAL D1 with two fixture games. `striking` has the fixture rule 709
+// Using up an item and taking one away (rule 704.1; capability `item-use`, W21, no migration): a real `wrangler dev` on a throwaway LOCAL D1 with two fixture games. `striking` has the fixture rule 710
 // (a TEST FIXTURE, not a rule of any real game): from the day after a player got a Pebble they can use it up to get 1 to 5 Flowers, and a Pebble not used by the 5th day after it was acquired is
 // taken away at night. `hunted` has NO rule about using items: the control that proves default deny (every use refused, nothing written, nothing offered). The day each unit was acquired is
 // derived (the grants' "got" lines, item_moves' gives and passes), so the inflows are seeded the way the real routes write them. RNG_SEED=fixed:0.5 pins the rule's own draw: 1 + floor(0.5 * 5) = 3
@@ -50,7 +50,7 @@ try {
   const use = (who, entry, slug = "striking") => who.post(`/${slug}/api/use-item`, entry === undefined ? {} : { entry });
   const day = async (who, slug = "striking") => (await who.get(`/${slug}/api/day`)).data;
   const cron = async () => { const r = await fetch(`${A}/__scheduled?cron=*/5+*+*+*+*`, { signal: AbortSignal.timeout(30000) }); await r.text(); return r.status; };
-  const USED = ["item_used"], MSG = /from the day after you got it \(709\.1\)\./;
+  const USED = ["item_used"], MSG = /from the day after you got it \(710\.1\)\./;
 
   // Ana holds 4 Pebbles that came on days 1, 1 (one grant of 2), 4 (a give) and 5 (a pass). Bo holds 2: day 2 (a grant) and today, day 6 (a grant). Cy holds 2: one from before day 1 (a grant with no day)
   // and one passed on day 3. Dee holds 1 (day 1). Eli holds 1 (day 1). Nobody else holds anything. Ana's Flowers (the use gives some back) start at 0.
@@ -62,7 +62,7 @@ try {
 
   console.log("what the day's answer offers: a control only for a held item some rule is about");
   const dAna = await day(ana), dBo = await day(bo), dCy = await day(cy), dMoss = await day(eli);
-  check("api/day: Ana holds a Pebble that came on day 1: you.use_item lists only the Pebble, allowed, with rule 709 (nothing for items she doesn't hold)", J(dAna.you.use_item) === J({ I2: { name: "Pebble", allowed: true, rule: 709 } }), J(dAna.you.use_item));
+  check("api/day: Ana holds a Pebble that came on day 1: you.use_item lists only the Pebble, allowed, with rule 710 (nothing for items she doesn't hold)", J(dAna.you.use_item) === J({ I2: { name: "Pebble", allowed: true, rule: 710 } }), J(dAna.you.use_item));
   const anonDay = await (await fetch(`${A}/striking/api/day`)).json(), bo0 = lines(gid, ...USED).length;
   check("api/day: signed out, there is no you at all (so no Use control)", anonDay.you === null || anonDay.you === undefined, J(anonDay.you));
   const hd = await day(hAna, "hunted");
@@ -87,7 +87,7 @@ try {
   const bo1 = await use(bo, "I2");
   check("Bo uses a Pebble (his oldest, from day 2): 200, he holds 1 Pebble and 3 Flowers", bo1.status === 200 && held("Bo", "I2") === 1 && held("Bo", "I1") === 3, bo1.text);
   const bo2 = await use(bo, "I2"), boDay = await day(bo);
-  check("the unit he still holds came today: a second use is refused 409 with the rule's own words (709.1), writes nothing, and the day's answer shows a disabled Use with that reason and the rule", bo2.status === 409 && MSG.test(bo2.data.error) && held("Bo", "I2") === 1 && boDay.you.use_item.I2.allowed === false && MSG.test(boDay.you.use_item.I2.reason) && boDay.you.use_item.I2.rule === 709 && lines(gid, ...USED).length === bo0 + 2, bo2.text + J(boDay.you.use_item));
+  check("the unit he still holds came today: a second use is refused 409 with the rule's own words (710.1), writes nothing, and the day's answer shows a disabled Use with that reason and the rule", bo2.status === 409 && MSG.test(bo2.data.error) && held("Bo", "I2") === 1 && boDay.you.use_item.I2.allowed === false && MSG.test(boDay.you.use_item.I2.reason) && boDay.you.use_item.I2.rule === 710 && lines(gid, ...USED).length === bo0 + 2, bo2.text + J(boDay.you.use_item));
   const cy1 = await use(cy, "I2"), cy2 = await use(cy, "I2");
   check("Cy's units came before day 1 (no day: 0) and on day 3: both uses land, one after the other; the second is not refused for the count the first changed", cy1.status === 200 && cy2.status === 200 && held("Cy", "I2") === 0 && held("Cy", "I1") === 6, cy1.text + cy2.text);
 

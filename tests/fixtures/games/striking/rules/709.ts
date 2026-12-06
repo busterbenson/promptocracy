@@ -1,35 +1,25 @@
-// Rule 709, Using an item (a TEST FIXTURE for the platform capability `item-use`; it is not a rule of any real game): from the day after a player got a Pebble they can use it up to get 1 to 5 Flowers back, and a
-// Pebble not used by the 5th day after it was acquired is taken away at night. It reads ctx.players[i].acquired (the day each unit they hold was acquired, oldest first) and uses the useItem hook, grant (after the use)
-// and the night's take effect.
+// Rule 709, Punching (a TEST FIXTURE for the platform capability `player-strike`; it is not a rule of any real game): a living player next to another living player can punch them, and they lose 1 heart. A player
+// punches once a day: ctx.today.strikes lists every strike so far today, so a strike of a creature (rule 708) counts as that punch. The last heart goes too: the fixture proves a player at 0 hearts is dead.
 import { defineRule, effects, refuse } from "promptocracy/engine";
 
-/** The entry used up, and the entry it gives back. @rule 709.1 */
-const PEBBLE = "I2", FLOWER = "I1";
-/** A Pebble not used by the 5th day after it was acquired goes at night. @rule 709.1 */
-const DAYS = 5;
+type Pos = { x: number; y: number; z: number };
+
+/** Next to means 1 step away, diagonals included, on the same level. @rule 709.1 */
+const nextTo = (a: Pos, b: Pos) => a.z === b.z && Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) === 1;
 
 export default defineRule({
   rule: 709,
   /** @rule 709.1 */
-  useItem(ctx, user, entry) {
-    if (entry !== PEBBLE) return undefined;
-    const me = ctx.players.find((p) => p.ref === user.ref);
-    if (!me || me.state !== "living") return refuse("Only a living player can use a Pebble (709.1).", 403);
-    const oldest = me.acquired[PEBBLE]?.[0];
-    if (oldest === undefined) return null;   // holds none: the engine says so
-    if (!(oldest < (ctx.day ?? 0))) return refuse("You can use a Pebble from the day after you got it (709.1).", 409);
+  strikePlayer(ctx, striker, target) {
+    const me = ctx.players.find((p) => p.ref === striker.ref), o = ctx.players.find((p) => p.ref === target);
+    if (!me || me.state !== "living") return refuse("Only a living player can punch (709.1).", 403);
+    if (!o || o.state !== "living") return refuse("You can punch only a living player (709.1).", 409);
+    if (!nextTo(me, o)) return refuse("You need to be next to them (709.1).", 409);
+    if (ctx.today.strikes.some((s) => s.striker === striker.ref)) return refuse("You have already punched today (709.1).", 409);
     return null;
   },
   /** @rule 709.1 */
-  afterAction(ctx, actor, action) {
-    if (action.kind !== "use_item" || action.entry !== PEBBLE) return [];
-    return [effects.grant(actor.ref, FLOWER, 1 + Math.floor(ctx.rng() * 5))];
-  },
-  /** @rule 709.1 */
-  night(ctx) {
-    return ctx.players.flatMap((p) => {
-      const old = (p.acquired[PEBBLE] ?? []).filter((d) => (ctx.day ?? 0) - d >= DAYS).length;
-      return old > 0 ? [effects.take(p.ref, PEBBLE, Math.min(old, 20))] : [];
-    });
+  afterAction(_ctx, _actor, action) {
+    return action.kind === "strike_player" && action.target ? [effects.hurtPlayer(action.target, 1)] : [];
   },
 });

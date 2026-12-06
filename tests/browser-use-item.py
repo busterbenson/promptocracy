@@ -1,5 +1,5 @@
 # A held item's Use control in real Chromium (called by tests/use-item-browser.mjs). Game "striking", day 6: Ana (teal, you) holds 2 Pebbles that came on day 1 and today; Bo (cobalt) holds 1 Pebble.
-# Fixture rule 709 lets a player use a Pebble from the day after they got it (the oldest unit counts) for 1 to 5 Flowers. The control is on YOUR card only, with the rule's pill, a disabled
+# Fixture rule 710 lets a player use a Pebble from the day after they got it (the oldest unit counts) for 1 to 5 Flowers. The control is on YOUR card only, with the rule's pill, a disabled
 # one carries the rule's reason; nothing on anyone else's card and for a signed-out visitor, and no helper text.
 # Usage: browser-use-item.py <base> <screenshot dir or -> <session cookie> <width> <light|dark>
 import sys
@@ -40,19 +40,19 @@ with sync_playwright() as p:
     c.add_cookies([{"name": "s", "value": cookie, "domain": host, "path": "/" + SLUG}])
     page, errors = load(c)
 
-    # your own card: Holds the Pebbles (x2), and a Use row with the button and the rule that allows it (709), no paragraph
+    # your own card: Holds the Pebbles (x2), and a Use row with the button and the rule that allows it (710), no paragraph
     page.locator("#pr-teal").click(); page.wait_for_selector(".mcard")
     btn = page.locator("button[data-useitem='I2']")
-    check("Ana's own card holds Pebble x2 and has a Use row with 'Use Pebble', enabled, rule 709, and no paragraph", btn.count() == 1 and btn.is_enabled() and btn.inner_text().strip() == "Use Pebble"
-          and page.locator(".mcard .hold .xn").inner_text().strip() == "×2" and page.locator(".mcard .cs:has(button[data-useitem='I2']) .rref[data-clause='709']").count() == 1 and page.locator(".mcard .cs:has(button[data-useitem='I2']) p").count() == 0, text(page, ".mcard"))
+    check("Ana's own card holds Pebble x2 and has a Use row with 'Use Pebble', enabled, rule 710, and no paragraph", btn.count() == 1 and btn.is_enabled() and btn.inner_text().strip() == "Use Pebble"
+          and page.locator(".mcard .hold .xn").inner_text().strip() == "×2" and page.locator(".mcard .cs:has(button[data-useitem='I2']) .rref[data-clause='710']").count() == 1 and page.locator(".mcard .cs:has(button[data-useitem='I2']) p").count() == 0, text(page, ".mcard"))
     check("no helper text: the card's rows are labels only", set(labels(page)) <= {"Hearts", "Points", "Today", "Piece", "Holds", "Use"}, str(labels(page)))
     shot(page, "use-allowed")
     btn.click()
-    page.wait_for_function("document.querySelector('.mcard') && document.querySelector('.mcard').innerText.indexOf('709.1') >= 0", timeout=15000)   # the button is held while the use and the day's reload are in flight; the reason is there when they are done
+    page.wait_for_function("document.querySelector('.mcard') && document.querySelector('.mcard').innerText.indexOf('710.1') >= 0", timeout=15000)   # the button is held while the use and the day's reload are in flight; the reason is there when they are done
     page.wait_for_timeout(700)   # the held button's busy mark is gone once the day's reload is done
     card = text(page, ".mcard")
     check("after the use Ana holds 1 Pebble (no count) and 3 Flowers (the draw), and the Use button is disabled with the rule's reason: the unit left came today",
-          page.locator(".mcard .hold").count() == 2 and "Flower ×3" in card and "Pebble" in card and "Pebble ×" not in card and "You can use a Pebble from the day after you got it (709.1)." in card, card)
+          page.locator(".mcard .hold").count() == 2 and "Flower ×3" in card and "Pebble" in card and "Pebble ×" not in card and "You can use a Pebble from the day after you got it (710.1)." in card, card)
     shot(page, "use-disabled")
     page.keyboard.press("Escape"); page.wait_for_selector(".mcard", state="detached")
 

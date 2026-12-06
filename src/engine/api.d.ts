@@ -41,6 +41,8 @@ export type Ctx = {
     gives: ReadonlyArray<{ giver: string; entry: string; to: { player: string } | { creature: number; entry: string } }>;
     pickups: ReadonlyArray<{ player: string; entry: string }>;
     moves: ReadonlyArray<{ player: string; from: { x: number; y: number; z: number } }>;
+    /** Every strike so far today, of a player or of a creature (with the creature's catalog entry), oldest first: the record a once-a-day rule reads (capability today; rule 601.2). */
+    strikes: ReadonlyArray<{ striker: string; to: { player: string } | { creature: number; entry: string } }>;
   };
   /** The days (oldest first) on which this player's piece moved onto this tile by its own move, once per move: every earlier day and today's earlier moves, not the move being checked, so a rule that counts this move adds 1 (capability visits; rule 504.2). A piece a rule moved is not a visit. */
   visitsTo(player: string, tile: { x: number; y: number; z?: number }): readonly number[];
@@ -80,7 +82,9 @@ export type Action =
   /** Strike a creature on the board (rules 601.2, 601.3; capability creature-strike). creature: its id. afterAction is called with it once the strike is allowed; a rule's hurt effect is how it costs the creature hearts. */
   | { kind: "strike"; creature?: number }
   /** Use up one of an item you hold (rule 704.1; capability item-use). entry: the item's catalog id. afterAction is called with it once the use is allowed; a rule's grant effect is how the player gets something back. */
-  | { kind: "use_item"; entry?: string };
+  | { kind: "use_item"; entry?: string }
+  /** Strike another player's piece (rules 601.2, 603.1; capability player-strike). target: the struck player's ref. afterAction is called with it once the strike is allowed; a rule's hurtPlayer effect is how it costs them hearts. */
+  | { kind: "strike_player"; target?: string };
 /** A refusal. status is 400 (default), 403, 409 or 500. */
 export type Refusal = { error: string; status?: 400 | 403 | 409 | 500 };
 export type Effect =
@@ -107,6 +111,8 @@ export type Effect =
   | { type: "eat"; creature: number; entry: string }
   /** afterAction after a give_creature or a strike only, and only for the creature that was given the item or struck (capability creature-items): the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts (601.2) loses none. */
   | { type: "hurt"; creature: number; hearts: number }
+  /** afterAction after a strike_player only (capability player-strike; rules 601.2, 603.1): the struck player (and no other) loses `hearts` (1 to 20), never below 0; at 0 they are dead (603.1). A player who is not living loses nothing. History says "<name> lost 1 heart and has 2 left." (and "<name> died."). */
+  | { type: "hurtPlayer"; player: string; hearts: number }
   | { type: "appear"; entry: string; tile: Tile }
   /** night only: a structure entry onto the board, `tile` its lowest x and y. Every tile of its footprint must be charted, with no piece or creature on it and no other structure. Refused (the night fails) otherwise. */
   | { type: "place"; entry: string; tile: Tile; under?: true }
@@ -170,6 +176,12 @@ export type Hooks = {
    *  a use needs one rule that answers null and none that refuses, so a game with no such rule refuses every use (default deny); the engine adds only "You have no <item>." A use costs no move and is a public History line; afterAction
    *  is then called with { kind: "use_item", entry } and can return grant(...) for what the player gets back (a random count from ctx.rng, for instance). Read when each unit was acquired from ctx.players[i].acquired. */
   useItem?(ctx: Ctx, user: Actor, entry: string): Refusal | null | undefined;
+  /** Whether `striker` may strike the player `target` (a ref) (rules 601.2, 603.1; capability player-strike). `refuse(...)` refuses, `null` allows, `undefined` says nothing (the rule is not about this player);
+   *  a strike needs one rule that answers null and none that refuses, so a game with no such rule refuses every strike of a player (default deny). A strike costs no move and is a public History line; afterAction is
+   *  then called with { kind: "strike_player", target } and can return hurtPlayer(target, n) for the struck player only. The engine checks that the target is another player of the game; whether either is living,
+   *  how far apart they stand, whether the target is on their last heart, and whether the striker has struck today (read ctx.today.strikes) are the rules' to ask. Every module's actionAllowed is asked first,
+   *  with { kind: "strike_player", target }. */
+  strikePlayer?(ctx: Ctx, striker: Actor, target: string): Refusal | null | undefined;
   /** Whether `poster` may leave a note or a comment on the site (rule 805.1; capability notes). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined` says nothing; a post needs one rule that
    *  answers null and none that refuses. The text is never passed and a rule can't read posts. A game with no module for this hook has no Notes page. A post is not a turn action: actionAllowed is not asked. */
   postNote?(ctx: Ctx, poster: Actor, post: NotePost): Refusal | null | undefined;
@@ -226,6 +238,7 @@ export const effects: {
   eat(creature: number, entry: string): Effect;
   /** afterAction after a give_creature or a strike only, for the creature given the item or struck: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */
   hurt(creature: number, hearts: number): Effect;
+  hurtPlayer(player: string, hearts?: number): Effect;
   step(creature: number, to: { x: number; y: number; z?: number }): Effect;
   /** night only: move this living player's (or Ghost's) piece to a charted, unoccupied tile (rule 504.2's guards). A refused move is skipped and logged; it does not chart. */
   move(player: string, to: { x: number; y: number; z?: number }, reason?: string): Effect;

@@ -1,33 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { makeCtx, validateEffect } from "promptocracy/engine/testing";
+import { makeCtx } from "promptocracy/engine/testing";
 import rule from "./709.ts";
 
-const catalog = [{ id: "I1", kind: "item", name: "Flower", attrs: { acquired: "706" } }, { id: "I2", kind: "item", name: "Pebble", attrs: { acquired: "704" } }];
-const board = (acquired: number[], o: any = {}) => makeCtx({ catalog, day: o.day ?? 6, rng: o.rng, players: [{ ref: "a", x: 0, y: 0, state: o.state ?? "living", items: acquired.length ? { I2: acquired.length } : {}, acquired: acquired.length ? { I2: acquired } : {} }] });
-const use = (acquired: number[], o: any = {}, entry = "I2") => rule.useItem!(board(acquired, o), { ref: "a" }, entry);
+const board = (o: any = {}) => makeCtx({ players: o.players ?? [{ ref: "m", x: 0, y: 0 }, { ref: "n", x: 1, y: 1 }, { ref: "f", x: 5, y: 5 }], today: { gives: [], pickups: [], moves: [], strikes: o.strikes ?? [] } });
+const punch = (target: string, o: any = {}) => rule.strikePlayer!(board(o), { ref: "m" }, target);
 
-test("709.1: a Pebble can be used from the day after it was acquired (the oldest unit counts)", () => {
-  assert.equal(use([5]), null);
-  assert.equal(use([1, 6]), null);
-  assert.match(use([6])!.error, /from the day after/);
+test("709.1: a living player next to another living player may punch them, diagonals included", () => {
+  assert.equal(punch("n"), null);
+  assert.equal(punch("n", { players: [{ ref: "m", x: 0, y: 0 }, { ref: "n", x: 0, y: 1 }] }), null);
 });
-test("709.1: a rule about other items says nothing; a dead player is refused; holding none is the engine's to say", () => {
-  assert.equal(use([5], {}, "I1"), undefined);
-  assert.match(use([5], { state: "dead" })!.error, /living player/);
-  assert.equal(use([]), null);
+test("709.1: not when they are not next to you, not living, or you are not living", () => {
+  assert.match(punch("f")!.error, /next to them/);
+  assert.match(punch("n", { players: [{ ref: "m", x: 0, y: 0 }, { ref: "n", x: 1, y: 1, state: "dead", deadDay: 1 }] })!.error, /living player/);
+  assert.match(punch("n", { players: [{ ref: "m", x: 0, y: 0, state: "dead", deadDay: 1 }, { ref: "n", x: 1, y: 1 }] })!.error, /Only a living player/);
 });
-test("709.1: a use gives 1 to 5 Flowers from the rule's own random draw", () => {
-  const draw = (v: number) => (rule.afterAction!(board([1], { rng: () => v }), { ref: "a" }, { kind: "use_item", entry: "I2" }) as any)[0];
-  assert.deepEqual(draw(0), { type: "grant", player: "a", entry: "I1", count: 1 });
-  assert.equal(draw(0.999).count, 5);
-  assert.deepEqual(rule.afterAction!(board([1]), { ref: "a" }, { kind: "move", to: { x: 1, y: 0, z: 0 } }), []);
-  assert.deepEqual(rule.afterAction!(board([1]), { ref: "a" }, { kind: "use_item", entry: "I1" }), []);
+test("709.1: once a day, and a strike of a creature counts as the punch; another player's strike does not", () => {
+  assert.match(punch("n", { strikes: [{ striker: "m", to: { player: "f" } }] })!.error, /already punched/);
+  assert.match(punch("n", { strikes: [{ striker: "m", to: { creature: 3, entry: "C1" } }] })!.error, /already punched/);
+  assert.equal(punch("n", { strikes: [{ striker: "f", to: { player: "n" } }] }), null);
 });
-test("709.1: at night every Pebble acquired 5 or more days ago is taken", () => {
-  const night = (acquired: number[], day = 6) => rule.night!(board(acquired, { day }), { applied: [] }) as any[];
-  assert.deepEqual(night([0, 1, 1, 2, 5]), [{ type: "take", player: "a", entry: "I2", count: 3 }]);
-  assert.deepEqual(night([2, 5]), []);
-  assert.deepEqual(night([]), []);
-  assert.equal(validateEffect(night([1])[0]), null);
+test("709.1: a punch takes 1 heart from the one punched, and no other action is this rule's", () => {
+  assert.deepEqual(rule.afterAction!(board(), { ref: "m" }, { kind: "strike_player", target: "n" }), [{ type: "hurtPlayer", player: "n", hearts: 1 }]);
+  assert.deepEqual(rule.afterAction!(board(), { ref: "m" }, { kind: "strike", creature: 3 }), []);
+  assert.deepEqual(rule.afterAction!(board(), { ref: "m" }, { kind: "move", to: { x: 0, y: 1, z: 0 } }), []);
 });

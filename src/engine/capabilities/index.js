@@ -17,6 +17,7 @@ import departures from "./departures.js";
 import creatureItems from "./creature-items.js";
 import creatureStrike from "./creature-strike.js";
 import itemUse from "./item-use.js";
+import playerStrike from "./player-strike.js";
 import itemGrants from "./item-grants.js";
 import notes from "./notes.js";
 import heal from "./heal.js";
@@ -30,7 +31,7 @@ import privateCard from "./private-card.js";
 import visits from "./visits.js";
 import newsletter from "./newsletter.js";
 
-export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, creatureStrike, itemUse, itemGrants, notes, heal, today, eraEnded, firstFinder, itemNames, itemSpells, itemPass, privateCard, visits, newsletter]);
+export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, creatureStrike, playerStrike, itemUse, itemGrants, notes, heal, today, eraEnded, firstFinder, itemNames, itemSpells, itemPass, privateCard, visits, newsletter]);
 
 /** @rule 101 */
 const merge = (pick) => Object.assign({}, ...CAPABILITIES.map(pick));

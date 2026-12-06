@@ -1,6 +1,6 @@
 // A held item's Use control in real Chromium (tests/browser-use-item.py): a Use button with its rule pill on your own card for an item a rule is about, a disabled one with the rule's reason for a unit you
 // can't use yet, nothing on another player's card or for a signed-out visitor, and no helper text; at 1280 and 390, light and dark. A real `wrangler dev` on a throwaway LOCAL D1; the game is the fixture `striking`
-// (its rule 709 is a test fixture). Set USE_SHOTS=<dir> to keep the screenshots. Run: node tests/use-item-browser.mjs
+// (its rule 710 is a test fixture). Set USE_SHOTS=<dir> to keep the screenshots. Run: node tests/use-item-browser.mjs
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdirSync, readFileSync } from "node:fs";

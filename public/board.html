@@ -583,11 +583,14 @@ import { createNotes } from "/js/notes.js";
     // Use (rule 704.1; capability item-use): one row per held item some rule is about, on your own card only: a button, the rule's pill, and the reason under a disabled one. Nothing for an item no rule is about.
     const useItems = !me ? "" : Object.entries((DAY && DAY.you && DAY.you.use_item) || {}).map(([id, c]) =>
       `<div class="cs"><dt>Use</dt><dd><button type="button" class="btn small givebtn" data-useitem="${esc(id)}"${c.allowed ? "" : " disabled"}>Use ${esc(c.name)}</button></dd><span class="rr">${chip(esc(String(c.rule || "704.1")))}</span>${c.allowed ? "" : `<p>${esc(c.reason || "")}</p>`}</div>`).join("");
+    // Strike (rules 601.2, 603.1): a button only when the day's answer says the signed-in player may strike this player now (the rules were asked); nothing at all for a viewer who can't, and no reason text.
+    const skp = me ? null : DAY && DAY.you && DAY.you.strike_player && DAY.you.strike_player[p.color.key];
+    const strikeRow = skp ? `<div class="cs"><dt>Strike</dt><dd><button type="button" class="btn small givebtn strikebtn" data-strikeplayer="${esc(p.color.key)}">Strike ${esc(p.name)}</button></dd><span class="rr">${chip(esc(String(skp.rule || "601.2")))}</span></div>` : "";
     const rows = [row("Hearts", heartsHTML(p.hearts), chip("601") + stRef, ""), row("Points", esc(p.score), chip("401") + chip("402"), "", "points-text"),
       row("Today", esc(today), chip("202"), "", "player-today"),
       row("Piece", esc(p.state === "ghost" ? "Ghost" : pieceName(p.shape)), chip(p.state === "ghost" ? "604" : "504"), board ? `${inB ? `In the ${esc(inB.name)}` : `At ${esc(noLevel(board.at.label))}`}. Moves ${Number(R.move_distance) === 1 ? "one space" : (Number(R.move_distance) || 1) + " spaces"} a day${R.diagonal_moves ? ", diagonals included" : ""}, and charts the tiles within ${Number(S["board.chart_radius"]) || 2}.` : "")];
     return { cls: "crit", label: p.name, backLabel: p.name,
-      html: `<div class="mtop"><div class="cart">${mini(p, "cartico")}</div><h2>${esc(p.name)}${me ? ' <span class="you">(you)</span>' : ""}</h2><span class="mmeta">${esc(p.color.name)} · player</span><span class="mpill">${esc(stateText(p))}</span></div><dl class="cstats">${rows.join("")}${holds}${give}${giveItems}${useItems}</dl>` };
+      html: `<div class="mtop"><div class="cart">${mini(p, "cartico")}</div><h2>${esc(p.name)}${me ? ' <span class="you">(you)</span>' : ""}</h2><span class="mmeta">${esc(p.color.name)} · player</span><span class="mpill">${esc(stateText(p))}</span></div><dl class="cstats">${rows.join("")}${holds}${give}${giveItems}${strikeRow}${useItems}</dl>` };
   }
   // Things on the board that are not a player's piece. Each is an instance of a catalog entry, and its card is keyed by the entry's kind
   // (creature today). A new kind (an item, a structure) adds one line here and its rows below: the tap, the card host, the tile list
@@ -861,6 +864,15 @@ import { createNotes } from "/js/notes.js";
     if (gc && !gc.disabled) {
       await hold(gc, async () => {
         const r = await api("/api/give-creature", { creature: Number(gc.dataset.givecreature), entry: gc.dataset.item });
+        await refresh(); await loadDay();
+        if (!r.ok) { const c = $("mroot").querySelector(".mcard dl"); if (c) c.insertAdjacentHTML("beforeend", `<p class="notice err" role="alert">${esc((r.data && r.data.error) || "Something went wrong.")}</p>`); }
+      });
+      return;
+    }
+    const sp = e.target.closest("[data-strikeplayer]");
+    if (sp && !sp.disabled) {
+      await hold(sp, async () => {
+        const r = await api("/api/strike-player", { player: sp.dataset.strikeplayer });
         await refresh(); await loadDay();
         if (!r.ok) { const c = $("mroot").querySelector(".mcard dl"); if (c) c.insertAdjacentHTML("beforeend", `<p class="notice err" role="alert">${esc((r.data && r.data.error) || "Something went wrong.")}</p>`); }
       });

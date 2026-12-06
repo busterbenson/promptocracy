@@ -12,7 +12,7 @@
 //               {allowed, reason?}, the same answers the write routes give (turnBlock)
 import { getPlayer } from "../lib/auth";
 import { clockNow, electorsOf, isLocked, loadToday, lockMessage, settingsOf, timeZoneOf } from "../lib/day";
-import { NO_RULE_GIVES, NO_RULE_USES, boardContext, checkChampionChange, checkGiveCreature, checkGiveHeart, checkGiveItem, checkStrikeCreature, checkUseItem, hasGiveCreature, hasGiveHeart, hasGiveItem, hasStrike, hasUseItem, itemEntriesOf, lightContext, loadGiven, stateOf } from "../engine/host";
+import { NO_RULE_GIVES, NO_RULE_USES, boardContext, checkChampionChange, checkGiveCreature, checkGiveHeart, checkGiveItem, checkStrikeCreature, checkStrikePlayer, checkUseItem, hasGiveCreature, hasGiveHeart, hasGiveItem, hasStrike, hasStrikePlayer, hasUseItem, itemEntriesOf, lightContext, loadGiven, stateOf } from "../engine/host";
 import { eraView } from "../lib/eras";
 import { proposalLimitMessage } from "../lib/proposals.js";
 import { turnBlock } from "../lib/turn";
@@ -135,6 +135,20 @@ export const get = async (ctx: Ctx) => {
       }
     }
   }
+  // Striking a player (rules 601.2, 603.1; capability `player-strike`): the other players the viewer may strike NOW, {color: {rule}}, and nothing for one they may not (no reason, no disabled button).
+  // null in a game whose rules have no striking of players (default deny), and no entries while the day's gate or a rule refuses.
+  let strikePlayer: Record<string, { rule: number }> | null = null;
+  if (player && (player.dead_day == null || player.ghost_day != null) && day && game.status === "playing" && hasStrikePlayer(game)) {
+    strikePlayer = {};
+    if (!turnBlock(game, day, turn, player, "strike_player", nowMs)) {
+      const bctx = await boardContext(env, game, { moved: !!turn?.moved_at, gave: !!turn?.gave_at, given: await loadGiven(env, game.id, player.id, game.day) });
+      for (const o of bctx.players) {
+        if (o.ref === player.id) continue;
+        const asked: any = checkStrikePlayer(game, bctx, { ref: player.id }, o.ref);
+        if (!asked.error) strikePlayer[colorOf(o.color).key] = { rule: asked.rule ?? 0 };
+      }
+    }
+  }
   return json({
     day: game.day,
     status: game.status,
@@ -152,7 +166,7 @@ export const get = async (ctx: Ctx) => {
     era: era && { n: era.n, name: era.name, champion: era.champion },
     players: rows.map((r) => ({ name: r.name, color: colorOf(r.color), state: stateOf(r), moved: !!r.moved_at, proposed: r.proposed > 0, ended: !!r.ended_at, voted: r.voted ?? 0 })),
     you: player ? {
-      state: stateOf(player), hearts: player.hearts ?? 3, give_heart: give, give_item: giveItem, give_creature: giveCreature, strike, use_item: useItem,
+      state: stateOf(player), hearts: player.hearts ?? 3, give_heart: give, give_item: giveItem, give_creature: giveCreature, strike, strike_player: strikePlayer, use_item: useItem,
       moved: !!turn?.moved_at, proposed: !!mine?.proposed, proposals: { made: mine?.proposed ?? 0, limit: perDay }, ended: !!turn?.ended_at, voted: mine?.voted ?? 0,
       can: { move: can("move"), propose: can("propose"), end_turn: can("end_turn"), vote: can("vote") },
       champion: era?.you.champion ? (() => {

@@ -192,15 +192,21 @@ export async function loadVisits(env: Env, gameId: string): Promise<{ player: st
 /**
  * What every player did today, oldest first (capability `today`, ctx.today): gives of items to players (item_moves) and to creatures (creature_item_moves, with the creature's catalog entry,
  * kept in `creatures` after it leaves the board), the grants a rule made after an action (item_moves with no once-id and no rule), and the tiles pieces left (tile_departures). Gives to
- * players and to creatures are merged by time, then by id. Empty before day 1. @rule 504.2, 704.1
+ * players and to creatures are merged by time, then by id; and the strikes of the day, of players and of creatures (601.2), oldest first. Empty before day 1. @rule 504.2, 601.2, 704.1
  */
 export async function loadToday(env: Env, gameId: string, day: number | null) {
-  if (day == null) return { gives: [], pickups: [], moves: [] };
-  const [pg, cg, pk, mv] = await Promise.all([
+  if (day == null) return { gives: [], pickups: [], moves: [], strikes: [] };
+  const [pg, cg, pk, mv, sk] = await Promise.all([
     env.DB.prepare("SELECT id, created_at, from_player_id, player_id, entry_id FROM item_moves WHERE game_id = ? AND kind = 'give' AND day = ? ORDER BY id").bind(gameId, day).all(),
     env.DB.prepare("SELECT m.id, m.created_at, m.from_player_id, m.creature_id, m.entry_id, c.entry_id AS creature_entry FROM creature_item_moves m LEFT JOIN creatures c ON c.id = m.creature_id WHERE m.game_id = ? AND m.kind = 'give' AND m.day = ? ORDER BY m.id").bind(gameId, day).all(),
     env.DB.prepare("SELECT player_id, entry_id FROM item_moves WHERE game_id = ? AND kind = 'grant' AND day = ? AND grant_id IS NULL AND rule IS NULL ORDER BY id").bind(gameId, day).all(),
     env.DB.prepare("SELECT player_id, x, y, z FROM tile_departures WHERE game_id = ? AND day = ? ORDER BY id").bind(gameId, day).all(),
+    // A strike is the History line its own batch wrote (rules 601.2, 601.3): the striker is the line's player, the target is in its args; a struck creature's catalog entry is read from `creatures`, which keeps the row after it leaves the board.
+    env.DB.prepare(
+      `SELECT e.kind, e.player_id, json_extract(e.args, '$.target') AS target, json_extract(e.args, '$.creature') AS creature, c.entry_id AS creature_entry
+       FROM events e LEFT JOIN creatures c ON c.game_id = e.game_id AND c.id = json_extract(e.args, '$.creature')
+       WHERE e.game_id = ? AND e.day = ? AND e.kind IN ('creature_struck', 'player_struck') AND e.player_id IS NOT NULL ORDER BY e.id`,
+    ).bind(gameId, day).all(),
   ]);
   const gives = [
     ...(pg.results as any[]).map((r) => ({ at: r.created_at as string, id: r.id as number, k: 0, giver: r.from_player_id as string, entry: r.entry_id as string, to: { player: r.player_id as string } })),
@@ -210,6 +216,7 @@ export async function loadToday(env: Env, gameId: string, day: number | null) {
     gives,
     pickups: (pk.results as any[]).map((r) => ({ player: r.player_id, entry: r.entry_id })),
     moves: (mv.results as any[]).map((r) => ({ player: r.player_id, from: { x: r.x, y: r.y, z: r.z } })),
+    strikes: (sk.results as any[]).map((r) => ({ striker: r.player_id as string, to: r.kind === "player_struck" ? { player: r.target as string } : { creature: r.creature as number, entry: r.creature_entry as string } })),
   };
 }
 /** The modules ctx.mayBite asks (rule 602.5). @rule 602.5 */
@@ -375,6 +382,26 @@ export function checkStrikeCreature(game: any, ctx: any, striker: { ref: string 
   }
 }
 
+// Does the game have striking of players at all (a module for the strikePlayer hook, rule 601.2)? The day's answer offers it only then.
+/** @rule 601.2 */
+export const hasStrikePlayer = (game: any): boolean => rulesFor(game).implementers("strikePlayer").length > 0;
+
+// May `striker` strike the player `target` (a ref) (rules 601.2, 603.1; capability `player-strike`)? Every rule's actionAllowed may veto it, as any action; then the strikePlayer hook, which is opt-in and
+// default deny: it needs one rule that allows it, so a game with no rule for it refuses every strike of a player. {ok, rule}: the rule that allowed it, or the refusal the route sends.
+/** @rule 601.2 */
+export function checkStrikePlayer(game: any, ctx: any, striker: { ref: string }, target: string): { ok: true; rule: number } | Refusal {
+  const vetoed = checkAction(game, ctx, striker, { kind: "strike_player", target });
+  if (vetoed) return vetoed;
+  try {
+    const r = rulesFor(game).strikePlayer(ctx, striker, target);
+    return r.ok ? { ok: true, rule: r.rule } : { error: r.error, status: r.status, rule: r.rule };
+  } catch (e) {
+    if (!(e instanceof RuleError)) throw e;
+    console.error(e.message);
+    return { error: "A rule could not be checked. Try again later.", status: 500, rule: e.rule };
+  }
+}
+
 // Does the game have using of items at all (a module for the useItem hook, rule 704.1; capability `item-use`)? The day's answer offers it only then.
 /** @rule 704.1 */
 export const hasUseItem = (game: any): boolean => rulesFor(game).implementers("useItem").length > 0;
@@ -482,6 +509,31 @@ export function healStatements(env: Env, game: any, playerId: string, gain: numb
 }
 
 /**
+ * A living player loses `lost` hearts in an action's batch (rules 601.2, 603.1; capability `player-strike`): their hearts go from `from` to `left` (never below 0), History says "Ben lost 1 heart and has 2 left."
+ * and, at 0, the player is dead as the night's bite leaves them (`dead_day` = the game's day, "Ben died."). The first line is the guard, as healStatements': its text is NULL (a NOT NULL violation that rolls
+ * the whole batch back) unless the player still has exactly `from` hearts and is not dead, so a hurt never lands on a board that changed under it. @rule 601.2, 603.1
+ */
+export function hurtPlayerStatements(env: Env, game: any, playerId: string, lost: number, from: number, o: { now?: string } = {}) {
+  const now = o.now ?? nowIso(), left = Math.max(0, from - lost), day = game.day || null, phase = day ? "'day'" : "NULL";
+  const out = [
+    env.DB.prepare(
+      `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id)
+       SELECT p.game_id, 'player_hurt', CASE WHEN p.hearts = ? AND p.dead_day IS NULL THEN p.display_name || ? ELSE NULL END, ?, ?, ${phase}, 'playerHurt', json_object('hearts', ?, 'left', ?), p.id
+       FROM players p WHERE p.game_id = ? AND p.id = ?`,
+    ).bind(from, ` lost ${lost} heart${lost === 1 ? "" : "s"} and has ${left} left.`, now, day, lost, left, game.id, playerId),
+    env.DB.prepare("UPDATE players SET hearts = ? WHERE game_id = ? AND id = ? AND hearts = ?").bind(left, game.id, playerId, from),
+  ];
+  if (left === 0) {
+    out.push(env.DB.prepare("UPDATE players SET dead_day = ? WHERE game_id = ? AND id = ? AND dead_day IS NULL").bind(day, game.id, playerId));
+    out.push(env.DB.prepare(
+      `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id)
+       SELECT p.game_id, 'died', p.display_name || ' died.', ?, ?, ${phase}, 'died', '{}', p.id FROM players p WHERE p.game_id = ? AND p.id = ?`,
+    ).bind(now, day, game.id, playerId));
+  }
+  return out;
+}
+
+/**
  * A card shown to ONE player (rules 616.1, 701.1; capability `private-card`): one row in `notifications` for that player, kind 'card', its body the entry's name and the rule's words. Nothing goes to
  * `events`, so History and the public log say nothing: no words, no tile, no recipient. It is read only through the player's own session (src/routes/api-notifications.ts). In an action's batch
  * it rolls back with the action; at night it is guarded like every night statement. @rule 701.1
@@ -527,7 +579,7 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   const tileEntries = new Set<string>(catalogOf(game).filter((e: any) => e.kind === "tile").map((e: any) => e.id));
   // What the action's own effects have already taken from a creature in this list (an eat) and its hearts after each hurt (rules 601.3, 704.1): the holdings and hearts the effects see are the ctx's plus the give
   // the same batch makes, less what an earlier effect in the list took, so two eats of one Flower, or a hurt past 0, are refused rather than dropped.
-  const ate = new Map<string, number>(), hearts = new Map<number, number | null>(), removedNow = new Set<number>(), healed = new Map<string, number>();
+  const ate = new Map<string, number>(), hearts = new Map<number, number | null>(), removedNow = new Set<number>(), healed = new Map<string, number>(), hurtNow = new Map<string, number>();
   const creatureCatalog = catalogOf(game);
   for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
@@ -566,6 +618,20 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
       const from = healed.has(p.ref) ? healed.get(p.ref)! : p.hearts;
       const gain = healGain(from, e.hearts, maxHearts(ctx.settings), p.state);
       if (gain > 0) { healed.set(p.ref, from + gain); stmts.push(...healStatements(env, game, p.ref, gain, from, { now })); }
+      continue;
+    }
+    if (e.type === "hurtPlayer") {
+      // A struck player loses hearts (rules 601.2, 603.1): only after a strike_player, and only the player that was struck, because only that one is guarded by the strike's own batch (src/routes/api-strike-player.ts).
+      // The rule picked the player from ctx, so a mismatch is the rule's bug. A player who is not living loses nothing (no line); two hurts in one action build on each other and stop at 0.
+      if (action?.kind !== "strike_player") throw new RuleError(0, "afterAction", new Error(`the hurtPlayer effect can be returned only after strike_player, not after ${action?.kind}`));
+      if (e.player !== action.target) throw new RuleError(0, "afterAction", new Error(`the hurtPlayer effect can name only the player that was struck (${action.target}), not ${e.player}`));
+      const p = (ctx.players ?? []).find((o: any) => o.ref === e.player);
+      if (!p) throw new RuleError(0, "afterAction", new Error(`hurtPlayer names ${e.player}, who is not a player of the game`));
+      const from = hurtNow.has(p.ref) ? hurtNow.get(p.ref)! : p.hearts;
+      if (p.state !== "living" || from <= 0) continue;
+      const lost = Math.min(e.hearts, from);
+      hurtNow.set(p.ref, from - lost);
+      stmts.push(...hurtPlayerStatements(env, game, p.ref, lost, from, { now }));
       continue;
     }
     if (e.type === "showCard") {
