@@ -82,14 +82,14 @@ export const post = async (ctx: Ctx) => {
       `INSERT INTO events (game_id, kind, text, created_at, day, phase, player_id, template, args)
        SELECT g.id, 'piece_moved', CASE WHEN ${dayOpenSql}
               AND COALESCE((SELECT t.moved_at FROM day_turns t WHERE t.game_id = g.id AND t.day = g.day AND t.player_id = ?), '') = ?
-              AND EXISTS (SELECT 1 FROM players p WHERE p.game_id = g.id AND p.id = ? AND p.x = ? AND p.y = ? AND p.z = ?)
+              AND EXISTS (SELECT 1 FROM players p WHERE p.game_id = g.id AND p.id = ? AND p.dead_day IS ? AND p.x = ? AND p.y = ? AND p.z = ?)
               AND EXISTS (SELECT 1 FROM tiles t WHERE t.game_id = g.id AND t.x = ? AND t.y = ? AND t.z = ?)
               AND (SELECT COUNT(*) FROM players o WHERE o.game_id = g.id AND o.id != ? AND o.x = ? AND o.y = ? AND o.z = ?) = ?
               AND (SELECT COUNT(*) FROM tile_departures d WHERE d.game_id = g.id AND d.day = g.day AND d.x = ? AND d.y = ? AND d.z = ?) = ?
               THEN ? ELSE NULL END, ?, g.day, 'day', ?, 'walked', json_object('to', json_object('x', ?, 'y', ?, 'z', ?))
        FROM games g WHERE g.id = ?`,
     ).bind(
-      ...dayOpenBinds(game.day, nowMs, player.id), player.id, movedAt ?? "", player.id, at.x, at.y, at.z, x, y, z,
+      ...dayOpenBinds(game.day, nowMs, player.id), player.id, movedAt ?? "", player.id, at.deadDay ?? null, at.x, at.y, at.z, x, y, z,
       player.id, x, y, z, sharing, x, y, z, leftHere, text, now, player.id, x, y, z, game.id,
     ),
     // The tile this piece leaves, as the rules saw it (rule 504.2; ctx.leftToday tomorrow's moves read). A refused move rolls the batch back, so it leaves no row.
