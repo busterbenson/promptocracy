@@ -25,7 +25,7 @@ const MIN_SUITE_S = 1;
 
 // Highest priority first. CORE always runs first on every tier: the engine, the server's rule claims, the draft/rule checks and the end-to-end
 // game. REST is the other non-browser suites, most to least valuable. BROWSER is ordered by how much of the product a suite covers.
-export const CORE = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/ci-tiers.mjs",
+export const CORE = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "scripts/lint-copy.mjs", "tests/lint-copy.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/ci-tiers.mjs",
   "tests/capabilities.mjs", "tests/rule-check.mjs", "tests/draft-check.mjs", "tests/draft-shape.mjs", "tests/draft-turn.mjs", "tests/rule-numbers.mjs",
   "tests/rule-numbers-worker.mjs", "tests/gremlin-rules.mjs", "tests/local-d1.mjs", "tests/e2e.mjs", "tests/board.mjs"];
 export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-isolation.mjs", "tests/night-hold.mjs", "tests/death.mjs", "tests/move.mjs", "tests/structures.mjs", "tests/tiles.mjs", "tests/departures.mjs",
@@ -39,7 +39,7 @@ export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-i
   "tests/uses-migration.mjs", "tests/quality/harness.test.mjs"];
 export const BROWSER = ["tests/chrome.mjs", "tests/chat-browser.mjs", "tests/structures-browser.mjs", "tests/tiles-browser.mjs", "tests/death-browser.mjs",
   "tests/enter-browser.mjs", "tests/inside-browser.mjs", "tests/eras-browser.mjs", "tests/workshop-browser.mjs", "tests/propose-bar-browser.mjs",
-  "tests/creature-card-browser.mjs", "tests/notes-browser.mjs", "tests/yours-browser.mjs", "tests/history-browser.mjs", "tests/lockin-browser.mjs",
+  "tests/creature-card-browser.mjs", "tests/notes-browser.mjs", "tests/yours-browser.mjs", "tests/history-browser.mjs", "tests/quiet-browser.mjs", "tests/lockin-browser.mjs",
   "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/spellbook-browser.mjs", "tests/creature-items-browser.mjs", "tests/strike-browser.mjs",
   "tests/ticket-hold-browser.mjs", "tests/newsletter-browser.mjs", "tests/square-card-browser.mjs", "tests/notifications-browser.mjs", "tests/art-browser.mjs", "tests/cut-views-browser.mjs", "tests/art-preview.mjs", "tests/stale-tab.mjs"];
 // The PR tier is a critical SUBSET, kept small on purpose (Buster, 2026-12-02: "the key is speed of iteration, not running as many tests as we
@@ -50,22 +50,22 @@ export const isBrowser = (s) => BROWSER.includes(s) || /-browser\.mjs$/.test(s);
 // Changed path -> the browser suites to run on a PR that touches it. First regex of each row that matches adds its suites (rows add up).
 const B = (...n) => n.map((x) => `tests/${x}.mjs`);
 export const PATH_MAP = [
-  [/^public\/board\.html$/, B("chrome", "structures-browser", "tiles-browser", "enter-browser", "death-browser", "square-card-browser")],
+  [/^public\/board\.html$/, B("chrome", "structures-browser", "tiles-browser", "enter-browser", "death-browser", "square-card-browser", "quiet-browser")],
   [/^public\/js\/(board|depth)\.js$/, B("chrome", "tiles-browser", "structures-browser", "death-browser", "creature-card-browser", "square-card-browser")],
   [/^public\/js\/(chat|busy)\.js$/, B("chat-browser", "chat-scroll-browser", "threads-browser")],
   [/^public\/js\/inside\.js$/, B("inside-browser", "enter-browser")],
-  [/^public\/js\/notes\.js$/, B("notes-browser")],
-  [/^public\/js\/history\.js$/, B("history-browser")],
-  [/^public\/js\/newsletter\.js$/, B("newsletter-browser")],
+  [/^public\/js\/notes\.js$/, B("notes-browser", "quiet-browser")],
+  [/^public\/js\/history\.js$/, B("history-browser", "quiet-browser")],
+  [/^public\/js\/newsletter\.js$/, B("newsletter-browser", "quiet-browser")],
   [/^src\/lib\/history-day\.ts$/, ["tests/history.mjs", "tests/newsletter.mjs"]],
   [/^src\/lib\/day\.ts$/, ["tests/newsletter.mjs"]],
   [/^src\/lib\/(newsletter|newsletter-notes)\.(js|ts)$/, ["tests/newsletter.mjs"]],
   [/^src\/routes\/api-(history|newsletter|notes)\.ts$/, ["tests/history.mjs", "tests/newsletter.mjs", "tests/notes.mjs"]],
   [/^migrations\/0040_newsletter_note\.sql$/, ["tests/newsletter-note-migration.mjs", "tests/newsletter.mjs"]],
   [/^src\/engine\/capabilities\/newsletter\.js$/, ["tests/newsletter.mjs"]],
-  [/^public\/js\/yours\.js$/, B("yours-browser", "spellbook-browser")],
+  [/^public\/js\/yours\.js$/, B("yours-browser", "spellbook-browser", "quiet-browser")],
   [/^public\/js\/item-powers\.js$/, B("spellbook-browser", "workshop-browser")],
-  [/^public\/js\/workshop\.js$/, B("workshop-browser", "ticket-hold-browser", "spellbook-browser")],
+  [/^public\/js\/workshop\.js$/, B("workshop-browser", "ticket-hold-browser", "spellbook-browser", "quiet-browser")],
   [/^public\/js\/(propose|ballot)\.js$/, B("propose-bar-browser", "lockin-browser")],
   [/^public\/js\/(cutout|art-addr|floor-ellipse)\.js$/, B("art-browser", "cut-views-browser")],
   [/^(public\/js\/size-class\.js|scripts\/art-preview(\.mjs|\.py|\/.*))$/, B("art-preview", "structures-browser")],
@@ -73,6 +73,7 @@ export const PATH_MAP = [
   [/^public\/js\/commission\.js$/, B("check-browser")],
   [/^public\/js\/(rulebook|rulings)\.js$/, B("eras-browser", "history-browser", "rule-history-browser")],
   [/rule-history|rules-history/, B("rule-history-browser")],
+  [/^tests\/browser_launch\.py$/, B("quiet-browser", "chrome")],   // the one place every browser suite starts Chromium, and where the request counter lives
   [/^public\/js\/landing\.js$/, B("chrome")],
   [/^public\/[^/]+\.css$/, B("chrome", "tiles-browser")],
   [/^src\/lib\/(art|cut)[^/]*$/, B("art-browser", "cut-views-browser")],

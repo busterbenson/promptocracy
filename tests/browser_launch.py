@@ -11,6 +11,13 @@
 # picture of a failure except browser-chat.py's per-check one (propose-bar:242, ticket-hold:96 and give-item:56 each timed out on CI with nothing but a selector).
 # The files go to BROWSER_FAIL_SHOTS, else CHAT_FAIL_SHOTS (CI uploads that folder on a failed shard), else a fresh temp folder; each is named in a `FAILSHOT` line.
 # Use `launch(p)` where a test used `p.chromium.launch()`.
+# A request storm is a failure too: every context counts the requests its pages make to this machine, per path, and `assert_quiet(page)` leaves the page idle
+# and fails, naming the path and the count, when one path is asked for more than `max_per_path` times in the window. PR #239 shipped an endless loop (a redraw
+# that re-fired a `toggle` event, which fetched, which redrew; once on a 404 for a hidden note) that no check saw, because every test waited for what it expected and
+# none looked at what else the page was doing. The legitimate repeaters are the pollers: the Gremlin reply poll and the drawing poll in public/js/workshop.js (2.5 s
+# and 2 s, only while a reply or a drawing is pending), the newsletter watch (public/js/newsletter.js, 2.5 s, only while today's issue is owed), the notes watch
+# (public/js/notes.js, 2.5 s while a reply is pending). The default allows the fastest of them (one request per 2 s) plus two for a redraw: seconds // 2 + 2, so
+# 3 for the default 3 s. A storm makes dozens per second, so the window can stay short. Call it after the page has loaded and the tab has opened.
 import hashlib, os, re, tempfile, time
 from urllib.parse import urlparse
 
@@ -111,10 +118,38 @@ def _patch_sync():
     _sync_base.SyncBase._sync = _sync
     _sync_base.SyncBase._fail_shots = True
 
+SEEN = {}   # context -> [(time.monotonic(), path)] for every request to this machine (the query string is dropped: a poll with a new ?since= is the same path)
+
+def _count(ctx):
+    log = SEEN.setdefault(ctx, [])
+    ctx.on("request", lambda r: log.append((time.monotonic(), urlparse(r.url).path)) if r.url.startswith(("http://", "https://")) and not _is_external(r.url) else None)
+
 def _wire(ctx):
     ctx.route(_is_external, _external_route)
+    _count(ctx)
     CONTEXTS.append(ctx)
     return ctx
+
+def quiet(pages, seconds=3, max_per_path=None):
+    """Leave one page (or a list of pages, watched in the same window) idle for `seconds`; returns (ok, detail), detail naming the busiest path and its count."""
+    pages = list(pages) if isinstance(pages, (list, tuple)) else [pages]
+    limit = seconds // 2 + 2 if max_per_path is None else max_per_path
+    t0 = time.monotonic()
+    pages[0].wait_for_timeout(int(seconds * 1000))
+    worst = []
+    for pg in pages:
+        counts = {}
+        for t, path in SEEN.get(pg.context, []):
+            if t >= t0: counts[path] = counts.get(path, 0) + 1
+        if counts:
+            path, n = max(counts.items(), key=lambda kv: kv[1])
+            if n > limit: worst.append(f"{path} was requested {n} times in {seconds}s (limit {limit}), page {(pg.viewport_size or {}).get('width', '?')} wide")
+    return (not worst, "; ".join(worst))
+
+def assert_quiet(pages, seconds=3, max_per_path=None):
+    """`quiet`, raising AssertionError (naming the path and the count) for a suite that does not keep a list of failures."""
+    ok, detail = quiet(pages, seconds, max_per_path)
+    if not ok: raise AssertionError("request storm: " + detail)
 
 def launch(playwright, engine="chromium", **kw):
     _patch_sync()
