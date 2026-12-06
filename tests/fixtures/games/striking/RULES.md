@@ -300,6 +300,9 @@ that a move onto it would chart (rule 504.1) is already charted.
 ### 708 Striking [m]
 **708.1** A living player next to a hostile creature can strike it, and it loses 1 heart. A strike never takes a creature's last heart unless two living players flank it, one on each side in a straight line through it; otherwise it stays at 1 heart. A creature that isn't hostile can't be struck.
 
+### 709 Punching [m]
+**709.1** A living player next to another living player can punch them, and they lose 1 heart. A player can punch once a day, and a strike of a creature (708) counts as that punch.
+
 ## 800. The workshop
 
 ### 801 Commissions [m]
