@@ -15,6 +15,7 @@ import { BOARD_KEYS, LIGHT_KEYS, NIGHT_KEYS } from "./sim-contexts.mjs";
 import { waitsFor, deployFix, dryRun, deathOf, firstErrorLine, launcherCheck, repeatedDeath, RESTART_CAP } from "./supervisor.mjs";
 import { PLATFORM_BUDGET_MIN, appliedGuard, buildLogError, fixPlatform, platformDiffProblem, platformPathProblem, platformStep, rollupState, workerBuilds } from "./night-platform.mjs";
 import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps, verify } from "./supervisor.mjs";
+import * as SUP from "./supervisor.mjs";
 import { island } from "../src/engine/testing.js";
 import { DEADLINE_REASON } from "../src/lib/votes.js";
 
@@ -116,6 +117,46 @@ await run("fault 3: a game test that fails", async () => {
   const r = await fixLoop({ dir: g.dir, state: STATE, seeds: SEEDS, model: f.model });
   check("test fails: fixed in one attempt and the checks are green", r.ok && r.fixes[0]?.attempts === 1, JSON.stringify(r.left));
 });
+
+await run("fault 3b: a failing game test the fixer gives up on (the night report must not list TAP comment lines as failures)", async () => {
+  const g = scratch("test-fails-left");
+  edit(g.dir, "rules/710.test.ts", (s) => s + '\ntest("710: injected, fails", () => { assert.equal(1, 2); });\n'); commit(g.dir, "inject: a failing test");
+  const f = fixer([{ result: { fixed: false, why: "it needs the platform" } }]);
+  const logs = [];
+  const r = await fixLoop({ dir: g.dir, state: STATE, seeds: SEEDS, model: f.model, attempts: 1, log: (e) => logs.push(e) });
+  const errs = [...r.found, ...r.left, ...logs.filter((e) => e.event === "problem")].map((x) => x.error);
+  check("tap lines: a failing test is still a problem the fixer is asked about", r.ok === false && r.left.length === 1 && r.left[0].kind === "check", JSON.stringify(r.left).slice(0, 400));
+  check("tap lines: no found/left/log error is a TAP comment line", errs.length >= 3 && errs.every((e) => !/^\s*#/.test(e)), JSON.stringify(errs));
+  check("tap lines: the error names what failed", /injected, fails|not ok|AssertionError|1 !== 2|Expected values/i.test(r.left[0]?.error), JSON.stringify(r.left[0]?.error));
+  const rep = reportText("g", 3, { closed: "the day closed", dry: { found: r.found, fixes: [], left: r.left }, verify: { live: true, items: [] } });
+  check("tap lines: the morning report lists no `# ...` line in Caught overnight or NOT fixed", !/^- .*: # /m.test(rep) && /## NOT fixed/.test(rep), rep.slice(0, 600));
+});
+
+// Night 11 (rickshaw-1, 2026-12): the check failed and the report said only "# duration_ms 11.803459", the last line of node's TAP summary. The tail below is that output's shape.
+const NIGHT_11_CHECK = `rickshaw-1 supervisor: the game's tests fail against this engine:
+== rules/208.test.ts
+TAP version 13
+# Subtest: 208: the newsletter
+not ok 1 - 208: the newsletter
+  ---
+  duration_ms: 0.5
+  type: 'test'
+  failureType: 'testCodeFailure'
+  error: 'effects.newsletter is not a function'
+  code: 'ERR_TEST_FAILURE'
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11.803459`;
+check("tap lines: errorSummary skips the TAP summary and names the failing test and its error", /newsletter/.test(SUP.errorSummary?.(NIGHT_11_CHECK)) && !/^#/.test(SUP.errorSummary?.(NIGHT_11_CHECK)), String(SUP.errorSummary?.(NIGHT_11_CHECK)));
+check("tap lines: two runs of the same failure give the same summary (the give-up key must not move with the timings)", SUP.errorSummary?.(NIGHT_11_CHECK) === SUP.errorSummary?.(NIGHT_11_CHECK.replace("11.803459", "13.170667")));
+check("tap lines: other errors keep their last line", SUP.errorSummary?.("x\nrule 208 (night) failed: effects.newsletter is not a function") === "rule 208 (night) failed: effects.newsletter is not a function" && SUP.errorSummary?.("only # comment lines\n# tests 1\n# duration_ms 3") !== "# duration_ms 3");
 
 await run("fault 4: a bundler lint failure (dynamic import in a test file)", async () => {
   const g = scratch("lint");

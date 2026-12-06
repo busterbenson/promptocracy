@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RESULT_FILE, changedPaths, discard, fence, git, modelCopy, runModel, sections, syncBack } from "./process-day.mjs";
 import { nightStateFor } from "./night-sim.mjs";
-import { simGuard } from "./supervisor.mjs";
+import { errorSummary, simGuard } from "./supervisor.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const clip = (s, n) => { s = String(s ?? ""); return s.length > n ? `${s.slice(0, n)}...` : s; };
@@ -195,7 +195,7 @@ export async function fixPlatform(opts, n, problem, log = () => {}) {
     }
     if (!what) return stop("not_fixed", last);
     const title = clip(`Night fix (${opts.slug}, night ${n}): ${what}`, 120);
-    git(["commit", "-q", "-m", `${title}\n\n${what}\n\nThe failure: ${clip(String(data.failure.error).trim().split("\n").pop(), 300)}\nChecked here: ${checks.out}; the game's checks and ${after.sim.seeds} simulated nights on the live board, on the patched platform.\n\nNight-Platform-Fix: ${p.rule ? `rule ${p.rule}` : "checks"}`], plat);
+    git(["commit", "-q", "-m", `${title}\n\n${what}\n\nThe failure: ${clip(errorSummary(data.failure.error), 300)}\nChecked here: ${checks.out}; the game's checks and ${after.sim.seeds} simulated nights on the live board, on the patched platform.\n\nNight-Platform-Fix: ${p.rule ? `rule ${p.rule}` : "checks"}`], plat);
     const sha = git(["rev-parse", "HEAD"], plat).trim(), branch = `night-fix/${opts.slug}-night-${n}-${sha.slice(0, 7)}`;
     const files = git(["diff", "--name-only", `${base}..HEAD`], plat).trim().split("\n");
     mkdirSync(opts.stateDir, { recursive: true });
