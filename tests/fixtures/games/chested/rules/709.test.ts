@@ -24,8 +24,12 @@ test("709.2: a chest can be shaken but a shake is always refused; another verb i
   assert.equal(ask("kick"), undefined);
 });
 test("709.1: the chest offers open and shake, and nothing else offers anything", () => {
-  assert.deepEqual(rule.structureVerbs!(board(), s5), ["open", "shake"]);
+  assert.deepEqual(rule.structureVerbs!(board(), s5), ["open", "shake", "polish"]);
   assert.equal(rule.structureVerbs!(board(), { ...s5, entry: "S2" }), undefined);
+});
+test("709.1: polishing is allowed next to the chest and grants 1 coin and keeps the chest", () => {
+  assert.equal(ask("polish", { me: { x: 2, y: 1 } }), null);
+  assert.deepEqual(rule.afterAction!(board(), { ref: "a" }, { kind: "structure_action", structure: 5, verb: "polish" }), [{ type: "grant", player: "a", entry: "I3", count: 1 }]);
 });
 test("709.1: opening removes the chest and gives 2 Gold coins; nothing for another action or verb", () => {
   assert.deepEqual(rule.afterAction!(board(), { ref: "a" }, { kind: "structure_action", structure: 5, verb: "open" }), [{ type: "remove", target: { structure: 5 } }, { type: "grant", player: "a", entry: "I3", count: 2 }]);

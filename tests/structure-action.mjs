@@ -87,7 +87,7 @@ try {
 
   console.log("what the day offers");
   const ay = (await youOf(ana)).structure_action, by = (await youOf(bo)).structure_action;
-  check("Ana (next to chest 1) is offered open (allowed, rule 709) and shake (refused with its reason)", J(ay[c1]?.map((c) => [c.verb, c.allowed, c.rule])) === J([["open", true, 709], ["shake", false, 709]]) && /stays shut/.test(ay[c1][1].reason ?? ""), J(ay));
+  check("Ana (next to chest 1) is offered open and polish (allowed, rule 709) and shake (refused with its reason)", J(ay[c1]?.map((c) => [c.verb, c.allowed, c.rule])) === J([["open", true, 709], ["shake", false, 709], ["polish", true, 709]]) && /stays shut/.test(ay[c1][1].reason ?? ""), J(ay));
   check("Bo (two tiles away) is offered open too, refused with 'You need to be next to the chest'", by[c1]?.[0].verb === "open" && by[c1][0].allowed === false && /next to the chest/.test(by[c1][0].reason), J(by));
   const vis = (await client(A).get("/chested/api/day")).data.you;
   check("a signed-out visitor has no you block, and the game with no rule for it answers null (default deny)", (vis === null || vis === undefined) && (await youOf(hal, "hunted")).structure_action === null, J([vis, (await youOf(hal, "hunted")).structure_action]));
@@ -112,12 +112,20 @@ try {
   const [r1, r2] = await Promise.all([act(cy, c2, "open"), act(dee, c2, "open")]);
   check("exactly one lands (200), the other is refused (409 or the chest gone), one line, 2 coins in total", [r1, r2].filter((r) => r.status === 200).length === 1 && [r1, r2].every((r) => r.status === 200 || r.status === 409) && lines().length === 2 && coins("Cy") + coins("Dee") === 2 && rows().find((r) => r.id === c2).gone_day === 3, J([r1.status, r2.status, coins("Cy"), coins("Dee"), lines().length]));
 
-  console.log("the day's gate");
+  console.log("a structure that stays: one tap is one action");
   d1(state, `INSERT INTO structures (game_id, entry_id, x, y, z, w, h, placed_day) VALUES ('${gid}', 'S1', ${x1 + 4}, ${y1}, 0, 1, 1, 1)`);
   const c3 = rows().at(-1).id; put("Bo", x1 + 3, y1);
+  const [p1, p2] = await Promise.all([act(bo, c3, "polish"), act(bo, c3, "polish")]);
+  const landed = [p1, p2].filter((r) => r.status === 200).length;
+  check("Bo polishes the chest twice at the same moment (a double tap): each request either lands (200: 1 coin, 1 History line) or is refused 409 as stale, never half: coins and lines both equal the number that landed, and the chest stays (the local server may run the two one after the other, so both can land; the guard is what stops a stale one)",
+    landed >= 1 && [p1, p2].every((r) => r.status === 200 || r.status === 409) && coins("Bo") === landed && lines().length === 2 + landed && rows().find((r) => r.id === c3).gone_day === null, J([p1.status, p2.status, coins("Bo"), lines().length]));
+  const p3 = await act(bo, c3, "polish");
+  check("a polish after those landed is a new action: 200, one more coin, one more line, the chest still stays (the guard counts what he did, it does not cap it)", p3.status === 200 && coins("Bo") === landed + 1 && lines().length === 3 + landed && rows().find((r) => r.id === c3).gone_day === null, J([p3.status, p3.data, coins("Bo")]));
+
+  console.log("the day's gate");
   const ended = await bo.post("/chested/api/end-turn", {});
   const late = await act(bo, c3, "open");
-  check("a player who has ended their turn is refused (the day's gate), and nothing is written", ended.status === 200 && late.status >= 400 && late.status < 500 && lines().length === 2 && coins("Bo") === 0, J([ended.status, late.status, late.data]));
+  check("a player who has ended their turn is refused (the day's gate), and nothing is written", ended.status === 200 && late.status >= 400 && late.status < 500 && lines().length === 3 + landed && coins("Bo") === landed + 1, J([ended.status, late.status, late.data]));
 } catch (e) {
   fail++;
   console.log("  FAIL  harness error:", e?.stack || e);

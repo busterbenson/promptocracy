@@ -270,7 +270,7 @@ that a move onto it would chart (rule 504.1) is already charted.
 ### 709 Treasure chest [m]
 **709.1** A living player standing next to a Treasure Chest (W14), or on it, can open it, without moving: the chest leaves the board and they get 2 Gold coins (W13).
 
-**709.2** A Treasure Chest can also be shaken, but a shaken chest stays shut: shaking is never allowed.
+**709.2** A Treasure Chest can also be polished by a player who could open it: they get 1 Gold coin and the chest stays. It can be shaken too, but a shaken chest stays shut: shaking is never allowed.
 
 ## 800. The workshop
 
