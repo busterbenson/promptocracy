@@ -17,8 +17,10 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
 
   /** @rule 702.1 */
   function set(panel) {
-    S.panel = panel && panel.panel === "inventory-bar" ? panel : null;
-    S.order = S.panel && Array.isArray(S.panel.order) ? S.panel.order : [];
+    const next = panel && panel.panel === "inventory-bar" ? panel : null;
+    // The page draws the bar again without reading /api/panels (after a drag, a give, a use): the order the player just saved is kept; a new read of the panel brings the saved one.
+    if (next !== S.panel) S.order = next && Array.isArray(next.order) ? next.order : [];
+    S.panel = next;
     if (!S.panel) S.open = null;
   }
   const slots = () => orderItems(held(), S.order);
@@ -50,7 +52,7 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
     const row = list.length
       ? `<ul class="invrow" role="list" aria-label="${esc(S.panel.entry && S.panel.entry.name || "Inventory bar")}">${list.map((it) => {
         const can = actions(it.entry).length > 0;
-        return `<li data-entry="${esc(it.entry)}"><button type="button" class="invslot${S.open === it.entry ? " open" : ""}" data-slot="${esc(it.entry)}" aria-label="${esc(it.name)}${it.count > 1 ? ` ×${esc(it.count)}` : ""}"${can ? ` aria-expanded="${S.open === it.entry}"` : ' aria-disabled="true"'}>${face(it)}${it.count > 1 ? `<span class="xn">×${esc(it.count)}</span>` : ""}</button></li>`;
+        return `<li data-held="${esc(it.entry)}"><button type="button" class="invslot${S.open === it.entry ? " open" : ""}" data-slot="${esc(it.entry)}" aria-label="${esc(it.name)}${it.count > 1 ? ` ×${esc(it.count)}` : ""}"${can ? ` aria-expanded="${S.open === it.entry}"` : ' aria-disabled="true"'}>${face(it)}${it.count > 1 ? `<span class="xn">×${esc(it.count)}</span>` : ""}</button></li>`;
       }).join("")}</ul>`
       : `<p class="invempty">Nothing held</p>`;
     return `<section class="invbar" data-panel="inventory-bar" aria-label="${esc(S.panel.entry && S.panel.entry.name || "Inventory bar")}">${row}${pickerHTML()}</section>`;
@@ -66,10 +68,11 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
 
   /** Save the order the slots are in now: the whole list, as the DOM shows it. @rule 702.1 */
   async function save(root) {
-    const shown = [...root.querySelectorAll(".invrow li")].map((li) => li.dataset.entry);
+    const shown = [...root.querySelectorAll(".invrow li")].map((li) => li.dataset.held);
+    const before = S.order;
     S.order = savedOrder(shown, S.order);
     const r = await api("/api/item-order", { order: S.order });
-    if (!r.ok) { S.err = (r.data && r.data.error) || "Could not save that order."; S.open = shown[0] || null; }
+    if (!r.ok) { S.order = before; S.err = (r.data && r.data.error) || "Could not save that order."; S.open = shown[0] || null; }
   }
 
   /** @rule 702.1 */

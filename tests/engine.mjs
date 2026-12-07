@@ -1131,6 +1131,15 @@ console.log("heal, today (rules 601.1, 601.4, 609.2; capabilities heal, today)")
   check("sitePanels: a panel with a throwing getter costs only itself; the same rule's other panel and every other rule's panels still come (a list with a hole is a problem too)",
     (() => { const bad = card(); Object.defineProperty(bad, "panel", { get() { throw new Error("getter"); } }); const r = ask([mk(711, { sitePanels: () => [bad, card()] }), mk(712, { sitePanels: () => [{ panel: "day-info-card", entry: "F1", emoji: "x", era: null, day: null }] })]);
       return r.panels.length === 1 && r.panels[0].rule === 711 && r.problems.length === 1 && /getter/.test(r.problems[0].message) && ask([mk(711, { sitePanels: () => [, card()] })]).problems.length === 1; })());
+  const bar = (o = {}) => ({ panel: "inventory-bar", entry: "F2", ...o });
+  const feat2 = [...feat, { id: "F2", kind: "feature", name: "Inventory Bar", madeBy: "W20", attrs: {} }];
+  const askBar = (hook) => ask([mk(711, { sitePanels: hook })], ctx({ catalog: feat2 }));
+  check("sitePanels: the inventory-bar panel has no data (a field a rule adds is dropped), carries the rule that turned it on, and comes with the Day Info Card side by side",
+    J(askBar(() => [bar({ emoji: "x", items: ["I1"] })]).panels) === J([{ panel: "inventory-bar", entry: "F2", rule: 711 }])
+    && J(askBar(() => [bar(), card()]).panels.map((p) => p.panel)) === J(["inventory-bar", "day-info-card"]));
+  check("sitePanels: the inventory-bar panel's entry must be a feature of the catalog (an item or an unknown entry is refused with the rule's number), and a panel kind the site can't draw is still refused",
+    [askBar(() => [bar({ entry: "I1" })]), askBar(() => [bar({ entry: "F9" })]), askBar(() => [bar({ entry: undefined })]), askBar(() => [{ panel: "inventory-bars", entry: "F2" }])].every((r) => r.panels.length === 0 && r.problems.length === 1 && r.problems[0].rule === 711)
+    && /not a feature/.test(askBar(() => [bar({ entry: "I1" })]).problems[0].message) && /has no panel called/.test(askBar(() => [{ panel: "inventory-bars", entry: "F2" }]).problems[0].message));
   check("moonRules: the rules that answer moonCondition, in rule order, true or false; undefined and null are not moon rules; a rule that throws or answers a non-boolean is a problem and left out",
     (() => { const r = rs(mk(740, { moonCondition: () => true }), mk(720, { moonCondition: () => false }), mk(730, { moonCondition: () => undefined }), mk(750, { moonCondition: () => { throw new Error("no moon"); } }), mk(760, { moonCondition: () => "yes" })).moonRules(ctx());
       return J(r.rules) === J([{ rule: 720, active: false }, { rule: 740, active: true }]) && r.problems.map((x) => x.rule).join() === "750,760"; })());
