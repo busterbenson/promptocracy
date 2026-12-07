@@ -1014,7 +1014,8 @@ button[aria-busy="true"]::after{content:"";display:inline-block;box-sizing:borde
 .panelcard .pc-main{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .panelcard .pc-emoji{font-size:1.5rem;line-height:1}
 .panelcard .pc-era,.panelcard .pc-day{font-family:var(--font-mono);font-size:.78rem;font-weight:700}
-.panelcard .pc-rules{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.panelcard .pc-rules{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.panelcard .pc-rules>*{flex:none}
 .panelcard .pc-l{font-family:var(--font-mono);font-size:.62rem;color:var(--ink-muted)}
 .panelcard .rpill{min-height:26px}
 .playtop.collapsed .paneltop{display:none}
