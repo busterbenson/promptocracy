@@ -12,7 +12,7 @@ export const NIGHT_LINES_MAX = 150;
 /**
  * The public History lines of each given night, oldest first (the order the night wrote them): the `events` of that day's night phase, which are the lines /api/game already serves to anyone, and the moderator's
  * notices of that day (`moderator_notice`, one plain sentence for what no vote made, rule 107.2). The moderator's notice route writes a notice in the DAY phase of the day it was posted, so a night-only read never showed it;
- * those come first (they were said before the night), then the night's own lines in the night's order. No other day-phase line is History's. Text only, no player id, no time. Keyed by the day whose night it was;
+ * those come first (a notice posted while the night runs is also written to that day's day phase, so it too sits ahead of the night's lines), then the night's own lines in the night's order. No other day-phase line is History's. Text only, no player id, no time. Keyed by the day whose night it was;
  * a day with none has no entry. @rule 104.4, 107.2
  */
 export async function nightLines(env: Env, game: any, days: number[]): Promise<Map<number, string[]>> {
