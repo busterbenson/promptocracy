@@ -79,5 +79,5 @@ export default {
   /** @rule 701.5 */
   ctxData: (o) => ({ structures: (o.structures ?? []).map((s) => ({ id: s.id, entry: s.entry, x: s.x, y: s.y, z: s.z ?? 0, w: s.w, h: s.h, variant: Number.isInteger(s.variant) ? s.variant : null })) }),
   /** How many saved drawings the entry has, so a rule can choose one: Math.floor(ctx.rng() * entry.drawings). @rule 701.1 */
-  catalogEntry: (e) => ({ drawings: Number.isInteger(e.drawings) ? e.drawings : 0 }),
+  catalogEntry: (e) => ({ drawings: Number.isInteger(e.drawings) ? e.drawings : Array.isArray(e.art?.saved) ? e.art.saved.length : 0 }),   // a raw catalog.json entry (a rule test's makeCtx, the proposal check) carries art.saved, the Worker's adds drawings
 };

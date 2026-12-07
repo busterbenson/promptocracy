@@ -38,6 +38,8 @@ try {
   check("a structure the code inserts without the column starts with no variant", sql("SELECT variant FROM structures WHERE entry_id = 'S3'")[0].variant === null);
   for (const v of [0, 19]) { sql(`UPDATE structures SET variant = ${v} WHERE entry_id = 'S1'`); check(`variant ${v} is accepted`, sql("SELECT variant FROM structures WHERE entry_id = 'S1'")[0].variant === v); }
   for (const v of [-1, 20]) { let refused = false; try { sql(`UPDATE structures SET variant = ${v} WHERE entry_id = 'S1'`); } catch { refused = true; } check(`variant ${v} is refused`, refused && sql("SELECT variant FROM structures WHERE entry_id = 'S1'")[0].variant === 19); }
+  let insRefused = false; try { sql("INSERT INTO structures (game_id, entry_id, x, y, z, w, h, variant, placed_day) VALUES ('g1','S4',6,6,0,1,1,20,3)"); } catch { insRefused = true; }
+  check("an INSERT with variant 20 is refused too", insRefused);
   check("the foreign keys are intact", sql("PRAGMA foreign_key_check").length === 0);
 } catch (e) { fail++; console.log("  FAIL  harness error:", e?.stack || e); }
 console.log(`\n${pass} passed, ${fail} failed`);

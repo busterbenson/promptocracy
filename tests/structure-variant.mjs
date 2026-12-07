@@ -35,6 +35,7 @@ console.log("the engine: place with a variant");
   };
   const ok = runWith(2);
   check("ctx.catalog carries drawings (3 for S1, 0 for an entry that has none)", makeContext({ day: 1, now: "x", settings: getSettings({}), catalog, tiles: grid, players: [], creatures: [], rng: () => 0 }).catalog.map((e) => e.drawings).join() === "3,0");
+  check("a raw catalog.json entry (art.saved, no drawings: what makeCtx and the proposal check pass) counts its saved drawings", makeContext({ day: 1, now: "x", settings: getSettings({}), catalog: [{ id: "S1", kind: "structure", name: "Dice", attrs: {}, art: { saved: [{ key: "a" }, { key: "b" }], default: "a" } }], tiles: grid, players: [], creatures: [], rng: () => 0 }).catalog[0].drawings === 2);
   check("a later rule sees the structure with its variant (2) in ctx.structures", ok.seen?.structures.length === 1 && ok.seen.structures[0].variant === 2, J(ok.seen?.structures));
   check("the place op carries the variant for the host to write", ok.res?.ops.filter((o) => o.op === "place").map((o) => o.variant).join() === "2", J(ok.res?.ops));
   const none = runWith(undefined);
