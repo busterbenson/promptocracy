@@ -42,7 +42,10 @@ export const RESULT_FILE = "MODERATOR-RESULT.json";
 export const MAX_FIXES = 2;
 export const MODEL_RETRIES = 2, RETRY_MIN_LEFT_MS = 5 * 60_000; // a proposal the moderator itself failed on (applyOne threw) is tried again this often, while this much of the night is left
 export const CLAIM_MARGIN_MIN = 5; // stop applying this long before the deadline, so the claim lands in time
-export const MAX_ROUNDS = 3; // the claims one watched night makes at most: the rule changes, then the builds of what its payments paid after the points (src/lib/day.ts payAfterPoints)
+// The claims one watched night makes at most: the rule changes, then a round of builds each time the site's payments paid something new (src/lib/day.ts
+// payAfterPoints; Buster, 2026-12-06: "even if it requires multiple loops of building"). The site decides how many: it opens a round only with something
+// newly paid and SECOND_ROUND_MIN minutes before 3:00 am. This is only a backstop against a site that keeps giving the night back.
+export const MAX_ROUNDS = 12;
 export const STALE_LOCK_MIN = 240; // a main run holds the lock from the count to the deploy (a few hours); it touches it while it waits
 export const COUNT_WAIT_MIN = 15; // the main run waits this long for the Worker's cron to count the day
 export const COUNT_POLL_MS = 30_000, WATCH_POLL_MS = 45_000, DEPLOY_CRON_SLACK_MIN = 5;
@@ -1704,7 +1707,8 @@ async function afterPass(opts, lock, r, waits) {
       if (w.job?.deploy_live) await postHeldRulings(opts, fetchImpl);
       if (!w.job) break;
       // The night came back to the moderator after its deploy went live: the night's payments paid tickets with the points it gave, to be built tonight
-      // (src/lib/day.ts payAfterPoints; Buster, 2026-12-06). One more pass builds and claims them (tag day-N.K), and this watches that deploy too.
+      // (src/lib/day.ts payAfterPoints; Buster, 2026-12-06). One more pass builds and claims them (tag day-N.K, K one more each round), and this watches that
+      // deploy too; the site may give the night back again after it, while its payments pay something new.
       if (w.job.status === "processing") { again = true; break; }
       const until = Date.parse(w.job.deploy_deadline_at);
       if (Number.isFinite(until) ? now() > until + DEPLOY_CRON_SLACK_MIN * 60_000 : polls >= 120) break;

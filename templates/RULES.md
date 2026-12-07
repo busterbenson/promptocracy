@@ -195,7 +195,7 @@ midnight in the old zone.
 
 **402.2** The first player to reach 100 points wins the Era. [setting: eras.points_to_win] If several players reach it on the same night, the first one given the points wins (401.1, 107.2).
 
-**402.3** When a player wins the Era (402.2), the Era ends that night. Everyone's points go back to 0, and the next Era starts the next day. The Era's final scores stay in the history. The winner is the Champion until someone else wins an Era. The Champion names the next Era.
+**402.3** Whether a player wins the Era (402.2) is decided once each night, on everyone's points after everything else the night does (803.2). When a player wins, the Era ends that night. Everyone's points go back to 0, and the next Era starts the next day. The Era's final scores stay in the history. The winner is the Champion until someone else wins an Era. The Champion names the next Era.
 
 **402.4** Once in each Era, the Champion can make one change of their own. It can change any rule a proposal can change, one with a unanimous mark included. It goes on the ballot like any proposal (104.3), except as 103.2 and 104.3 say. It takes effect unless every other player who may vote (104.2) votes against it. Not voting doesn't count as against. If there is no such player, it takes effect. A change that is withdrawn or not applied (107.7) doesn't count.
 
@@ -342,7 +342,7 @@ that a move onto it would chart (rule 504.1) is already charted.
 ### 803 The queue [m]
 **803.1** A commission joins the workshop's queue when it is paid for, in the order paid.
 
-**803.2** Each night, once the proposals that change rules are applied (107.2) and their points given (401.1), every commission waiting as Ready is paid if it can be (801.4): the ones that passed that night first, then the oldest first. Then the moderator builds the commissions in the queue, in queue order, the ones paid that night included, as far as the night's time allows. Its nights (801.7) are an estimate: a commission can be done sooner, and one the night has no time for waits for the next night.
+**803.2** Each night, once the proposals that change rules are applied (107.2) and the night's points are given (401.1, and by any rule that gives points at night), every commission waiting as Ready is paid if it can be (801.4): the ones that passed that night first, then the oldest first. Then the moderator builds the commissions in the queue, in queue order, the ones paid that night included, as far as the night's time allows. When that building lets the night pay for more, it pays and builds again, until nothing more can be paid or the night has no time left (107.6). Its nights (801.7) are an estimate: a commission can be done sooner, and one the night has no time for waits for the next night.
 
 **803.3** Building a commission adds the entries it makes to the catalog, with the drawing its requester picked, and writes the rules it makes, with their code and tests (107.4). An entry it only uses adds nothing. They go live together that night (107.8), and the commission is Done.
 

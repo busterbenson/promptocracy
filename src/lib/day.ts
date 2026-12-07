@@ -11,13 +11,15 @@
 //   0. a playing game with no day yet gets day 1 (game start)
 //   1. freeze: day N past its end -> locked, the game locked
 //   2. the night's steps, in order (NIGHT_STEPS): count the ballot (rule 104.5), then wait for the moderator to apply
-//      what passed, until 3:00 am (rule 107.6), then pay the Ready tickets with the points the night gave (and, when that
-//      paid any, wait for the moderator again to build them the same night), then the board. A step may say "wait" (the lock stays, nothing is wrong) or throw (the
+//      what passed, until 3:00 am (rule 107.6), then the board (once a night, so its points count tonight), then pay the Ready
+//      tickets with the points the night gave (and, when that paid any, wait for the moderator again to build them the same
+//      night, then pay again: the night loops until a payment pass pays nothing new or it is too late for another round).
+//      A step may say "wait" (the lock stays, nothing is wrong) or throw (the
 //      lock stays, the failure is recorded and reported, and the next tick tries again: a failed night never unlocks
 //      by itself)
-//   3. finalize: day N done (or timed_out, when the deadline ended it), day N+1 open with its electorate and ballot,
-//      the game unlocked, in one batch
-import { NEXT_NIGHT_SEQ, bundleFor, enactStatements, nightBoardStatements, refusedActions } from "../engine/host";
+//   3. finalize: the Era's win decided on the night's final scores (rule 402.2), day N done (or timed_out, when the deadline
+//      ended it), day N+1 open with its electorate and ballot, the game unlocked, in one batch
+import { NEXT_NIGHT_SEQ, bundleFor, closeEraStatements, enactStatements, nightBoardStatements, refusedActions } from "../engine/host";
 import { getSettings, validTimeZone } from "./settings.js";
 import { nightDecided, nightDecidedBinds, nightPending } from "./carry.js";
 import { Env, nowIso } from "./util";
@@ -451,21 +453,22 @@ export async function nightBoard(env: Env, game: any, day: DayRow, nowMs: number
 }
 
 // The night's payments (rules 801.4, 803.1, 803.2; Buster, 2026-12-06: "the game engine should build items after the night's points are allocated
-// or else that increases the time things take by a whole day"). After the moderator's step, so the night's rule changes and actions are live and
-// their points given (401.1, 103.8), and before the board: every Ready ticket not on hold (801.9) is paid if its requester can pay it all now,
+// or else that increases the time things take by a whole day", and 16:49: "make all points land and pay on the night ... even if it requires multiple
+// loops of building"). After the moderator's step and the board, so the night's rule changes and actions are live, their points given (401.1, 103.8),
+// and the board's points too (401.2 and every other night rule): every Ready ticket not on hold (801.9) is paid if its requester can pay it all now,
 // tonight's approvals first, then the others oldest pass first (readyIds), each against the points left after the one before it. In a game whose
-// rules have 803.2, at least SECOND_ROUND_MIN minutes before the 3:00 am deadline (107.6), what was paid goes Building and the night goes back to the moderator (processing) to
-// build it, the same night: the moderator's step then waits for that claim and its deploy as for the first, and this step runs again after it,
-// paying nothing new (no points were given in between) and so ending the night. Later than that a ticket paid here stays Approved, in the
-// queue, and goes Building at the next count. Once a night: nothing here runs after the board (days.board_at), and every write is guarded by
-// the stored state (Ready, Approved, paid_at), so a second run pays nothing twice.
+// rules have 803.2, at least SECOND_ROUND_MIN minutes before the 3:00 am deadline (107.6), what was paid goes Building and the night goes back to the
+// moderator (processing) for one more round of builds (claimed as day-N.K): the moderator's step then waits for that claim and its deploy as for the
+// first, and this step runs again after it. The night loops so until a pass pays nothing new (no ticket goes Building: the night goes on to its close)
+// or the next round would start inside SECOND_ROUND_MIN; then a ticket paid here stays Approved, in the queue, and goes Building at the next count.
+// Every write is guarded by the stored state (Ready, Approved, paid_at, the night still open), so a second or overlapping run pays nothing twice.
 /** @rule 107.6, 801.4, 801.9, 803.1, 803.2 */
 export async function payAfterPoints(env: Env, game: any, day: DayRow, nowMs: number): Promise<StepResult> {
-  const fresh: any = await env.DB.prepare("SELECT status, board_at, deadline_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, day.n).first();
-  if (!fresh || fresh.board_at || !["locked", "processing", "deploying"].includes(fresh.status)) return "done";
+  const fresh: any = await env.DB.prepare("SELECT status, deadline_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, day.n).first();
+  if (!fresh || !["locked", "processing", "deploying"].includes(fresh.status)) return "done";
   const g: any = await env.DB.prepare("SELECT status FROM games WHERE id = ?").bind(game.id).first();
   if (g?.status !== "playing") return "done";
-  const open = "status IN ('locked', 'processing', 'deploying') AND board_at IS NULL";
+  const open = "status IN ('locked', 'processing', 'deploying')";
   const guard = { sql: ` AND EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND ${open})`, binds: [game.id, day.n] };
   const now = nowIso(nowMs);
   const ready = await readyIds(env.DB, game.id, day.n);
@@ -481,8 +484,8 @@ export async function payAfterPoints(env: Env, game: any, day: DayRow, nowMs: nu
     ).bind(nowIso(deadline), game.id, day.n, game.id, day.n));
   }
   if (stmts.length) await env.DB.batch(stmts);
-  // Read back what is stored, whatever this run started: an overlapping run may have opened round two already, and the moderator may have
-  // claimed it (deploying). While a build still owes tonight's outcome (claimed or not), the board waits for it (Codex P2 on #247).
+  // Read back what is stored, whatever this run started: an overlapping run may have opened the next round already, and the moderator may have
+  // claimed it (deploying). While a build still owes tonight's outcome (claimed or not), the night waits for it (Codex P2 on #247).
   const after: any = await env.DB.prepare("SELECT status, deadline_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, day.n).first();
   if ((after?.status === "processing" || after?.status === "deploying") && builderOn(game) && (await owedCount(env.DB, game.id, day.n)) > 0) { day.status = after.status; day.deadline_at = after.deadline_at; return "wait"; }
   return "done";
@@ -491,8 +494,9 @@ export async function payAfterPoints(env: Env, game: any, day: DayRow, nowMs: nu
 export const NIGHT_STEPS: NightStep[] = [
   { name: "the count", run: countBallot },
   { name: "the moderator", run: awaitModerator },
-  { name: "the payments", run: payAfterPoints },
+  // The board runs once a night (days.board_at), after the first round is live and before the first payments, so its points pay tonight (401.2).
   { name: "the board", run: nightBoard },
+  { name: "the payments", run: payAfterPoints },
   { name: "the notices", run: async (env, game, day, nowMs) => { await announceOutcomes(env, game, day.n, nowMs); return "done"; } },
 ];
 
@@ -569,11 +573,20 @@ export async function processDay(env: Env, game: any, day: DayRow, nowMs: number
   }
 }
 
+// Every player's score, as one string (id:score, by id): the night closes only on the scores its Era check read (finalizeDay). Binds: game id.
+/** @rule 402.2 */
+const SCORES_SQL = "(SELECT COALESCE(group_concat(k, ','), '') FROM (SELECT id || ':' || score AS k FROM players WHERE game_id = ? ORDER BY id))";
+
 // Day N done (or timed_out) and day N+1 open, in one batch. Day N+1 starts where day N ended and ends at the next
 // midnight after that, or after now when the night ran past a whole day, so a day never ends before it starts. Its
 // electorate is the players now (rule 104.2), and the proposals confirmed on day N are its ballot (rule 103.2), each with
 // the votes it needs of that electorate, from the mark fixed when it was confirmed (rule 105.4).
-/** @rule 103.2, 104.2, 105.4, 107.1, 203.1, 402.4, 803.2 */
+// The Era's win (rules 402.2, 402.3) is decided here, ONCE a night, after everything else the night did (Buster, 2026-12-06: "make the era end only at
+// the end of all the night's actions"): on the night's final scores, after every round's points and payments (points paid no longer count, 801.4), so a
+// win never resets the scores before tonight's payments and no later point of the night is lost to the reset. Its statements land only in the batch that
+// closes the day (guarded by "closed by this batch": status done or timed_out with this run's processed_at), and the close itself lands only on the scores
+// the check read (SCORES_SQL), so an overlapping run that changed a score in between leaves the day for the next tick to decide again.
+/** @rule 103.2, 104.2, 105.4, 107.1, 203.1, 402.2, 402.3, 402.4, 803.2 */
 export async function finalizeDay(env: Env, game: any, day: DayRow, nowMs: number, end: "done" | "timed_out" = "done") {
   const tz = timeZoneOf(game);
   const ended = Date.parse(day.ends_at);
@@ -582,11 +595,19 @@ export async function finalizeDay(env: Env, game: any, day: DayRow, nowMs: numbe
   const DONE = "status IN ('done', 'timed_out')";
   // A day whose builds still owe their outcome stays open to the night (rule 803.2).
   const builder = builderOn(game);
+  const scores: any = await env.DB.prepare(`SELECT ${SCORES_SQL} AS s`).bind(game.id).first();
+  const d: any = await env.DB.prepare("SELECT deadline_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, day.n).first();
+  const deadline = Date.parse(d?.deadline_at || "") || deadlineAfter(tz, ended);
+  const closedNow = { sql: `EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND ${DONE} AND processed_at = ?)`, binds: [game.id, day.n, now] };
+  const era = await closeEraStatements(env, game, day.n, nowMs, closedNow, { retry: nowMs < deployDeadline(deadline) });
   await env.DB.batch([
     env.DB.prepare(
       `UPDATE days SET status = ?, processed_at = ?, last_error = NULL WHERE game_id = ? AND n = ? AND status IN ('locked', 'processing', 'deploying')
-         AND NOT EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND ((day_ballot = ? AND status = 'on_ballot') OR (${nightPending()})))${builder ? ` AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.game_id = ? AND ${OWES_SQL})` : ""}`,
-    ).bind(end, now, game.id, day.n, game.id, day.n, day.n, ...(builder ? [game.id, day.n] : [])),
+         AND NOT EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND ((day_ballot = ? AND status = 'on_ballot') OR (${nightPending()})))${builder ? ` AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.game_id = ? AND ${OWES_SQL})` : ""}
+         AND ${SCORES_SQL} = ?`,
+    ).bind(end, now, game.id, day.n, game.id, day.n, day.n, ...(builder ? [game.id, day.n] : []), game.id, scores?.s ?? ""),
+    // The Era, if the night's final scores won it: after the close (its guard), before the next day opens.
+    ...era,
     env.DB.prepare(
       `INSERT OR IGNORE INTO days (game_id, n, starts_at, ends_at, status, electorate)
        SELECT ?, ?, ?, ?, 'open', (SELECT COUNT(*) FROM players p WHERE p.game_id = ? AND p.dead_day IS NULL)
