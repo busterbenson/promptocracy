@@ -328,6 +328,12 @@ that a move onto it would chart (rule 504.1) is already charted.
 ### 804 Discussion [m]
 **804.1** Anyone in the game can post in a ticket's discussion. Gremlin answers up to 20 of your posts a day [setting: gremlin.thread_replies_per_day].
 
+### 711 The Day Info Card [m]
+**711.1** A signed-in player sees the Day Info Card floating at the top left of the board, showing a moon emoji, the Era number (402.1), the day number (203.1) and the rules active because of the moon. The card is there while the Day Info Card (W22) is in the catalog.
+
+### 712 Even-day moon [m]
+**712.1** The moon is full on every even day (a TEST FIXTURE stand-in for the real moon); this rule is active because of the moon on those days.
+
 ## 900. Actions
 
 ### 901 Grant points [m]

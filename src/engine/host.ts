@@ -15,6 +15,7 @@ import { Env, nowIso, who } from "../lib/util";
 import { createBoard, runNight } from "./board-night.js";
 import { healGain, maxHearts } from "./capabilities/heal.js";
 import { eraEndedOf } from "./capabilities/era-ended.js";
+import { eraOf } from "./capabilities/era.js";
 import { finalGiven } from "./era-close.js";
 import { NO_RULE_USES } from "./capabilities/item-use.js";
 import { choosePlacements } from "./capabilities/placement.js";
@@ -239,10 +240,19 @@ export function lightContext(game: any, today?: Today, me?: PlayerRow) {
   return makeContext({ day: game.day || null, now: nowIso(), settings: gameSettings(game), turn: turnOf(game, today), players: me ? playersOf([me]) : [], catalog: catalogOf(game) });
 }
 
+/** The Era being played now as ctx.era carries it (capability era), or null before day 1: the open eras row and the player ref of the latest Champion. @rule 402.1 */
+export async function loadEra(env: Env, gameId: string) {
+  const row: any = await env.DB.prepare(
+    `SELECT e.n, e.name, e.started_day, (SELECT c.champion_id FROM eras c WHERE c.game_id = e.game_id AND c.ended_day IS NOT NULL ORDER BY c.n DESC LIMIT 1) AS champion_id
+     FROM eras e WHERE e.game_id = ? AND e.ended_day IS NULL`,
+  ).bind(gameId).first();
+  return eraOf(row, row?.champion_id);
+}
+
 // The full context for a move or a spawn: the settings, every piece and every charted tile.
 /** @rule 501 */
 export async function boardContext(env: Env, game: any, today?: Today) {
-  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily, book, visits] = await Promise.all([
+  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily, book, visits, era] = await Promise.all([
     loadTiles(env, game.id),
     env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all(),
     loadCreatures(env, game.id),
@@ -254,10 +264,11 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     loadToday(env, game.id, game.day || null),
     loadSpellbook(env, game.id, game.day || null, hasSpellbook(game)),
     usesVisits(game) ? loadVisits(env, game.id) : Promise.resolve([]),
+    loadEra(env, game.id),
   ]);
   const acquired = await loadAcquired(env, game.id, held);
   return makeContext({
-    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, acquired), leftToday, today: daily, visits, ...book,
+    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, acquired), leftToday, today: daily, visits, era, ...book,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: rngOf(env, game, "board"), biteRules: biteRulesOf(game),
   });
@@ -991,6 +1002,23 @@ export function creatureDrawings(game: any, ctx: any): Record<number, string> {
   return out;
 }
 
+/** Does the game have any rule that answers sitePanels (rule 702.1)? The panels route asks the rules only then. @rule 702.1 */
+export const hasSitePanels = (game: any): boolean => rulesFor(game).implementers("sitePanels").length > 0;
+
+/**
+ * The panels `viewer` (a player ref) sees now (rule 702.1; capability site-panels): the game's sitePanels hook answers, each checked against the catalog. Never throws: a rule that throws or
+ * answers a panel the site can't draw is logged with its number and left out, so the page still loads without that panel. @rule 702.1
+ */
+export function sitePanelsOf(game: any, ctx: any, viewer: { ref: string }): any[] {
+  const rules = rulesFor(game);
+  if (!rules.implementers("sitePanels").length) return [];
+  try {
+    const r = rules.sitePanels(ctx, viewer);
+    for (const p of r.problems) console.error(`rule ${p.rule} (sitePanels) refused: ${p.message}`);
+    return r.panels;
+  } catch (e: any) { console.error(e?.message || e); return []; }
+}
+
 /**
  * Everything night n's board is built from, read once: tonight's enacted proposals, the players, creatures and structures, the tiles, the spellbook, the Era this night's count
  * closed (402.3, capability era-ended), what every player did on the day that is ending ("today" to the night's rules: ctx.leftToday, ctx.today, 504.2, 704.1), the creature rows
@@ -1014,7 +1042,8 @@ export async function nightInputs(env: Env, game: any, n: number, nowMs: number)
   const rows = await loadCreatures(env, game.id);
   const granted = await loadOnceGrants(env, game.id);
   const visits = usesVisits(game) ? await loadVisits(env, game.id) : [];
-  return { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, visits, rows, granted };
+  const era = await loadEra(env, game.id);   // the Era in play as the night's rules run (ctx.era); the one that ends tonight is decided after them (402.3)
+  return { applied, ctx, nextId, tileRows, book, eraEnded, era, leftToday, today, visits, rows, granted };
 }
 
 /**
@@ -1033,7 +1062,7 @@ export async function nightState(env: Env, game: any, n: number, nowMs: number) 
     structures: i.ctx.structures.map((o: any) => ({ ...o })),
     tiles: i.tileRows,
     requesters: Object.fromEntries(i.ctx.catalog.filter((e: any) => e.madeBy && e.requester).map((e: any) => [e.madeBy, e.requester])),
-    eraEnded: i.eraEnded, leftToday: i.leftToday, today: i.today, visits: i.visits, spells: i.book.spells, firstFinders: i.book.firstFinders, itemNames: i.book.itemNames,
+    eraEnded: i.eraEnded, era: i.era, leftToday: i.leftToday, today: i.today, visits: i.visits, spells: i.book.spells, firstFinders: i.book.firstFinders, itemNames: i.book.itemNames,
     granted: i.granted, applied: i.applied, nextCreatureId: i.nextId, hadEntries: had,
   };
 }
@@ -1049,10 +1078,10 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   if (!rules.implementers("night").length) return null;
   const done: any = await env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
   if (!done || done.board_at) return null;
-  const { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, visits, rows, granted } = await nightInputs(env, game, n, nowMs);
+  const { applied, ctx, nextId, tileRows, book, eraEnded, era, leftToday, today, visits, rows, granted } = await nightInputs(env, game, n, nowMs);
   const tiles = makeTiles(tileRows);
   const rng = rngOf(env, game, `night ${n}`), biteRules = biteRulesOf(game);
-  const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, eraEnded, leftToday, today, visits, firstFinders: book.firstFinders, itemNames: book.itemNames };
+  const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, eraEnded, era, leftToday, today, visits, firstFinders: book.firstFinders, itemNames: book.itemNames };
   const placed = await placeBuilt(env, game, n, makeContext({ ...base, players: ctx.players.map((p: any) => ({ ...p })), creatures: ctx.creatures, structures: ctx.structures }), nextId);
   const full = makeContext({ ...base, spells: book.spells, players: ctx.players.map((p: any) => ({ ...p })), creatures: [...ctx.creatures, ...placed.creatures],
     structures: [...ctx.structures, ...placed.structures], nextCreatureId: nextId + placed.creatures.length });

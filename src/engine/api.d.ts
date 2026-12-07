@@ -47,6 +47,8 @@ export type Ctx = {
   /** The days (oldest first) on which this player's piece moved onto this tile by its own move, once per move: every earlier day and today's earlier moves, not the move being checked, so a rule that counts this move adds 1 (capability visits; rule 504.2). A piece a rule moved is not a visit. */
   visitsTo(player: string, tile: { x: number; y: number; z?: number }): readonly number[];
   /** The Era that ended since the last night's rules ran (capability era-ended; rule 402.3): {era, name, champion (a player ref), day}, or null. An Era is decided as its night closes, after that night's rules ran, so the next night's rules see it from their first line. Read-only; null outside the night. */
+  /** The Era being played now (capability era; rule 402.1): {era, name, champion (the current Champion's player ref, or null while nobody has won an Era), startedDay}, or null before day 1. Read-only. */
+  era: { era: number; name: string | null; champion: string | null; startedDay: number | null } | null;
   eraEnded: { era: number; name: string | null; champion: string | null; day: number } | null;
   /** May this creature bite this player (rule 602.5)? Runs every rule's biteAllowed: false when one refuses. A creature or player may be given by id or ref. A biteAllowed handler must not call it. */
   mayBite(creature: Creature | number, player: Player | string): boolean;
@@ -200,6 +202,14 @@ export type Hooks = {
   /** Where a creature or structure that was just built goes (rule 701.5): a tile (a structure's lowest x and y), null (it is not placed) or undefined (no say). The lowest rule number that answers wins;
    *  when none does the engine places it at random on an unoccupied charted tile. Asked once, the night it is built. */
   placement?(ctx: Ctx, entry: CatalogEntry): Tile | null | undefined;
+  /** The panels of the site this signed-in player sees now (capability site-panels; rule 702.1): a list of {panel: "day-info-card", entry: <a feature entry id of the catalog>, emoji: string (1 to 8 characters), era: number | null,
+   *  day: number | null, rules?: number[] (up to 20 rule numbers, shown as rule pills)}, or undefined to say nothing. `info.moonRules` lists the rules that make the day's moon a condition ({rule, active}, from their moonCondition
+   *  hooks). Answered fresh on every request, never stored. A panel the site can't draw, an entry that is not a feature, or bad data is logged and left out; a handler that throws leaves its panels out and breaks nothing.
+   *  One panel of a kind is shown: the lowest rule number's. */
+  sitePanels?(ctx: Ctx, viewer: Actor, info: { moonRules: ReadonlyArray<{ rule: number; active: boolean }> }): ReadonlyArray<{ panel: "day-info-card"; entry: string; emoji: string; era: number | null; day: number | null; rules?: number[] }> | undefined;
+  /** Whether this rule makes the day's moon a condition and that condition holds today (capability site-panels; rule 702.1): true holds, false uses the moon but not today, undefined does not use the moon at all. Lets a rule
+   *  that shows "the rules active because of the moon" find them (sitePanels is given the list as info.moonRules). */
+  moonCondition?(ctx: Ctx): boolean | undefined;
   /** The id of the catalog entry whose drawing the board shows for this creature, or undefined for its own entry's (rule 701.1). The lowest rule number that answers wins. */
   creatureDrawing?(ctx: Ctx, creature: Creature): string | undefined;
   /** May this creature bite this player (rule 602.5)? null, or a refusal naming the rule. Asked through ctx.mayBite. */
