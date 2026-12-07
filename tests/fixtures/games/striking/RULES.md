@@ -334,6 +334,9 @@ that a move onto it would chart (rule 504.1) is already charted.
 ### 712 Even-day moon [m]
 **712.1** The moon is full on every even day (a TEST FIXTURE stand-in for the real moon); this rule is active because of the moon on those days.
 
+### 713 The Inventory Bar [m]
+**713.1** A signed-in player sees the Inventory Bar below the board, showing the items they hold in a sideways scrolling row they can reorder by dragging; clicking a usable item lets them pick an action, then a target, and only targets the item can be used on can be picked. The bar is there while the Inventory Bar (W20) is in the catalog.
+
 ## 900. Actions
 
 ### 901 Grant points [m]

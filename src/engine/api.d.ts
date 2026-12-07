@@ -202,11 +202,11 @@ export type Hooks = {
   /** Where a creature or structure that was just built goes (rule 701.5): a tile (a structure's lowest x and y), null (it is not placed) or undefined (no say). The lowest rule number that answers wins;
    *  when none does the engine places it at random on an unoccupied charted tile. Asked once, the night it is built. */
   placement?(ctx: Ctx, entry: CatalogEntry): Tile | null | undefined;
-  /** The panels of the site this signed-in player sees now (capability site-panels; rule 702.1): a list of {panel: "day-info-card", entry: <a feature entry id of the catalog>, emoji: string (1 to 8 characters), era: number | null,
+  /** The panels of the site this signed-in player sees now (capability site-panels; rule 702.1): a list of {panel: "inventory-bar", entry: <a feature entry id>} (the Inventory Bar: a sideways row below the board of the items the player holds, which they can reorder and use or give from; the site asks the give and use rules before offering a target) or {panel: "day-info-card", entry: <a feature entry id of the catalog>, emoji: string (1 to 8 characters), era: number | null,
    *  day: number | null, rules?: number[] (up to 20 rule numbers, shown as rule pills)}, or undefined to say nothing. `info.moonRules` lists the rules that make the day's moon a condition ({rule, active}, from their moonCondition
    *  hooks). Answered fresh on every request, never stored. A panel the site can't draw, an entry that is not a feature, or bad data is logged and left out; a handler that throws leaves its panels out and breaks nothing.
    *  One panel of a kind is shown: the lowest rule number's. */
-  sitePanels?(ctx: Ctx, viewer: Actor, info: { moonRules: ReadonlyArray<{ rule: number; active: boolean }> }): ReadonlyArray<{ panel: "day-info-card"; entry: string; emoji: string; era: number | null; day: number | null; rules?: number[] }> | undefined;
+  sitePanels?(ctx: Ctx, viewer: Actor, info: { moonRules: ReadonlyArray<{ rule: number; active: boolean }> }): ReadonlyArray<{ panel: "inventory-bar"; entry: string } | { panel: "day-info-card"; entry: string; emoji: string; era: number | null; day: number | null; rules?: number[] }> | undefined;
   /** Whether this rule makes the day's moon a condition and that condition holds today (capability site-panels; rule 702.1): true holds, false uses the moon but not today, undefined does not use the moon at all. Lets a rule
    *  that shows "the rules active because of the moon" find them (sitePanels is given the list as info.moonRules). */
   moonCondition?(ctx: Ctx): boolean | undefined;
