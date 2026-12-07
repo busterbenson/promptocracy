@@ -121,7 +121,7 @@ script runs them after you and tells you what failed.
    rule that reads `attr(entry, "size")` (to learn how many tiles a structure that is not on the board yet needs) is the first to need it and defines it
    itself: `export const attributes = [{ key: "size", type: "size", kinds: ["structure"], meaning: "How many tiles a structure covers: its width by its height." }]`.
    (A structure already on the board has its `w` and `h` in `ctx.structures`, which needs no attribute.) Hardcoding one structure's size instead
-   (night 13 did, for a 2 by 2) cannot serve a rule that picks among many. The check names exactly this line when the key is missing. This holds for an entry the proposal
+   (night 13 did, for a 2 by 2) cannot serve a rule that picks among many. The check names this line, once per key, at the last read of the key it finds missing. This holds for an entry the proposal
    appends to `catalog.json` too, and in the rule's tests.
 
 11. **Landing it (rule 107.10): a passed proposal is never sent back.** Its voted words always go into `RULES.md`, word for word. Then take the

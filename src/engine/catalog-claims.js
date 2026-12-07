@@ -37,7 +37,7 @@ function defineHint(key, required) {
 
 /** (b) How rule code reads an attribute. @rule 703.2 */
 function readProblems(registry, sources, required) {
-  const problems = [], told = new Set();   // the line that defines a key is given once per key: a long refusal is read from its tail
+  const problems = [], last = new Map();   // the line that defines a key is given once per key, on its LAST read: a refusal is read from its tail
   for (const [file, src] of Object.entries(sources)) {
     let calls;
     try { calls = attrCalls(src); } catch { problems.push(`${file} does not parse, so its attr() calls cannot be checked (703.2)`); continue; }
@@ -45,11 +45,11 @@ function readProblems(registry, sources, required) {
       if (c.problem) problems.push(`${file}:${c.line} ${c.problem} (703.2)`);
       else if (c.key === null) problems.push(`${file}:${c.line} attr() needs a literal key, like attr(entry, "speed"), so the check can see which attribute it reads (703.2)`);
       else if (!Object.hasOwn(registry, c.key)) {
-        problems.push(`${file}:${c.line} attr(..., "${c.key}") reads an attribute no rule defines (703.1)${told.has(c.key) ? "" : `; ${defineHint(c.key, required)}`}`);
-        told.add(c.key);
+        last.set(c.key, problems.push(`${file}:${c.line} attr(..., "${c.key}") reads an attribute no rule defines (703.1)`) - 1);
       }
     }
   }
+  for (const [key, at] of last) problems[at] += `; ${defineHint(key, required)}`;
   return problems;
 }
 
