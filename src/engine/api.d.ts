@@ -1,13 +1,17 @@
 // Types for "promptocracy/engine". Rule modules are erasable TypeScript: these types are for the editor and for
 // review; nothing here exists at run time except what api.js exports.
 /** `entry` is the tile's catalog tile entry id (701.1), or null for a blank tile. */
-export type Tile = { x: number; y: number; z: number; entry?: string | null };
+export type Tile = { x: number; y: number; z: number; entry?: string | null;
+  /** How many hills the tile has: a whole number 0 to 20 a rule charted it with, or null where the game has no count (every tile charted before, and tiles charted without one). On ctx.tiles.get(x, y, z) and ctx.tiles.list(); on a chart effect it sets the count of a NEWLY charted tile (capability tile-hills). */
+  hills?: number | null };
 export type Settings = Record<string, any>;
 export type Player = { ref: string; color: string; score: number; x: number; y: number; z: number; living: boolean; hearts: number; state: "living" | "dead" | "ghost"; deadDay: number | null;
   /** The catalog items they hold: entry id to how many (rule 704.1). {} when none. */
   items: Readonly<Record<string, number>>;
   /** The day each unit of each item they hold was acquired (a give, a pass or a grant brings it that day; 0 before the first day): entry id to a list of days, oldest first, one number per unit, the same length as items[entry] (rule 704.1; capability item-use). {} when none, and always {} in the turn guard's own board-less question. */
-  acquired: Readonly<Record<string, readonly number[]>> };
+  acquired: Readonly<Record<string, readonly number[]>>;
+  /** The game day that was being played when the player joined (the day ctx.day holds in their onJoin); 0 = before day 1 (setup); null where the game does not know (the turn guard's board-less question). Derived from joined_at and the days' start times (rule 512.4; capability join-day). */
+  joinedDay: number | null };
 export type Creature = { id: number; entry: string; x: number; y: number; z: number; hearts: number | null; resting: boolean;
   /** The catalog items it holds: entry id to how many (rule 704.1; capability creature-items). {} when it holds nothing. */
   items: Readonly<Record<string, number>> };
@@ -47,12 +51,16 @@ export type Ctx = {
   /** The days (oldest first) on which this player's piece moved onto this tile by its own move, once per move: every earlier day and today's earlier moves, not the move being checked, so a rule that counts this move adds 1 (capability visits; rule 504.2). A piece a rule moved is not a visit. */
   visitsTo(player: string, tile: { x: number; y: number; z?: number }): readonly number[];
   /** The Era that ended since the last night's rules ran (capability era-ended; rule 402.3): {era, name, champion (a player ref), day}, or null. An Era is decided as its night closes, after that night's rules ran, so the next night's rules see it from their first line. Read-only; null outside the night. */
+  /** The Era being played now (capability era; rule 402.1): {era, name, champion (the current Champion's player ref, or null while nobody has won an Era), startedDay}, or null before day 1. Read-only. */
+  era: { era: number; name: string | null; champion: string | null; startedDay: number | null } | null;
   eraEnded: { era: number; name: string | null; champion: string | null; day: number } | null;
   /** Items the board draws on this player's avatar (rule 701.1, capability avatar-marks): a list of catalog item ids, or undefined to say nothing. Every rule's answers are joined in rule order, repeats dropped, at most 3;
    *  an answer that is not a list of item entries is logged and ignored. Nothing is stored: answer from ctx (ctx.today is empty again when the next day begins). Asked of every player, for the public board. */
   avatarMarks?(ctx: Ctx, player: Player): string[] | undefined;
   /** May this creature bite this player (rule 602.5)? Runs every rule's biteAllowed: false when one refuses. A creature or player may be given by id or ref. A biteAllowed handler must not call it. */
   mayBite(creature: Creature | number, player: Player | string): boolean;
+  /** May this creature step onto this tile (rule 526.1)? Runs every rule's stepAllowed: false when one refuses. A creature may be given by id, or as an object (spread the creature with the x, y it would stand on after its earlier steps when planning more than one step). The night's board asks it for every step anyway; a stepping rule asks first to choose another tile. */
+  mayStep(creature: Creature | number, to: { x: number; y: number; z?: number }): boolean;
   /** The id the next creature to appear will get: step or rest it by this id later in the same night. */
   nextCreatureId: number;
   /** The game's catalog entries (rule 701). Read an attribute with attr(). */
@@ -203,10 +211,20 @@ export type Hooks = {
   /** Where a creature or structure that was just built goes (rule 701.5): a tile (a structure's lowest x and y), null (it is not placed) or undefined (no say). The lowest rule number that answers wins;
    *  when none does the engine places it at random on an unoccupied charted tile. Asked once, the night it is built. */
   placement?(ctx: Ctx, entry: CatalogEntry): Tile | null | undefined;
+  /** The panels of the site this signed-in player sees now (capability site-panels; rule 702.1): a list of {panel: "day-info-card", entry: <a feature entry id of the catalog>, emoji: string (1 to 8 characters), era: number | null,
+   *  day: number | null, rules?: number[] (up to 20 rule numbers, shown as rule pills)}, or undefined to say nothing. `info.moonRules` lists the rules that make the day's moon a condition ({rule, active}, from their moonCondition
+   *  hooks). Answered fresh on every request, never stored. A panel the site can't draw, an entry that is not a feature, or bad data is logged and left out; a handler that throws leaves its panels out and breaks nothing.
+   *  One panel of a kind is shown: the lowest rule number's. */
+  sitePanels?(ctx: Ctx, viewer: Actor, info: { moonRules: ReadonlyArray<{ rule: number; active: boolean }> }): ReadonlyArray<{ panel: "day-info-card"; entry: string; emoji: string; era: number | null; day: number | null; rules?: number[] }> | undefined;
+  /** Whether this rule makes the day's moon a condition and that condition holds today (capability site-panels; rule 702.1): true holds, false uses the moon but not today, undefined does not use the moon at all. Lets a rule
+   *  that shows "the rules active because of the moon" find them (sitePanels is given the list as info.moonRules). */
+  moonCondition?(ctx: Ctx): boolean | undefined;
   /** The id of the catalog entry whose drawing the board shows for this creature, or undefined for its own entry's (rule 701.1). The lowest rule number that answers wins. */
   creatureDrawing?(ctx: Ctx, creature: Creature): string | undefined;
   /** May this creature bite this player (rule 602.5)? null, or a refusal naming the rule. Asked through ctx.mayBite. */
   biteAllowed?(ctx: Ctx, creature: Creature, player: Player): Refusal | null;
+  /** May this creature step onto this tile at night (rule 526.1)? null, or a refusal naming the rule. Asked by the night's board for every creature step (a refused step is skipped and logged, the creature stays where it was) and through ctx.mayStep. A stepAllowed handler must not call it. */
+  stepAllowed?(ctx: Ctx, creature: Creature, to: { x: number; y: number; z: number }): Refusal | null;
   /** Once after the night's board, only when someone died; ctx is the board after the bites (rule 404). A game_over effect or null. At most one module. */
   ending?(ctx: Ctx, info: { died: string[] }): Effect | null;
 };
@@ -215,7 +233,7 @@ export type RuleModule = { rule: number } & Hooks;
 export function defineRule<T extends RuleModule>(mod: T): Readonly<T>;
 export function refuse(error: string, status?: 400 | 403 | 409 | 500): Refusal;
 export const effects: {
-  chart(tiles: Array<{ x: number; y: number; z?: number; entry?: string }>): Effect;
+  chart(tiles: Array<{ x: number; y: number; z?: number; entry?: string; hills?: number }>): Effect;
   points(player: string, delta: number, reason: string): Effect;
   log(template: string, args?: Record<string, unknown>): Effect;
   /** dayEnd only: this player wins the Era (rule 402): the Era ends, points reset, they are the Champion. */

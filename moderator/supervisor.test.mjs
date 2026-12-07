@@ -587,6 +587,14 @@ await run("exact state: a rule that fails only on what the public pages cannot s
   check("exact state: the evening dry run reads the exact state, finds rule 710 and fixes it", d.found.some((p) => p.rule === 710) && d.fixes.length === 1 && d.ok && d.sim.approx.length === 0, JSON.stringify({ found: d.found, left: d.left, approx: d.sim.approx }));
 });
 
+// The Era in play (ctx.era, capability era) is in the night simulation's state and reaches the rules it runs: a night rule that reads it must not fail the simulation the Worker would pass.
+await run("era: the night simulation gives a rule ctx.era", async () => {
+  const g = scratch("era");
+  edit(g.dir, "rules/710.ts", (s) => s.replace(GOOD_710, `    if (ctx.era.era !== 2) throw new Error("no Era 2 in ctx.era");   // INJECTED: fails when the simulation drops the Era\n${GOOD_710}`));
+  const sim = simNight({ gameDir: g.dir, state: { ...STATE, era: { era: 2, name: null, champion: null, startedDay: 1 }, hadEntries: [] }, seeds: SEEDS });
+  check("era: a night rule that reads ctx.era.era sees the Era the state carries (the simulation does not drop it)", !sim.fatal && sim.rules[710]?.failSeeds.length === 0, sim.fatal ?? JSON.stringify(sim.rules[710]?.fails?.[0]));
+});
+
 // Tonight's built entries are placed in the simulation as the night places them (rule 701.5), so a rule that meets the new creature is run against it.
 await run("built tonight: an entry built this day is on the simulated board", async () => {
   const g = scratch("built");

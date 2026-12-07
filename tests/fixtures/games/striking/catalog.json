@@ -40,5 +40,16 @@
     "flavor": {},
     "madeBy": "W5",
     "day": 0
-  }
+  },
+ {
+  "id": "F1",
+  "name": "Day Info Card",
+  "kind": "feature",
+  "attrs": {},
+  "flavor": {
+   "position": "top left of the board, floating"
+  },
+  "madeBy": "W22",
+  "day": 0
+ }
 ]

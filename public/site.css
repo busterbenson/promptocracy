@@ -119,6 +119,7 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 .loginbar{padding:14px 20px;border-bottom:1px solid var(--line);background:var(--surface);display:grid;gap:10px;max-width:520px}
 .banner{padding:10px 20px;border-bottom:1px solid var(--line);background:var(--accent-tint);font-size:.9rem}
 .playtop{display:grid;grid-template-columns:minmax(0,1fr) 270px;border-bottom:1.5px solid var(--ink);background:var(--sea)}
+.boardcol{position:relative}
 .board-wrap{position:relative;user-select:none;-webkit-user-select:none;touch-action:pan-y;height:420px;overflow:hidden;background:var(--sea)}
 /* the board itself only: each piece is a nested svg with its own size */
 .board-wrap>svg{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
@@ -1007,3 +1008,17 @@ button[aria-busy="true"]::after{content:"";display:inline-block;box-sizing:borde
 .emsw input:focus-visible+.track{outline:3px solid var(--accent);outline-offset:2px}
 .emsw input:disabled+.track{opacity:.5}
 @media (prefers-reduced-motion:reduce){.emsw .track,.emsw .track::after{transition:none}}
+
+/* the panels a rule turns on (rule 702.1): the Day Info Card floats over the top left of the board */
+.paneltop[hidden]{display:none}
+.panelcard{position:absolute;top:10px;left:10px;z-index:3;max-width:min(260px,calc(100% - 20px));display:grid;gap:6px;padding:7px 10px;background:var(--surface);color:var(--ink);border:1.5px solid var(--ink);border-radius:10px}
+.panelcard .pc-main{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.panelcard .pc-emoji{font-size:1.5rem;line-height:1}
+.panelcard .pc-era,.panelcard .pc-day{font-family:var(--font-mono);font-size:.78rem;font-weight:700}
+.panelcard .pc-rules{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+.panelcard .pc-rules>*{flex:none}
+.panelcard .pc-l{font-family:var(--font-mono);font-size:.62rem;color:var(--ink-muted)}
+.panelcard .rpill{min-height:26px}
+.playtop.collapsed .paneltop{display:none}
+@media (max-width:640px){.panelcard{top:8px;left:8px;padding:6px 8px;gap:4px}}
+@media (pointer:coarse){.panelcard .rpill{min-height:44px;min-width:44px}}

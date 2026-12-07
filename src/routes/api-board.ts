@@ -67,7 +67,7 @@ export const get = async ({ env, data }: Ctx) => {
     tiles: tiles.map((t) => {
       const e: any = t.entry ? entries.get(t.entry) : null;
       const known = e?.kind === "tile";   // an entry the catalog no longer has (or no longer a tile) is listed as a blank tile, never as a card that cannot open
-      return { x: t.x, y: t.y, z: t.z, label: tileLabel(t.x, t.y, t.z), entry: known ? t.entry : null, name: known ? e.name ?? null : null, art: known ? tileArt(g.slug, e) : null };
+      return { x: t.x, y: t.y, z: t.z, label: tileLabel(t.x, t.y, t.z), hills: t.hills ?? null, entry: known ? t.entry : null, name: known ? e.name ?? null : null, art: known ? tileArt(g.slug, e) : null };
     }),
     pieces: players.map((p) => ({
       name: p.display_name, color: colorOf(p.color), shape: p.shape, mirrored: !!p.mirrored, score: p.score, turn_order: p.turn_order,

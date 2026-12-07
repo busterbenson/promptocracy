@@ -20,7 +20,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 
 /** What a public-pages state cannot know. @rule 107.4 */
-export const PUBLIC_APPROX = Object.freeze(["leftToday (who left which tile today)", "visits (every own move onto a tile, all days)", "today (today's gives, pickups and moves)", "spells", "firstFinders", "itemNames", "granted (once-grants already given)", "acquired (the day each held unit came: the public pages do not carry it, so a rule that reads it sees none)", "applied (tonight's enacted proposals)", "built entries placed tonight", "requesters of commissions past the first page of /api/tickets"]);
+export const PUBLIC_APPROX = Object.freeze(["era (the Era in play)", "leftToday (who left which tile today)", "visits (every own move onto a tile, all days)", "today (today's gives, pickups and moves)", "spells", "firstFinders", "itemNames", "granted (once-grants already given)", "joinedDay (the day each player joined: the public pages do not carry it, so a rule that reads it sees none)", "acquired (the day each held unit came: the public pages do not carry it, so a rule that reads it sees none)", "applied (tonight's enacted proposals)", "built entries placed tonight", "requesters of commissions past the first page of /api/tickets"]);
 
 /** The night state from the site's public pages. Read-only: three GETs. @rule 107.4 */
 export async function stateFromPublic({ api = "https://promptocracy.us", slug, fetchImpl = fetch }) {
@@ -65,9 +65,9 @@ export function stateFromPages({ board, game, tickets = { tickets: [] } }) {
     players: (board.pieces ?? []).map((p) => ({ ref: p.name, color: p.color?.key ?? null, score: p.score ?? 0, x: p.at.x, y: p.at.y, z: p.at.z, hearts: p.hearts, state: p.state, deadDay: p.dead_day ?? null, items: held[p.name] ?? {} })),
     creatures: (board.creatures ?? []).map((c) => ({ id: c.id, entry: c.entry, x: c.at.x, y: c.at.y, z: c.at.z, hearts: c.hearts, resting: !!c.resting, items: Object.fromEntries((c.items ?? []).map((i) => [i.entry, i.count])) })),
     structures: (board.structures ?? []).map((s) => ({ id: s.id, entry: s.entry, x: s.at.x, y: s.at.y, z: s.at.z, w: s.w, h: s.h })),
-    tiles: (board.tiles ?? []).map((t) => ({ x: t.x, y: t.y, z: t.z, entry: t.entry ?? null })),
+    tiles: (board.tiles ?? []).map((t) => ({ x: t.x, y: t.y, z: t.z, entry: t.entry ?? null, hills: t.hills ?? null })),
     requesters: Object.fromEntries((tickets.tickets ?? []).filter((t) => t.number && nameOf(t.by)).map((t) => [`W${t.number}`, nameOf(t.by)])),
-    eraEnded: null, leftToday: [], visits: [], spells: [], firstFinders: {}, itemNames: {}, granted: [], applied: [],
+    eraEnded: null, era: null, leftToday: [], visits: [], spells: [], firstFinders: {}, itemNames: {}, granted: [], applied: [],
     nextCreatureId: Math.max(0, ...(board.creatures ?? []).map((c) => Number(c.id) || 0)) + 1000,
   };
 }

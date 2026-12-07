@@ -15,6 +15,7 @@ import { Env, nowIso, who } from "../lib/util";
 import { createBoard, runNight } from "./board-night.js";
 import { healGain, maxHearts } from "./capabilities/heal.js";
 import { eraEndedOf } from "./capabilities/era-ended.js";
+import { eraOf } from "./capabilities/era.js";
 import { finalGiven } from "./era-close.js";
 import { NO_RULE_USES } from "./capabilities/item-use.js";
 import { choosePlacements } from "./capabilities/placement.js";
@@ -23,6 +24,7 @@ import { grantStatements } from "../lib/items";
 import { effectLabel, itemLabel, loadSpellbook } from "../lib/spellbook";
 import { eatStatements, hurtStatements } from "../lib/creature-items";
 import { parseLabel, tileLabel } from "../lib/geometry.js";
+import { joinedDayOf } from "./capabilities/join-day.js";
 import { APPLIED_EFFECTS, NO_RULE_GIVES, RuleError, assembleRules, makeContext, makeTiles, rngFor } from "./hooks.js";
 
 export { RuleError, NO_RULE_GIVES };
@@ -59,15 +61,21 @@ export function rulesFor(game: { slug: string }) {
   return r;
 }
 
-type PlayerRow = { id: string; color: string; score: number; x: number; y: number; z: number; hearts?: number; dead_day?: number | null; ghost_day?: number | null };
+type PlayerRow = { id: string; color: string; score: number; x: number; y: number; z: number; hearts?: number; dead_day?: number | null; ghost_day?: number | null; joined_at?: string | null };
+type DayStarts = { n: number; starts_at: string }[]; // the game's days, oldest first (rule 512.4; capability `join-day`)
 type Held = Record<string, Record<string, number>>; // player id -> entry id -> how many (rule 704.1)
 type Acquired = Record<string, Record<string, number[]>>; // player id -> entry id -> the day each held unit was acquired, oldest first (rule 704.1; capability `item-use`)
 export { NO_RULE_USES };
 /** A player's state (rule 603.1): living, dead, or a Ghost (603.3). @rule 603.1, 603.3 */
 export const stateOf = (p: { dead_day?: number | null; ghost_day?: number | null }): "living" | "dead" | "ghost" => (p.dead_day == null ? "living" : p.ghost_day != null ? "ghost" : "dead");
 /** @rule 102, 603.1 */
-const playersOf = (rows: PlayerRow[], held: Held = {}, acquired: Acquired = {}) => rows.map((p) => ({ ref: p.id, color: p.color, score: p.score, x: p.x, y: p.y, z: p.z, hearts: p.hearts ?? 3, state: stateOf(p), deadDay: p.dead_day ?? null, items: held[p.id] ?? {}, acquired: acquired[p.id] ?? {} }));
-const PLAYER_COLS = "id, color, score, x, y, z, hearts, dead_day, ghost_day";
+const playersOf = (rows: PlayerRow[], held: Held = {}, acquired: Acquired = {}, days?: DayStarts) => rows.map((p) => ({ ref: p.id, color: p.color, score: p.score, x: p.x, y: p.y, z: p.z, hearts: p.hearts ?? 3, state: stateOf(p), deadDay: p.dead_day ?? null, items: held[p.id] ?? {}, acquired: acquired[p.id] ?? {}, joinedDay: days ? joinedDayOf(p.joined_at, days) : null }));
+const PLAYER_COLS = "id, color, score, x, y, z, hearts, dead_day, ghost_day, joined_at";
+
+/** The game's days with their start times, oldest first (capability `join-day`). @rule 102.3 */
+export async function loadDayStarts(env: Env, gameId: string): Promise<DayStarts> {
+  return (await env.DB.prepare("SELECT n, starts_at FROM days WHERE game_id = ? ORDER BY n").bind(gameId).all()).results as DayStarts;
+}
 
 /** The items each player holds (rule 704.1). @rule 704.1 */
 export async function loadHeld(env: Env, gameId: string): Promise<Held> {
@@ -239,10 +247,19 @@ export function lightContext(game: any, today?: Today, me?: PlayerRow) {
   return makeContext({ day: game.day || null, now: nowIso(), settings: gameSettings(game), turn: turnOf(game, today), players: me ? playersOf([me]) : [], catalog: catalogOf(game) });
 }
 
+/** The Era being played now as ctx.era carries it (capability era), or null before day 1: the open eras row and the player ref of the latest Champion. @rule 402.1 */
+export async function loadEra(env: Env, gameId: string) {
+  const row: any = await env.DB.prepare(
+    `SELECT e.n, e.name, e.started_day, (SELECT c.champion_id FROM eras c WHERE c.game_id = e.game_id AND c.ended_day IS NOT NULL ORDER BY c.n DESC LIMIT 1) AS champion_id
+     FROM eras e WHERE e.game_id = ? AND e.ended_day IS NULL`,
+  ).bind(gameId).first();
+  return eraOf(row, row?.champion_id);
+}
+
 // The full context for a move or a spawn: the settings, every piece and every charted tile.
 /** @rule 501 */
 export async function boardContext(env: Env, game: any, today?: Today) {
-  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily, book, visits] = await Promise.all([
+  const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily, book, visits, era] = await Promise.all([
     loadTiles(env, game.id),
     env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all(),
     loadCreatures(env, game.id),
@@ -254,10 +271,12 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     loadToday(env, game.id, game.day || null),
     loadSpellbook(env, game.id, game.day || null, hasSpellbook(game)),
     usesVisits(game) ? loadVisits(env, game.id) : Promise.resolve([]),
+    loadEra(env, game.id),
   ]);
   const acquired = await loadAcquired(env, game.id, held);
+  const dayStarts = await loadDayStarts(env, game.id);
   return makeContext({
-    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, acquired), leftToday, today: daily, visits, ...book,
+    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, acquired, dayStarts), leftToday, today: daily, visits, era, ...book,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: rngOf(env, game, "board"), biteRules: biteRulesOf(game),
   });
@@ -662,7 +681,7 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
     for (const t of e.tiles) {
       // A tile entry must be one of the catalog's tile entries (rule 701.1): the rule picked it from ctx.catalog, so a mismatch is the rule's bug.
       if (t.entry != null && !tileEntries.has(t.entry)) throw new RuleError(0, "afterAction", new Error(`chart names ${t.entry}, which is not a tile entry of the catalog`));
-      stmts.push(chartTile(env, game.id, t.x, t.y, t.z, now, t.entry ?? null));
+      stmts.push(chartTile(env, game.id, t.x, t.y, t.z, now, t.entry ?? null, t.hills ?? null));
     }
   }
   return stmts;
@@ -702,7 +721,7 @@ export async function chooseSpawn(env: Env, game: any) {
 async function nightContext(env: Env, game: any, nowMs: number) {
   const pieces = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all();
   const held = await loadHeld(env, game.id);
-  return makeContext({ day: game.day || null, now: nowIso(nowMs), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, await loadAcquired(env, game.id, held)),
+  return makeContext({ day: game.day || null, now: nowIso(nowMs), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, await loadAcquired(env, game.id, held), await loadDayStarts(env, game.id)),
     creatures: creaturesOf(await loadCreatures(env, game.id), game.day || null, await loadCreatureHeld(env, game.id)), structures: structuresOf(await loadStructures(env, game.id)),
     catalog: await catalogWithRequesters(env, game), biteRules: biteRulesOf(game) });
 }
@@ -991,6 +1010,23 @@ export function creatureDrawings(game: any, ctx: any): Record<number, string> {
   return out;
 }
 
+/** Does the game have any rule that answers sitePanels (rule 702.1)? The panels route asks the rules only then. @rule 702.1 */
+export const hasSitePanels = (game: any): boolean => rulesFor(game).implementers("sitePanels").length > 0;
+
+/**
+ * The panels `viewer` (a player ref) sees now (rule 702.1; capability site-panels): the game's sitePanels hook answers, each checked against the catalog. Never throws: a rule that throws or
+ * answers a panel the site can't draw is logged with its number and left out, so the page still loads without that panel. @rule 702.1
+ */
+export function sitePanelsOf(game: any, ctx: any, viewer: { ref: string }): any[] {
+  const rules = rulesFor(game);
+  if (!rules.implementers("sitePanels").length) return [];
+  try {
+    const r = rules.sitePanels(ctx, viewer);
+    for (const p of r.problems) console.error(`rule ${p.rule} (sitePanels) refused: ${p.message}`);
+    return r.panels;
+  } catch (e: any) { console.error(e?.message || e); return []; }
+}
+
 /**
  * The items the board draws on each player's avatar (rule 701.1, capability avatar-marks): {player ref: [item entry ids]}, from the game's avatarMarks hook, in rule order, at most 3 each. A player the rules say
  * nothing about is left out. A rule that throws, or answers what the engine can't use, is logged with its rule number and contributes nothing: the board is drawn without it, never refused.
@@ -1033,7 +1069,8 @@ export async function nightInputs(env: Env, game: any, n: number, nowMs: number)
   const rows = await loadCreatures(env, game.id);
   const granted = await loadOnceGrants(env, game.id);
   const visits = usesVisits(game) ? await loadVisits(env, game.id) : [];
-  return { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, visits, rows, granted };
+  const era = await loadEra(env, game.id);   // the Era in play as the night's rules run (ctx.era); the one that ends tonight is decided after them (402.3)
+  return { applied, ctx, nextId, tileRows, book, eraEnded, era, leftToday, today, visits, rows, granted };
 }
 
 /**
@@ -1052,7 +1089,7 @@ export async function nightState(env: Env, game: any, n: number, nowMs: number) 
     structures: i.ctx.structures.map((o: any) => ({ ...o })),
     tiles: i.tileRows,
     requesters: Object.fromEntries(i.ctx.catalog.filter((e: any) => e.madeBy && e.requester).map((e: any) => [e.madeBy, e.requester])),
-    eraEnded: i.eraEnded, leftToday: i.leftToday, today: i.today, visits: i.visits, spells: i.book.spells, firstFinders: i.book.firstFinders, itemNames: i.book.itemNames,
+    eraEnded: i.eraEnded, era: i.era, leftToday: i.leftToday, today: i.today, visits: i.visits, spells: i.book.spells, firstFinders: i.book.firstFinders, itemNames: i.book.itemNames,
     granted: i.granted, applied: i.applied, nextCreatureId: i.nextId, hadEntries: had,
   };
 }
@@ -1068,10 +1105,10 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   if (!rules.implementers("night").length) return null;
   const done: any = await env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
   if (!done || done.board_at) return null;
-  const { applied, ctx, nextId, tileRows, book, eraEnded, leftToday, today, visits, rows, granted } = await nightInputs(env, game, n, nowMs);
+  const { applied, ctx, nextId, tileRows, book, eraEnded, era, leftToday, today, visits, rows, granted } = await nightInputs(env, game, n, nowMs);
   const tiles = makeTiles(tileRows);
   const rng = rngOf(env, game, `night ${n}`), biteRules = biteRulesOf(game);
-  const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, eraEnded, leftToday, today, visits, firstFinders: book.firstFinders, itemNames: book.itemNames };
+  const base = { day: game.day || null, now: nowIso(nowMs), settings: ctx.settings, catalog: ctx.catalog, tiles, rng, biteRules, eraEnded, era, leftToday, today, visits, firstFinders: book.firstFinders, itemNames: book.itemNames };
   const placed = await placeBuilt(env, game, n, makeContext({ ...base, players: ctx.players.map((p: any) => ({ ...p })), creatures: ctx.creatures, structures: ctx.structures }), nextId);
   const full = makeContext({ ...base, spells: book.spells, players: ctx.players.map((p: any) => ({ ...p })), creatures: [...ctx.creatures, ...placed.creatures],
     structures: [...ctx.structures, ...placed.structures], nextCreatureId: nextId + placed.creatures.length });
@@ -1081,6 +1118,8 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const resting = new Map<number, boolean>(ctx.creatures.map((c: any) => [c.id, c.resting]));
   const board = createBoard({
     n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures, granted, maxHearts: heartsStart(game), spells: book.spells,
+    // A rule may refuse a creature's step (526.1, capability `step-guard`): asked with the board as the earlier rules left it (602.6).
+    stepGuard: rules.implementers("stepAllowed").length ? (c: any, to: any, snap: any) => { const sctx = makeContext({ ...base, ...snap }); const cr = sctx.creatures.find((k: any) => k.id === c.id); return cr ? rules.stepAllowed(sctx, cr, to) : null; } : null,
     players: ctx.players.map((p: any) => ({ ...p })),
     creatures: rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, restsNight: c.rests_night, resting: !!resting.get(c.id), items: ctx.creatures.find((k: any) => k.id === c.id)?.items ?? {} })),
   });
@@ -1187,7 +1226,9 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
       ev("piece_moved", `${pn(op.player)} was moved to ${tileOf(op.x, op.y, op.z)}${op.reason ? ` (${op.reason})` : ""}.`, "moved", { to: { x: op.x, y: op.y, z: op.z }, reason: op.reason }, op.player);
     } else if (op.op === "step_refused") {
       // One History line per blocked creature: the steps it skips after the block say nothing new.
-      if (!op.why.startsWith("an earlier step")) ev("step_refused", `${entryName(op.entry)} stayed where it was: ${tileOf(op.x, op.y, op.z)} was taken.`, "step_refused", { creature: op.id, entry: op.entry, to: { x: op.x, y: op.y, z: op.z } }, null);
+      // A step a rule refused (526.1) says the rule's own reason; a taken tile says so.
+      if (op.refused) ev("step_refused", `${entryName(op.entry)} stayed where it was: ${String(op.why).replace(/\.?$/, ".")}`, "step_refused", { creature: op.id, entry: op.entry, to: { x: op.x, y: op.y, z: op.z }, rule: op.rule ?? null, why: op.why }, null);
+      else if (!op.why.startsWith("an earlier step")) ev("step_refused", `${entryName(op.entry)} stayed where it was: ${tileOf(op.x, op.y, op.z)} was taken.`, "step_refused", { creature: op.id, entry: op.entry, to: { x: op.x, y: op.y, z: op.z } }, null);
     } else if (op.op === "move_refused") {
       ev("move_refused", `${pn(op.player)} could not be moved to ${tileOf(op.x, op.y, op.z)}: ${op.why}.`, "move_refused", { to: { x: op.x, y: op.y, z: op.z }, why: op.why }, names.has(op.player) ? op.player : null);
     } else if (op.op === "rest") {
