@@ -481,9 +481,10 @@ export async function payAfterPoints(env: Env, game: any, day: DayRow, nowMs: nu
     ).bind(nowIso(deadline), game.id, day.n, game.id, day.n));
   }
   if (stmts.length) await env.DB.batch(stmts);
-  if (!start) return "done";
+  // Read back what is stored, whatever this run started: an overlapping run may have opened round two already, and the moderator may have
+  // claimed it (deploying). While a build still owes tonight's outcome (claimed or not), the board waits for it (Codex P2 on #247).
   const after: any = await env.DB.prepare("SELECT status, deadline_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, day.n).first();
-  if (after?.status === "processing" && (await owedCount(env.DB, game.id, day.n)) > 0) { day.status = after.status; day.deadline_at = after.deadline_at; return "wait"; }
+  if ((after?.status === "processing" || after?.status === "deploying") && builderOn(game) && (await owedCount(env.DB, game.id, day.n)) > 0) { day.status = after.status; day.deadline_at = after.deadline_at; return "wait"; }
   return "done";
 }
 
