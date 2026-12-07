@@ -15,6 +15,7 @@ import { Env, nowIso, who } from "../lib/util";
 import { createBoard, runNight } from "./board-night.js";
 import { healGain, maxHearts } from "./capabilities/heal.js";
 import { eraEndedOf } from "./capabilities/era-ended.js";
+import { finalGiven } from "./era-close.js";
 import { NO_RULE_USES } from "./capabilities/item-use.js";
 import { choosePlacements } from "./capabilities/placement.js";
 import { endGameStatements } from "../lib/end";
@@ -730,12 +731,13 @@ export async function orderPassed<T extends { number: number; day_ballot?: numbe
 export const NEXT_NIGHT_SEQ = "(SELECT COALESCE(MAX(night_seq), 0) + 1 FROM events WHERE game_id = ? AND day = ?)";
 
 // The Era ends (rule 402.3): the winner is crowned Champion, the Era's final scores are kept, everyone's points go back to
-// 0, the next Era opens the next day, and History says so. The statements for the night's batch, in this order (each one
-// guarded by `guard`, the guard of the points before it: "a proposal of this night is still passed" at the count, BOARD_OPEN on the night's board; and the later
+// 0, the next Era opens the next day, and History says so. The statements for one batch, in this order (each one
+// guarded by `guard`: "the night was closed by this batch" at the night's close (closeEraStatements), the landing's own guard after a landing; and the later
 // ones by "this Era ended by this run", so a second run writes nothing twice): make sure the open Era has a row (a game that began before
-// migration 0011), end it, write the event, reset the points, open the next Era.
+// migration 0011), end it, write the event, reset the points, open the next Era. `close`: the Era ended as its night closed, after that night's board
+// (the event says so, args.close = 1), so the NEXT night's board is the one told (ctx.eraEnded, nightInputs).
 /** @rule 402.2, 402.3 */
-async function eraEndStatements(env: Env, game: any, n: number, now: string, champ: { player: string; reason: string; rule: number }, before: Record<string, number>, given: { player: string; delta: number }[], guard: { sql: string; binds: any[] }) {
+async function eraEndStatements(env: Env, game: any, n: number, now: string, champ: { player: string; reason: string; rule: number }, before: Record<string, number>, given: { player: string; delta: number }[], guard: { sql: string; binds: any[] }, o: { close?: boolean } = {}) {
   const scores: Record<string, number> = { ...before };
   for (const g of given) scores[g.player] = (scores[g.player] ?? 0) + g.delta;
   const names = new Map(((await env.DB.prepare("SELECT id, display_name FROM players WHERE game_id = ?").bind(game.id).all()).results as any[]).map((p) => [p.id, p.display_name as string]));
@@ -752,7 +754,7 @@ async function eraEndStatements(env: Env, game: any, n: number, now: string, cha
       .bind(n, champ.player, JSON.stringify(scores), game.id, era, ...guard.binds),
     env.DB.prepare(
       `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id, night_seq)
-       SELECT ?, 'era_ended', ?, ?, ?, 'night', 'eraEnded', json_object('era', ?, 'rule', ?, 'reason', ?, 'scores', json(?)), ?, ${NEXT_NIGHT_SEQ} WHERE ${thisRun}`,
+       SELECT ?, 'era_ended', ?, ?, ?, 'night', 'eraEnded', json_object('era', ?, 'rule', ?, 'reason', ?, 'scores', json(?)${o.close ? ", 'close', 1" : ""}), ?, ${NEXT_NIGHT_SEQ} WHERE ${thisRun}`,
     ).bind(game.id, text, now, n, era, champ.rule, champ.reason, JSON.stringify(scores), champ.player, game.id, n, ...tb),
     env.DB.prepare(`UPDATE players SET score = 0 WHERE game_id = ? AND ${thisRun}`).bind(game.id, ...tb),
     env.DB.prepare(
@@ -794,11 +796,11 @@ function actionRecord(env: Env, game: any, n: number, q: any, act: any, now: str
 
 // The night takes effect (the deployed rules are the claimed commit): each applied proposal is enacted in the order
 // the moderator applied and committed them (apply_seq, from its claim; NOT the live rule 107's order, which the night
-// may itself have changed), its points given (rule 401, onEnacted), then the end of the night (rule 402, dayEnd: a win ends
-// the Era). Returns the statements for ONE batch. Every one is guarded by "this proposal is still passed" (points,
-// enacted) or "a proposal of this day is still passed" (the Era's end, rules_day), and the points and the Era's end come BEFORE
+// may itself have changed), its points given (rule 401, onEnacted). The Era is not decided here: it is decided once, when the
+// night closes, on its final scores (rule 402.2, closeEraStatements). Returns the statements for ONE batch. Every one is guarded by
+// "this proposal is still passed" (points, enacted) or "a proposal of this day is still passed" (rules_day), and the points come BEFORE
 // the status changes in the batch, so a second run (or an overlapping one) gives nothing twice.
-/** @rule 107.2, 401, 402 */
+/** @rule 107.2, 401 */
 export async function enactStatements(env: Env, game: any, n: number, nowMs: number) {
   // A proposal claimed before apply_seq existed (NULL) goes in P-number order, after any that have one.
   const changes = (await env.DB.prepare(`SELECT id, number, player_id, target, kind, action, day_ballot FROM proposals WHERE game_id = ? AND ${nightPending()} AND commit_sha IS NOT NULL ORDER BY apply_seq IS NULL, apply_seq, number`).bind(game.id, n).all()).results as any[];
@@ -810,9 +812,7 @@ export async function enactStatements(env: Env, game: any, n: number, nowMs: num
   const now = nowIso(nowMs);
   const ctx = await nightContext(env, game, nowMs);
   const rules = rulesFor(game);
-  const before: Record<string, number> = Object.fromEntries(ctx.players.map((p: any) => [p.ref, p.score]));
-  const known = new Set(Object.keys(before));
-  const given: { player: string; delta: number; reason: string; number: number }[] = [];
+  const known = new Set(ctx.players.map((p: any) => p.ref as string));
   const stmts: any[] = [];
   const stillPassed = "EXISTS (SELECT 1 FROM proposals WHERE id = ? AND status = 'passed')";
   for (const q of ordered) {
@@ -826,7 +826,6 @@ export async function enactStatements(env: Env, game: any, n: number, nowMs: num
     if (act) stmts.push(actionRecord(env, game, n, q, act, now, stillPassed));
     for (const e of [...rules.onEnacted(ctx, { number: q.number, player: q.player_id, target: q.target, kind: q.kind }), ...done]) {
       if (!known.has(e.player)) continue; // onEnacted can only return points (hooks.js refuses anything else)
-      given.push({ player: e.player, delta: e.delta, reason: e.reason, number: q.number });
       stmts.push(env.DB.prepare(`UPDATE players SET score = score + ? WHERE game_id = ? AND id = ? AND ${stillPassed}`).bind(e.delta, game.id, e.player, q.id));
       stmts.push(env.DB.prepare(
         `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id, night_seq)
@@ -834,9 +833,6 @@ export async function enactStatements(env: Env, game: any, n: number, nowMs: num
       ).bind(game.id, `+${e.delta}: ${e.reason}`, now, n, q.number, e.delta, e.rule, e.player, game.id, n, q.id));
     }
   }
-  const champ = rules.dayEnd(ctx, { before, given: given.map(({ player, delta }) => ({ player, delta })), enacted: ordered.map((q) => q.number) }).find((e: any) => known.has(e.player)); // dayEnd can only return a champion
-  const anyPassed = `EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND ${nightPending()})`;
-  if (champ) stmts.push(...(await eraEndStatements(env, game, n, now, champ, before, given, { sql: anyPassed, binds: [game.id, n] })));
   stmts.push(env.DB.prepare(`UPDATE games SET rules_day = ? WHERE id = ? AND rules_day < ? AND EXISTS (SELECT 1 FROM proposals WHERE game_id = ? AND ${nightPending()} AND kind != 'action')`).bind(n, game.id, n, game.id, n));
   // Each enacted proposal raises its rule's revision by one (rule 107.2): 1 + the proposals enacted on it before, counted
   // by the rule they change (a clause, 402.1, is rule 402; an added rule is its new number).
@@ -888,6 +884,48 @@ export async function landedEnactStatements(env: Env, game: any, ids: string[], 
   return stmts;
 }
 
+/**
+ * The Era's win (rules 402.2, 402.3), decided ONCE a night, as the night closes (finalizeDay in src/lib/day.ts; Buster, 2026-12-06: "make the era end only at the end of
+ * all the night's actions have taken place"). Every point the night gave is in by then (the rule changes' and actions' at the first deploy, 401.1 and 103.8; the board's,
+ * 401.2 and every other night rule) and every payment the night could make is made (803.2), so a win never resets the scores before the night's payments and no later point
+ * of the night is lost to the reset. The game's dayEnd hook is asked as it always was, with the night's points in the order given (`given`: the night's 'points' lines,
+ * night_seq order, each player's made non-decreasing by finalGiven) and the scores they started from (`before`: each final score less those), so points paid for
+ * commissions tonight no longer count toward winning (801.4), nor does a score a player passed and then lost: the first player given the points that bring them to the winning score on their final count wins. A night whose day already ended an Era
+ * (a landing) decides nothing more, and neither does a game that is over (the board ended it, 404). A rule's dayEnd that throws keeps the night open (`retry`, before the deploy deadline) or, past it, is skipped with its History line
+ * (rule 107.6). Returns statements for the closing batch, each guarded by `guard` (the night was closed by that batch).
+ * @rule 402.2, 402.3, 801.4
+ */
+export async function closeEraStatements(env: Env, game: any, n: number, nowMs: number, guard: { sql: string; binds: any[] }, o: { retry?: boolean } = {}) {
+  // A game the night's board ended (rule 404) has no next Era.
+  const g: any = await env.DB.prepare("SELECT status FROM games WHERE id = ?").bind(game.id).first();
+  if (g?.status !== "playing") return [];
+  if (await env.DB.prepare("SELECT 1 AS x FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first()) return [];
+  const rows = (await env.DB.prepare(
+    `SELECT player_id, CAST(json_extract(args, '$.delta') AS INTEGER) AS delta FROM events
+     WHERE game_id = ? AND day = ? AND kind = 'points' AND phase = 'night' AND player_id IS NOT NULL ORDER BY night_seq IS NULL, night_seq, id`,
+  ).bind(game.id, n).all()).results as any[];
+  const enacted = ((await env.DB.prepare(ENACTED_TONIGHT_SQL).bind(game.id, ...nightDecidedBinds(n)).all()).results as any[]).map((r) => r.number as number);
+  if (!rows.length && !enacted.length) return [];
+  const ctx = await nightContext(env, game, nowMs);
+  const final: Record<string, number> = Object.fromEntries(ctx.players.map((p: any) => [p.ref, p.score ?? 0]));
+  const known = new Set(Object.keys(final));
+  // On the final scores (402.3): each player's points made non-decreasing in the order given, so a player who passed the winning score and lost points later that
+  // night is judged on what they end with (Codex P2 on #248; src/engine/era-close.js).
+  const { before, given } = finalGiven(final, rows.map((r) => ({ player: r.player_id as string, delta: r.delta as number })));
+  let champ: any = null;
+  try {
+    champ = rulesFor(game).dayEnd(ctx, { before, given, enacted }).find((e: any) => known.has(e.player)); // dayEnd can only return a champion
+  } catch (e: any) {
+    if (o.retry) throw e;
+    console.error(`night ${game.slug} ${n}: the Era check failed past the deadline:`, e?.message || e);
+    const rule = e?.rule ?? 0, why = skipReason("code", String(e?.cause?.message ?? e?.message ?? e));
+    return [env.DB.prepare(
+      `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id, night_seq)
+       SELECT ?, 'rule_skipped', ?, ?, ?, 'night', 'ruleSkipped', json(?), NULL, ${NEXT_NIGHT_SEQ} WHERE ${guard.sql}`,
+    ).bind(game.id, `Rule ${rule} didn't act tonight: ${why}.`, nowIso(nowMs), n, JSON.stringify({ rule, why }), game.id, n, ...guard.binds)];
+  }
+  return champ ? eraEndStatements(env, game, n, nowIso(nowMs), champ, before, given, guard, { close: true }) : [];
+}
 
 // ---- the night's board (rules 602, 603, 404) -------------------------------------------------------------------------------
 // The guard every board statement carries: the night's board has not run (days.board_at is empty) and the game is still playing.
@@ -926,7 +964,12 @@ export function placementOn(game: { slug: string }): boolean {
 async function placeBuilt(env: Env, game: any, n: number, ctx: any, nextId: number) {
   if (!placementOn(game)) return { effects: [], creatures: [], structures: [], noRoom: [] as string[] };
   const day = new Map<string, number>(((bundleFor(game).bundle as any).catalog ?? []).map((b: any) => [b.id, b.day]));
-  const fresh = ctx.catalog.filter((e: any) => (e.kind === "creature" || e.kind === "structure") && day.get(e.id) === n);
+  // Built after last night's board (a later round of that night, 803.2): placed by this board, the first after its build.
+  const late = new Set(((await env.DB.prepare(
+    `SELECT 'W' || t.number AS w FROM ticket_log l JOIN tickets t ON t.id = l.ticket_id WHERE t.game_id = ? AND l.day = ? AND l.kind = 'done'
+       AND l.at > (SELECT board_at FROM days WHERE game_id = ? AND n = ?)`,
+  ).bind(game.id, n - 1, game.id, n - 1).all()).results as any[]).map((r) => r.w as string));
+  const fresh = ctx.catalog.filter((e: any) => (e.kind === "creature" || e.kind === "structure") && (day.get(e.id) === n || (day.get(e.id) === n - 1 && late.has(e.madeBy))));
   if (!fresh.length) return { effects: [], creatures: [], structures: [], noRoom: [] as string[] };
   const had = new Set(((await env.DB.prepare("SELECT entry_id FROM creatures WHERE game_id = ? UNION SELECT entry_id FROM structures WHERE game_id = ?").bind(game.id, game.id).all()).results as any[]).map((r) => r.entry_id));
   const rules = rulesFor(game);
@@ -961,7 +1004,12 @@ export async function nightInputs(env: Env, game: any, n: number, nowMs: number)
   const nextId = (maxId?.m ?? 0) + 1;
   const tileRows = await loadTiles(env, game.id);
   const book = await loadSpellbook(env, game.id, game.day || null, hasSpellbook(game));
-  const eraEnded = eraEndedOf(await env.DB.prepare("SELECT n, name, champion_id, ended_day FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first());
+  // The Era the board is told about (rule 402.3, capability era-ended): the one that ended as last night closed (after last night's board: closeEraStatements marks
+  // its line args.close), or one that ended today, before tonight's board (a landing). An Era ended before last night's board was told to that board.
+  const eraEnded = eraEndedOf(await env.DB.prepare(
+    `SELECT n, name, champion_id, ended_day FROM eras e WHERE e.game_id = ? AND (e.ended_day = ? OR (e.ended_day = ? AND EXISTS (SELECT 1 FROM events x
+       WHERE x.game_id = e.game_id AND x.kind = 'era_ended' AND x.day = e.ended_day AND json_extract(x.args, '$.close') = 1))) ORDER BY e.ended_day DESC LIMIT 1`,
+  ).bind(game.id, n, n - 1).first());
   const [leftToday, today] = await Promise.all([loadLeftToday(env, game.id, n), loadToday(env, game.id, n)]);
   const rows = await loadCreatures(env, game.id);
   const granted = await loadOnceGrants(env, game.id);
@@ -996,7 +1044,7 @@ export async function nightState(env: Env, game: any, n: number, nowMs: number) 
  * when someone died, and returns ONE batch, every statement guarded by BOARD_OPEN and the last one setting days.board_at, so a retried night applies
  * nothing twice. @rule 602.3, 603.3, 404
  */
-export async function nightBoardStatements(env: Env, game: any, n: number, nowMs: number, o: { hold?: boolean } = {}) {
+export async function nightBoardStatements(env: Env, game: any, n: number, nowMs: number, o: { hold?: boolean; replay?: boolean } = {}) {
   const rules = rulesFor(game);
   if (!rules.implementers("night").length) return null;
   const done: any = await env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
@@ -1153,10 +1201,11 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
       ev("rule_log", op.text, "ruleLog", { rule: op.rule }, null);
     }
   }
-  // The Era is won by points from any rule (402.2), the night's board included (401.2, 515, 518, 609.2 give points at night): the board's points are counted as the
-  // count's are, even on a night nothing was enacted. Not on a night whose count already ended an Era (every score is back to 0 and the next Era opens tomorrow).
-  const boardGiven = res.ops.filter((o: any) => o.op === "points").map((o: any) => ({ player: o.player as string, delta: o.delta as number }));
-  if (boardGiven.length && !eraEnded) {
+  // The board's points (401.2 and every other night rule) count toward the Era like every other point of the night: it is decided once, when the night closes
+  // (rule 402.2, closeEraStatements), after the payments its points make possible. A board REPLAYED for a past night (`o.replay`: the moderator route replay-board)
+  // runs after that night closed, so its points are checked here, as the board did before the Era moved to the close, unless an Era already ended that night.
+  const boardGiven = o.replay ? res.ops.filter((x: any) => x.op === "points").map((x: any) => ({ player: x.player as string, delta: x.delta as number })) : [];
+  if (boardGiven.length && !(await env.DB.prepare("SELECT 1 AS x FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first())) {
     const before: Record<string, number> = Object.fromEntries(ctx.players.map((p: any) => [p.ref, p.score ?? 0]));
     let champ: any = null;
     try {

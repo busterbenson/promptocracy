@@ -53,6 +53,7 @@
   "tests/lint-copy.mjs": 1,
   "tests/notes.mjs": 17.8,
   "tests/builder.mjs": 16.9,
+  "tests/night-loop.mjs": 12,
   "tests/workshop.mjs": 16.7,
   "tests/ticket-hold.mjs": 16.7,
   "tests/carry.mjs": 16.3,

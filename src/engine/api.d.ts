@@ -46,7 +46,7 @@ export type Ctx = {
   };
   /** The days (oldest first) on which this player's piece moved onto this tile by its own move, once per move: every earlier day and today's earlier moves, not the move being checked, so a rule that counts this move adds 1 (capability visits; rule 504.2). A piece a rule moved is not a visit. */
   visitsTo(player: string, tile: { x: number; y: number; z?: number }): readonly number[];
-  /** The Era that ended this night (capability era-ended; rule 402.3): {era, name, champion (a player ref), day}, or null on a night no Era ended. Set before any night rule runs (the count and 402's dayEnd come first), so a night rule sees it from its first line. Read-only; null outside the night. */
+  /** The Era that ended since the last night's rules ran (capability era-ended; rule 402.3): {era, name, champion (a player ref), day}, or null. An Era is decided as its night closes, after that night's rules ran, so the next night's rules see it from their first line. Read-only; null outside the night. */
   eraEnded: { era: number; name: string | null; champion: string | null; day: number } | null;
   /** May this creature bite this player (rule 602.5)? Runs every rule's biteAllowed: false when one refuses. A creature or player may be given by id or ref. A biteAllowed handler must not call it. */
   mayBite(creature: Creature | number, player: Player | string): boolean;

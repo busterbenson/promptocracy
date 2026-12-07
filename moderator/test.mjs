@@ -1384,6 +1384,23 @@ console.log("the night's builds");
   check("two rounds: the main run watched both deploys and ended with a last pass", t.r.status === "claimed" && t.r.rounds === 2 && t.r.final === "idle", J(t.r));
 }
 {
+  // The night loops (Buster, 2026-12-06 16:49: "even if it requires multiple loops of building"): the site gives the night back after each round while its
+  // payments paid something new and there is time (src/lib/day.ts payAfterPoints). Here it does so three times: P3, then W7, W8 and W9 each in a round of its own.
+  const dl = new Date(Date.now() + 150 * 60_000).toISOString();
+  const more = [7, 8, 9];
+  const st = { game: { day: 1 }, job: job([P(3, "401")], { builds: [], deploy_deadline_at: dl }), onGet: (n, s) => {
+    if (s.job?.status !== "deploying" || s.seen === s.job.commit_sha) return;
+    s.seen = s.job.commit_sha;
+    const w = more.shift();
+    if (w) { s.job = job([], { builds: [W(w, [{ kind: "entry", name: `Thing ${w}`, catalogKind: "tile" }])], deploy_deadline_at: dl, commit_sha: s.seen, tag: "day-1" }); return; }
+    s.processed = [{ n: 1, status: "done", commit_sha: s.seen, tag: "day-1.3", built: [7, 8, 9] }]; s.job = null;
+  } };
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 } } }, state: st, opts: { watch: true, audit: false } });
+  check("four rounds: the claims are P3 (day-1), then W7, W8, W9, one a round (day-1.1, day-1.2, day-1.3)",
+    J(t.claims.map((c) => [c.tag, (c.outcomes ?? []).map((o) => o.number), (c.builds ?? []).map((b) => b.ticket)])) === J([["day-1", [3], []], ["day-1.1", [], ["W7"]], ["day-1.2", [], ["W8"]], ["day-1.3", [], ["W9"]]]), J(t.claims.map((c) => [c.tag, c.builds])));
+  check("four rounds: every round's head is deployed in order and the run ends with a last pass", t.deploys.length === 4 && t.r.rounds === 4 && t.r.final === "idle", J([t.deploys.length, t.r]));
+}
+{
   // A night that timed out in its second round (its deploy never went live) put its first round's build live: the reconcile reverts only what didn't go live.
   const repo = gameRepo();
   const first = await night({ scenario: { apply: {} }, state: { job: job([], { builds: [W(1, [GRASS])] }) }, opts: { repo } });

@@ -35,7 +35,8 @@ test("402 is Eras: reaching the number of points wins an Era, ties by night orde
   // the number is the setting eras.points_to_win, a proposal's to change, so the text is pinned without it
   assert.match(flat, /\*\*402\.1\*\* The game is played in Eras\. The first Era starts on day 1\./);
   assert.match(flat, /\*\*402\.2\*\* The first player to reach \d+ points wins the Era\. \[setting: eras\.points_to_win\] If several players reach it on the same night, the first one given the points wins \(401\.1, 107\.2\)\./);
-  assert.match(flat, /\*\*402\.3\*\* When a player wins the Era \(402\.2\), the Era ends that night\. Everyone's points go back to 0, and the next Era starts the next day\./);
+  // decided once a night, last (Buster, 2026-12-06: "make the era end only at the end of all the night's actions"): src/lib/day.ts finalizeDay, closeEraStatements
+  assert.match(flat, /\*\*402\.3\*\* Whether a player wins the Era \(402\.2\) is decided once each night, on everyone's points after everything else the night does \(803\.2\)\. When a player wins, the Era ends that night\. Everyone's points go back to 0, and the next Era starts the next day\./);
   assert.equal(typeof settings["eras.points_to_win"], "number");   // its value is a proposal's to change
   assert.ok(flat.includes("The Champion names the next Era."));
   assert.ok(flat.includes("It takes effect unless every other player who may vote (104.2) votes against it. Not voting doesn't count as against."));
