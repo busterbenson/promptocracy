@@ -3,7 +3,7 @@
 // W-pill of a commission's ticket), the proposer's pill and the one sentence the server wrote (src/lib/history.js): what it was, how it came
 // out and the count. The pills open the cards the site already has. Read-only.
 // The night's rulings (rule 106.5) sit in the day whose night made them, after that day's rows, one collapsed line each (its number, the question,
-// its rule pills); a tap opens the ruling's text. A day with a ruling and no counted proposal is still a day here.
+// its rule pills); a tap opens the ruling's text. A day with a ruling and no counted proposal is still a day here; a ruling's day the list has not loaded yet shows the ruling alone, with no ballot line (issue #240).
 // The night lines are the public History's own words; the issue is the newsletter that told that night (`compact` is newsletter.js's collapsed copy of it).
 //   const H = createHistory({ api, pill, rpill, pPill, wPill, rulings, issue })
 //     pill(by, mine)   the player pill        rpill(n)   a rule pill        pPill(p)   the P-pill (a button when it has a card)
@@ -59,7 +59,7 @@ export function createHistory({ api, pill, rpill, pPill, wPill, rulings = () => 
   const nightHTML = (d) => (d.night && d.night.length ? `<ul class="hnight" aria-label="Night of day ${esc(d.day)}">${d.night.map((t) => `<li>${withPills(t)}</li>`).join("")}</ul>` : "");
   /** One day: its ballot (or that it was empty), its rulings, that night's lines and, in History, that night's issue collapsed. @rule 104.4, 106.1, 106.5 */
   function dayHTML(d, rows, rs, withIssue) {   // History's own days carry the ruling ids (a link lands on one); the Summary's copy of the latest day does not, so an id is on the page once
-    return `<section class="hday" aria-label="Day ${esc(d.day)}"><h3 class="hrh">Day ${esc(d.day)}</h3>${rows.length ? `<ul class="hrows">${rows.map(row).join("")}</ul>` : `<p class="mnote hnone">Nothing was on the ballot.</p>`}${rs.length ? `<div class="hrul">${rs.map((r) => rulingRow(r, withIssue)).join("")}</div>` : ""}${nightHTML(d)}${withIssue ? issue(d.issue) : ""}</section>`;
+    return `<section class="hday" aria-label="Day ${esc(d.day)}"><h3 class="hrh">Day ${esc(d.day)}</h3>${rows.length ? `<ul class="hrows">${rows.map(row).join("")}</ul>` : d.unloaded ? "" : `<p class="mnote hnone">Nothing was on the ballot.</p>`}${rs.length ? `<div class="hrul">${rs.map((r) => rulingRow(r, withIssue)).join("")}</div>` : ""}${nightHTML(d)}${withIssue ? issue(d.issue) : ""}</section>`;
   }
   const rulingsOf = () => (Array.isArray(rulings()) ? rulings() : []).filter((r) => r && Number.isInteger(r.day) && Number.isInteger(r.n));
   /** @rule 104.4, 106.1, 106.5 */
@@ -68,7 +68,7 @@ export function createHistory({ api, pill, rpill, pPill, wPill, rulings = () => 
     if (!S.days) return "";
     const ruled = rulingsOf();
     const byDay = new Map(S.days.map((d) => [d.day, d]));
-    for (const r of ruled) if (!byDay.has(r.day)) byDay.set(r.day, { day: r.day, items: [], night: [], issue: null });
+    for (const r of ruled) if (!byDay.has(r.day)) byDay.set(r.day, { day: r.day, items: [], night: [], issue: null, unloaded: true });   // a ruling's day the list has not loaded (it is older than the page): its ballot is unknown, not empty, so it says nothing of the ballot until the day is loaded
     const days = [...byDay.keys()].sort((a, b) => b - a).map((n) => {
       const d = byDay.get(n);
       return dayHTML(d, d.items, ruled.filter((r) => r.day === n).sort((a, b) => a.n - b.n), true);
