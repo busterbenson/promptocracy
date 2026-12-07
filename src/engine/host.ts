@@ -142,7 +142,8 @@ const creaturesOf = (rows: CreatureRow[], tonight: number | null, held: Record<n
 function catalogOf(game: { slug: string }, requesters: Map<number, string> = new Map()) {
   const { bundle } = bundleFor(game);
   return ((bundle as any).catalog ?? []).map((e: any) => ({ id: e.id, kind: e.kind, name: e.name ?? null, madeBy: e.madeBy ?? null,
-    requester: (ticketNumberOf(e.madeBy) !== null ? requesters.get(ticketNumberOf(e.madeBy)!) : null) ?? null, attrs: e.attrs ?? {}, day: e.day ?? null }));
+    requester: (ticketNumberOf(e.madeBy) !== null ? requesters.get(ticketNumberOf(e.madeBy)!) : null) ?? null, attrs: e.attrs ?? {}, day: e.day ?? null,
+    drawings: Array.isArray(e.art?.saved) ? e.art.saved.length : 0 }));   // how many saved drawings it has (capability structures: place with a variant)
 }
 /**
  * The catalog with each entry's requester: the player (ref) whose commission made it, found from the ticket number in its madeBy, one SELECT. Never put in the bundle or
@@ -154,13 +155,13 @@ async function catalogWithRequesters(env: Env, game: { id: string; slug: string 
   return catalogOf(game, new Map(rows.map((r) => [r.number, r.player_id])));
 }
 
-type StructureRow = { id: number; entry_id: string; x: number; y: number; z: number; w: number; h: number };
+type StructureRow = { id: number; entry_id: string; x: number; y: number; z: number; w: number; h: number; variant: number | null };
 /** The structures on the board (not gone), in the order they were placed (rule 701.5). @rule 701.5 */
 async function loadStructures(env: Env, gameId: string) {
-  return (await env.DB.prepare("SELECT id, entry_id, x, y, z, w, h FROM structures WHERE game_id = ? AND gone_day IS NULL ORDER BY id").bind(gameId).all()).results as StructureRow[];
+  return (await env.DB.prepare("SELECT id, entry_id, x, y, z, w, h, variant FROM structures WHERE game_id = ? AND gone_day IS NULL ORDER BY id").bind(gameId).all()).results as StructureRow[];
 }
 /** @rule 701.5 */
-const structuresOf = (rows: StructureRow[]) => rows.map((r) => ({ id: r.id, entry: r.entry_id, x: r.x, y: r.y, z: r.z, w: r.w, h: r.h }));
+const structuresOf = (rows: StructureRow[]) => rows.map((r) => ({ id: r.id, entry: r.entry_id, x: r.x, y: r.y, z: r.z, w: r.w, h: r.h, variant: r.variant ?? null }));
 /** The tiles pieces moved off today, in move order: [{x, y, z, player}] (rule 504.2; capability `departures`). Empty before day 1. @rule 504.2 */
 export async function loadLeftToday(env: Env, gameId: string, day: number | null): Promise<{ x: number; y: number; z: number; player: string }[]> {
   if (day == null) return [];
@@ -1208,7 +1209,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
         { spell: op.spell, caster: op.caster, target: op.target, effect: op.effect, entry: op.entry }, op.target ?? op.caster);
     } else if (op.op === "place") {
       // One a later rule took away again this same night (`gone`) gets no row; History tells both, in order (101.2).
-      if (!op.gone) stmts.push(env.DB.prepare(`INSERT INTO structures (game_id, entry_id, x, y, z, w, h, placed_day) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${open}`).bind(game.id, op.entry, op.x, op.y, op.z, op.w, op.h, n, ...ob));
+      if (!op.gone) stmts.push(env.DB.prepare(`INSERT INTO structures (game_id, entry_id, x, y, z, w, h, variant, placed_day) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${open}`).bind(game.id, op.entry, op.x, op.y, op.z, op.w, op.h, op.variant ?? null, n, ...ob));
       ev("placed", `${entryName(op.entry)} was placed at ${tileOf(op.x, op.y, op.z)}.`, "placed", { entry: op.entry }, null);
     } else if (op.op === "remove") {
       // A rule took a structure off the board (rule 701.5): it is gone from the next day on, and History says where.

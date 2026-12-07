@@ -10,9 +10,10 @@ import { Ctx, colorOf, json } from "../lib/util";
 
 // The address of an entry's default drawing (the one the workshop shows: the picked default, else the first saved), or null.
 /** @rule 701.1 */
-const tileArt = (slug: string, e: any): string | null => {
+const tileArt = (slug: string, e: any, variant?: number | null): string | null => {
   const saved: any[] = e?.art?.saved ?? [];
-  const key = saved.some((d) => d.key === e?.art?.default) ? e.art.default : saved[0]?.key;
+  // A placement with a variant (capability structures, migration 0042) is drawn in that saved drawing, wrapped to the drawings the entry has; none = the default.
+  const key = Number.isInteger(variant) && saved.length ? saved[(variant as number) % saved.length]?.key : saved.some((d) => d.key === e?.art?.default) ? e.art.default : saved[0]?.key;
   return typeof key === "string" && HASH.test(key) ? `/${slug}/art/${key}` : null;
 };
 
@@ -34,7 +35,7 @@ export const get = async ({ env, data }: Ctx) => {
   ).results as any[];
   const tiles = await loadTiles(env, g.id);
   const creatures = (await env.DB.prepare("SELECT id, entry_id, x, y, z, hearts, rests_night, appeared_day FROM creatures WHERE game_id = ? AND gone_day IS NULL ORDER BY id").bind(g.id).all()).results as any[];
-  const structures = (await env.DB.prepare("SELECT id, entry_id, x, y, z, w, h FROM structures WHERE game_id = ? AND gone_day IS NULL ORDER BY id").bind(g.id).all()).results as any[];
+  const structures = (await env.DB.prepare("SELECT id, entry_id, x, y, z, w, h, variant FROM structures WHERE game_id = ? AND gone_day IS NULL ORDER BY id").bind(g.id).all()).results as any[];
   const entries = new Map(((bundleFor(g).bundle as any).catalog ?? []).map((e: any) => [e.id, e]));
   // What the game's rules draw on the board: a creature's drawing (701.1, its creatureDrawing hook, else its own) and the items on a player's avatar (701.1, capability `avatar-marks`, {player id: [entry ids]}).
   // Asked only when the game has such a rule, from ONE board context however many of them it has; a rule that fails leaves the board plain (it still answers without them).
@@ -54,8 +55,8 @@ export const get = async ({ env, data }: Ctx) => {
     return e && count > 0 ? [{ entry, name: e.name ?? entry, count, acquired: (e.attrs as any)?.acquired ?? null }] : [];
   });
   const S = gameSettings(g);
-  const addrOf = (id: string) => tileArt(g.slug, entries.get(id));
-  const cuts = await cutsFor(env, [...creatures.map((c) => addrOf(drawn[c.id] ?? c.entry_id)), ...structures.map((o) => addrOf(o.entry_id)), ...Object.values(marked).flat().map(addrOf)].map((a) => a?.slice(a.lastIndexOf("/") + 1) ?? ""));
+  const addrOf = (id: string, variant?: number | null) => tileArt(g.slug, entries.get(id), variant);
+  const cuts = await cutsFor(env, [...creatures.map((c) => addrOf(drawn[c.id] ?? c.entry_id)), ...structures.map((o) => addrOf(o.entry_id, o.variant)), ...Object.values(marked).flat().map((id) => addrOf(id))].map((a) => a?.slice(a.lastIndexOf("/") + 1) ?? ""));
   return json({
     settings: S, // the board's rules as data: public, like the rules text
     // What a move may be, for the page to offer only legal ones (the server checks them all again).
@@ -90,7 +91,7 @@ export const get = async ({ env, data }: Ctx) => {
     // The structures on the board (701.5): `at` is the lowest corner of the footprint, w tiles along x and h along y.
     structures: structures.map((o) => ({
       id: o.id, entry: o.entry_id, name: entries.get(o.entry_id)?.name ?? o.entry_id, kind: "structure", w: o.w, h: o.h, building: (entries.get(o.entry_id)?.attrs as any)?.building === true,   // a 1x1 hut is a building when its entry says so; more than one tile always is (public/js/inside.js)
-       art: tileArt(g.slug, entries.get(o.entry_id)), scale: scaleOf(entries.get(o.entry_id)), cut: cutOf(cuts, addrOf(o.entry_id)),
+       variant: o.variant ?? null, art: addrOf(o.entry_id, o.variant), scale: scaleOf(entries.get(o.entry_id)), cut: cutOf(cuts, addrOf(o.entry_id, o.variant)),
       at: { x: o.x, y: o.y, z: o.z, label: tileLabel(o.x, o.y, o.z) },
     })),
   });

@@ -64,7 +64,7 @@ export function stateFromPages({ board, game, tickets = { tickets: [] } }) {
     source: "public", approx: [...PUBLIC_APPROX], day: Number(game.game?.day ?? board.game?.day) || 1,
     players: (board.pieces ?? []).map((p) => ({ ref: p.name, color: p.color?.key ?? null, score: p.score ?? 0, x: p.at.x, y: p.at.y, z: p.at.z, hearts: p.hearts, state: p.state, deadDay: p.dead_day ?? null, items: held[p.name] ?? {} })),
     creatures: (board.creatures ?? []).map((c) => ({ id: c.id, entry: c.entry, x: c.at.x, y: c.at.y, z: c.at.z, hearts: c.hearts, resting: !!c.resting, items: Object.fromEntries((c.items ?? []).map((i) => [i.entry, i.count])) })),
-    structures: (board.structures ?? []).map((s) => ({ id: s.id, entry: s.entry, x: s.at.x, y: s.at.y, z: s.at.z, w: s.w, h: s.h })),
+    structures: (board.structures ?? []).map((s) => ({ id: s.id, entry: s.entry, x: s.at.x, y: s.at.y, z: s.at.z, w: s.w, h: s.h, variant: s.variant ?? null })),
     tiles: (board.tiles ?? []).map((t) => ({ x: t.x, y: t.y, z: t.z, entry: t.entry ?? null, hills: t.hills ?? null })),
     requesters: Object.fromEntries((tickets.tickets ?? []).filter((t) => t.number && nameOf(t.by)).map((t) => [`W${t.number}`, nameOf(t.by)])),
     eraEnded: null, era: null, leftToday: [], visits: [], spells: [], firstFinders: {}, itemNames: {}, granted: [], applied: [],

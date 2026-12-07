@@ -16,9 +16,9 @@ export type Creature = { id: number; entry: string; x: number; y: number; z: num
   /** The catalog items it holds: entry id to how many (rule 704.1; capability creature-items). {} when it holds nothing. */
   items: Readonly<Record<string, number>> };
 /** An entry of the catalog. `madeBy` is the commission that made it ("W4"), `name` its name; null when the entry has none (rule 703.4). `requester` is the ref of the player whose commission made it (null for a starter entry). */
-export type CatalogEntry = { id: string; kind: string; name: string | null; madeBy: string | null; requester: string | null; attrs: Record<string, unknown>; /** The game day whose night made the entry, or null (an entry nothing made): count only visits after it (capability visits). */ day: number | null };
+export type CatalogEntry = { id: string; kind: string; name: string | null; madeBy: string | null; requester: string | null; attrs: Record<string, unknown>; /** The game day whose night made the entry, or null (an entry nothing made): count only visits after it (capability visits). */ day: number | null; /** How many saved drawings the entry has: a structure placed with variant n is drawn in the nth (capability structures). */ drawings: number };
 /** A structure on the board (rule 701.5): `entry` is its catalog entry; x, y is the lowest corner of its footprint, which is w tiles along x and h along y on level z. */
-export type Structure = { id: number; entry: string; x: number; y: number; z: number; w: number; h: number };
+export type Structure = { id: number; entry: string; x: number; y: number; z: number; w: number; h: number; /** Which of the entry's saved drawings this placement is drawn in (0 to 19, wrapped to the drawings it has), null for its default drawing (capability structures). */ variant: number | null };
 export type Tiles = { has(x: number, y: number, z?: number): boolean; get(x: number, y: number, z?: number): Tile | undefined; list(): Tile[]; size: number };
 export type Mark = "majority" | "unanimous";
 export type Ctx = {
@@ -126,7 +126,7 @@ export type Effect =
   | { type: "hurtPlayer"; player: string; hearts: number }
   | { type: "appear"; entry: string; tile: Tile }
   /** night only: a structure entry onto the board, `tile` its lowest x and y. Every tile of its footprint must be charted, with no piece or creature on it and no other structure. Refused (the night fails) otherwise. */
-  | { type: "place"; entry: string; tile: Tile; under?: true }
+  | { type: "place"; entry: string; tile: Tile; under?: true; variant?: number }
   /** afterAction or night: a structure leaves the board for good (rule 701.5; capability structures). `target.structure` is an id of ctx.structures. Later night rules no longer see it. */
   | { type: "remove"; target: { structure: number } }
   /** night only: moves a creature one tile. Skipped, and logged in History, when another piece or creature already stands there (another rule may have taken it the same night); the creature stays put. */
@@ -240,7 +240,7 @@ export const effects: {
   champion(player: string, reason: string): Effect;
   appear(entry: string, tile: { x: number; y: number; z?: number }): Effect;
   /** night only: put a structure entry on the board; `tile` is the lowest x and y of its footprint (rule 701.5). */
-  place(entry: string, tile: { x: number; y: number; z?: number }): Effect;
+  place(entry: string, tile: { x: number; y: number; z?: number }, opts?: { under?: true; variant?: number }): Effect;
   /** afterAction or night: take a structure off the board (rule 701.5). `target` is {structure: id}, an id from ctx.structures. Refused when it is not on the board. */
   remove(target: { structure: number }): Effect;
   /** afterAction, onJoin or night: give `player` `count` (default 1) of the item entry (rule 704.1). `opts.once` names a grant that reaches each player at most once ever (capability item-grants). */
