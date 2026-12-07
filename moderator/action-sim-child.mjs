@@ -16,7 +16,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const eng = (f) => import(pathToFileURL(join(HERE, "..", "src", f)).href);
 const [gameDir, stateFile, rulesArg = "all"] = process.argv.slice(2);
 const out = { trials: 0, rules: {} };
-const VETO = ["actionAllowed"], OPT_IN = ["giveHeart", "championChange"], ANSWER = ["giveItem", "giveCreature", "strikeCreature", "strikePlayer", "useItem", "nameItem", "writeSpell", "postNote"];
+const VETO = ["actionAllowed"], OPT_IN = ["giveHeart", "championChange"], ANSWER = ["giveItem", "giveCreature", "strikeCreature", "strikePlayer", "structureAction", "useItem", "nameItem", "writeSpell", "postNote"];
 const ACTION_HOOKS = [...VETO, "afterAction", ...OPT_IN, ...ANSWER];
 
 try {
@@ -119,6 +119,17 @@ try {
       for (const [w, c] of [["", lazy({})], [" (standing next to them)", near], [" (standing next to them, on their last heart)", last], [" (standing next to them, having struck today)", again]]) {
         const action = { kind: "strike_player", target: q.ref }, name = `${p.ref} strikes ${q.ref}${w}`;
         add("actionAllowed", c, [actor, action], name); add("strikePlayer", c, [actor, q.ref], name); add("afterAction", c, [actor, action], name);
+      }
+    }
+    // ---- acting on a structure (capability structure-action): each verb the game's structureVerbs rules offer on it, from where the player stands and from next to it
+    for (const s of structureKinds.slice(0, 12)) {
+      const beside = around({ x: s.x, y: s.y, z: s.z })[0] ?? { x: s.x, y: s.y, z: s.z };
+      const near = lazy({ players: withMe(p, () => ({ ...beside })) });
+      let verbs = [];
+      try { const vc = boardCtx({}); for (const m of modules) if (typeof m.structureVerbs === "function") for (const v of m.structureVerbs(vc, vc.structures.find((o) => o.id === s.id) ?? s) ?? []) if (!verbs.includes(v)) verbs.push(v); } catch { /* a throwing structureVerbs is reported by the night check, not here */ }
+      for (const verb of verbs.slice(0, 4)) for (const [w, c] of [["", lazy({})], [" (standing next to it)", near]]) {
+        const action = { kind: "structure_action", structure: s.id, verb }, name = `${p.ref} chooses to ${verb} the ${s.entry} at ${at(s)}${w}`;
+        add("actionAllowed", c, [actor, action], name); add("structureAction", c, [actor, { ...s }, verb], name); add("afterAction", c, [actor, action], name);
       }
     }
     // ---- a heart to a dead player (one of the others counted as dead when nobody is)

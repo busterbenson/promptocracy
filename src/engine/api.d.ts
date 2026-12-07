@@ -84,7 +84,9 @@ export type Action =
   /** Use up one of an item you hold (rule 704.1; capability item-use). entry: the item's catalog id. afterAction is called with it once the use is allowed; a rule's grant effect is how the player gets something back. */
   | { kind: "use_item"; entry?: string }
   /** Strike another player's piece (rules 601.2, 603.1; capability player-strike). target: the struck player's ref. afterAction is called with it once the strike is allowed; a rule's hurtPlayer effect is how it costs them hearts. */
-  | { kind: "strike_player"; target?: string };
+  | { kind: "strike_player"; target?: string }
+  /** Act on a structure on the board without moving (rule 701.5; capability structure-action). structure: its id in ctx.structures; verb: what the player chose ("roll"). afterAction is called with it once the action is allowed; a rule can return points, grant or remove. */
+  | { kind: "structure_action"; structure?: number; verb?: string };
 /** A refusal. status is 400 (default), 403, 409 or 500. */
 export type Refusal = { error: string; status?: 400 | 403 | 409 | 500 };
 export type Effect =
@@ -182,6 +184,13 @@ export type Hooks = {
    *  how far apart they stand, whether the target is on their last heart, and whether the striker has struck today (read ctx.today.strikes) are the rules' to ask. Every module's actionAllowed is asked first,
    *  with { kind: "strike_player", target }. */
   strikePlayer?(ctx: Ctx, striker: Actor, target: string): Refusal | null | undefined;
+  /** Whether `actor` may do `verb` (plain lower-case words, such as "roll") to `structure`, a structure of ctx.structures (rule 701.5; capability structure-action). `refuse(...)` refuses, `null` allows, `undefined` says nothing
+   *  (the rule is not about this structure or verb); an action needs one rule that answers null and none that refuses, so a game with no such rule refuses every action on a structure (default deny). An action costs no
+   *  move and is a public History line; afterAction is then called with { kind: "structure_action", structure, verb } (structure is the id) and can return points, grant or remove. The engine checks only that the
+   *  structure is on the board and the verb is plain words; whether the actor is living, stands next to it, and how often they may are the rule's to ask (the tiles of a structure are structureAt / covers; read ctx.players). */
+  structureAction?(ctx: Ctx, actor: Actor, structure: Structure, verb: string): Refusal | null | undefined;
+  /** The verbs `structure` offers the viewer, for the page's buttons (rule 701.5; capability structure-action): a list of verbs, or undefined for none. Every rule's list is joined in rule order. Offering is not allowing: structureAction decides each verb (a disallowed one is shown disabled with its reason). */
+  structureVerbs?(ctx: Ctx, structure: Structure): string[] | undefined;
   /** Whether `poster` may leave a note or a comment on the site (rule 805.1; capability notes). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined` says nothing; a post needs one rule that
    *  answers null and none that refuses. The text is never passed and a rule can't read posts. A game with no module for this hook has no Notes page. A post is not a turn action: actionAllowed is not asked. */
   postNote?(ctx: Ctx, poster: Actor, post: NotePost): Refusal | null | undefined;

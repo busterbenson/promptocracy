@@ -12,7 +12,7 @@
 //               {allowed, reason?}, the same answers the write routes give (turnBlock)
 import { getPlayer } from "../lib/auth";
 import { clockNow, electorsOf, isLocked, loadToday, lockMessage, settingsOf, timeZoneOf } from "../lib/day";
-import { NO_RULE_GIVES, NO_RULE_USES, boardContext, checkChampionChange, checkGiveCreature, checkGiveHeart, checkGiveItem, checkStrikeCreature, checkStrikePlayer, checkUseItem, hasGiveCreature, hasGiveHeart, hasGiveItem, hasStrike, hasStrikePlayer, hasUseItem, itemEntriesOf, lightContext, loadGiven, stateOf } from "../engine/host";
+import { NO_RULE_GIVES, NO_RULE_USES, boardContext, checkChampionChange, checkGiveCreature, checkGiveHeart, checkGiveItem, checkStrikeCreature, checkStrikePlayer, checkStructureAction, checkUseItem, hasGiveCreature, hasGiveHeart, hasGiveItem, hasStrike, hasStrikePlayer, hasStructureAction, structureVerbsOf, hasUseItem, itemEntriesOf, lightContext, loadGiven, stateOf } from "../engine/host";
 import { eraView } from "../lib/eras";
 import { proposalLimitMessage } from "../lib/proposals.js";
 import { turnBlock } from "../lib/turn";
@@ -149,6 +149,23 @@ export const get = async (ctx: Ctx) => {
       }
     }
   }
+  // Acting on a structure (rule 701.5; capability `structure-action`): for each structure the rules offer a verb on (the optional structureVerbs hook), the verbs and whether the viewer may do each now, with the
+  // reason and the number of the rule that allowed or refused it: {structureId: [{verb, allowed, reason?, rule}]}. A structure no rule offers anything on is left out. null in a game whose rules have no acting on
+  // structures (default deny), and no entries while the day's gate refuses.
+  let structureAction: Record<string, { verb: string; allowed: boolean; reason?: string; rule: number }[]> | null = null;
+  if (player && (player.dead_day == null || player.ghost_day != null) && day && game.status === "playing" && hasStructureAction(game)) {
+    structureAction = {};
+    if (!turnBlock(game, day, turn, player, "structure_action", nowMs)) {
+      const bctx = await boardContext(env, game, { moved: !!turn?.moved_at, gave: !!turn?.gave_at, given: await loadGiven(env, game.id, player.id, game.day) });
+      for (const s of bctx.structures) {
+        const cells = structureVerbsOf(game, bctx, s.id).map((verb: string) => {
+          const asked: any = checkStructureAction(game, bctx, { ref: player.id }, s.id, verb);
+          return asked.error ? { verb, allowed: false, reason: asked.error, rule: asked.rule ?? 0 } : { verb, allowed: true, rule: asked.rule ?? 0 };
+        });
+        if (cells.length) structureAction[String(s.id)] = cells;
+      }
+    }
+  }
   return json({
     day: game.day,
     status: game.status,
@@ -166,7 +183,7 @@ export const get = async (ctx: Ctx) => {
     era: era && { n: era.n, name: era.name, champion: era.champion },
     players: rows.map((r) => ({ name: r.name, color: colorOf(r.color), state: stateOf(r), moved: !!r.moved_at, proposed: r.proposed > 0, ended: !!r.ended_at, voted: r.voted ?? 0 })),
     you: player ? {
-      state: stateOf(player), hearts: player.hearts ?? 3, give_heart: give, give_item: giveItem, give_creature: giveCreature, strike, strike_player: strikePlayer, use_item: useItem,
+      state: stateOf(player), hearts: player.hearts ?? 3, give_heart: give, give_item: giveItem, give_creature: giveCreature, strike, strike_player: strikePlayer, structure_action: structureAction, use_item: useItem,
       moved: !!turn?.moved_at, proposed: !!mine?.proposed, proposals: { made: mine?.proposed ?? 0, limit: perDay }, ended: !!turn?.ended_at, voted: mine?.voted ?? 0,
       can: { move: can("move"), propose: can("propose"), end_turn: can("end_turn"), vote: can("vote") },
       champion: era?.you.champion ? (() => {

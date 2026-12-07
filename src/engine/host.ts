@@ -396,6 +396,35 @@ export function checkStrikePlayer(game: any, ctx: any, striker: { ref: string },
   }
 }
 
+// Does the game have acting on structures at all (a module for the structureAction hook, rule 701.5)? The day's answer offers it only then.
+/** @rule 701.5 */
+export const hasStructureAction = (game: any): boolean => rulesFor(game).implementers("structureAction").length > 0;
+
+// May `actor` do `verb` to the structure `structure` (an id of ctx.structures) (rule 701.5; capability `structure-action`)? Every rule's actionAllowed may veto it, as any action; then the structureAction hook,
+// which is opt-in and default deny: it needs one rule that allows it, so a game with no rule for it refuses every action on a structure. {ok, rule}: the rule that allowed it, or the refusal the route sends.
+/** @rule 701.5 */
+export function checkStructureAction(game: any, ctx: any, actor: { ref: string }, structure: number, verb: string): { ok: true; rule: number } | Refusal {
+  const vetoed = checkAction(game, ctx, actor, { kind: "structure_action", structure, verb });
+  if (vetoed) return vetoed;
+  try {
+    const r = rulesFor(game).structureAction(ctx, actor, structure, verb);
+    return r.ok ? { ok: true, rule: r.rule } : { error: r.error, status: r.status, rule: r.rule };
+  } catch (e) {
+    if (!(e instanceof RuleError)) throw e;
+    console.error(e.message);
+    return { error: "A rule could not be checked. Try again later.", status: 500, rule: e.rule };
+  }
+}
+
+/** The verbs the structure `structure` offers (rule 701.5; the optional structureVerbs hook), [] when none; a rule that throws offers none and is logged, so the page still loads. @rule 701.5 */
+export function structureVerbsOf(game: any, ctx: any, structure: number): string[] {
+  try { return rulesFor(game).structureVerbs(ctx, structure); } catch (e) {
+    if (!(e instanceof RuleError)) throw e;
+    console.error(e.message);
+    return [];
+  }
+}
+
 // Does the game have using of items at all (a module for the useItem hook, rule 704.1; capability `item-use`)? The day's answer offers it only then.
 /** @rule 704.1 */
 export const hasUseItem = (game: any): boolean => rulesFor(game).implementers("useItem").length > 0;

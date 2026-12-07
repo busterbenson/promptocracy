@@ -93,6 +93,7 @@ export function checkModuleEffects(modules, opts = {}) {
       if (board.creature) run("afterAction", board, [ctx, actor, { kind: "strike", creature: board.creature.id }]);
       for (const it of ctx.catalog.filter((e) => e.kind === "item").slice(0, 3)) run("afterAction", board, [ctx, actor, { kind: "use_item", entry: it.id }]);   // using up an item (capability item-use)
       run("afterAction", board, [ctx, actor, { kind: "strike_player", target: "p2" }]);
+      if (ctx.structures.length) run("afterAction", board, [ctx, actor, { kind: "structure_action", structure: ctx.structures[0].id, verb: "roll" }]);
       run("onEnacted", board, [ctx, Object.freeze({ number: 1, player: "p1", target: "101", kind: "edit" })]);
       run("dayEnd", board, [ctx, Object.freeze({ before: { p1: 0, p2: 0, p3: 0 }, given: [], enacted: [1] })]);
       run("night", board, [ctx, Object.freeze({ applied: [] })]);
