@@ -40,7 +40,9 @@ export function fixtureBoards({ catalog = [], settings = {} } = {}) {
     .map((e) => ({ id: e.id, kind: e.kind, name: typeof e.name === "string" ? e.name : null, madeBy: typeof e.madeBy === "string" ? e.madeBy : null, attrs: e.attrs && typeof e.attrs === "object" ? e.attrs : {} }));
   const held = Object.fromEntries(entries.filter((e) => e.kind === "item").map((e) => [e.id, 2]));
   const creatures = entries.filter((e) => e.kind === "creature").slice(0, 5).map((e, i) => ({ id: i + 1, entry: e.id, ...at(10 + i), hearts: Number.isInteger(e.attrs.hearts) ? e.attrs.hearts : 3, items: { ...held } }));
-  const common = { catalog: entries, tiles, settings, now: "2026-01-02T00:00:00.000Z" };
+  // Each structure entry of the catalog stands on the board (up to 3), so the effects a rule returns after a structure action are checked too (capability structure-action). @rule 107.4
+  const structures = entries.filter((e) => e.kind === "structure").slice(0, 3).map((e, i) => ({ id: i + 1, entry: e.id, ...at(Math.min(20 + i, tiles.length - 1)), w: e.attrs.size?.w ?? 1, h: e.attrs.size?.h ?? 1 }));
+  const common = { catalog: entries, tiles, settings, structures, now: "2026-01-02T00:00:00.000Z" };
   return [
     { label: "a young game", ctx: makeCtx({ ...common, day: 1, players: [{ ref: "p1", ...at(0) }, { ref: "p2", ...at(1) }, { ref: "p3", ...at(2) }] }), creature: null },
     { label: "a later game, items held, a player dead", ctx: makeCtx({ ...common, day: 4, creatures, players: [{ ref: "p1", ...at(0), items: { ...held } }, { ref: "p2", ...at(1), items: { ...held } }, { ref: "p3", ...at(2), state: "dead", hearts: 0, deadDay: 3 }] }), creature: creatures[0] ?? null },
@@ -93,6 +95,11 @@ export function checkModuleEffects(modules, opts = {}) {
       if (board.creature) run("afterAction", board, [ctx, actor, { kind: "strike", creature: board.creature.id }]);
       for (const it of ctx.catalog.filter((e) => e.kind === "item").slice(0, 3)) run("afterAction", board, [ctx, actor, { kind: "use_item", entry: it.id }]);   // using up an item (capability item-use)
       run("afterAction", board, [ctx, actor, { kind: "strike_player", target: "p2" }]);
+      for (const s of ctx.structures) {   // every verb the rules offer on it, else "roll"
+        const verbs = [];
+        for (const m of modules) if (typeof m?.structureVerbs === "function") { try { for (const v of m.structureVerbs(ctx, s) ?? []) if (!verbs.includes(v)) verbs.push(v); } catch { /* a throwing structureVerbs is reported by its own check */ } }
+        for (const verb of (verbs.length ? verbs : ["roll"]).slice(0, 4)) run("afterAction", board, [ctx, actor, { kind: "structure_action", structure: s.id, verb }]);
+      }
       run("onEnacted", board, [ctx, Object.freeze({ number: 1, player: "p1", target: "101", kind: "edit" })]);
       run("dayEnd", board, [ctx, Object.freeze({ before: { p1: 0, p2: 0, p3: 0 }, given: [], enacted: [1] })]);
       run("night", board, [ctx, Object.freeze({ applied: [] })]);

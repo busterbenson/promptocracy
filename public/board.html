@@ -622,6 +622,10 @@ import { createNotes } from "/js/notes.js";
     const rows = [row("Size", `${esc(c.w)}×${esc(c.h)} tiles`, chip("704.1")), row("At", esc(noLevel(c.at.label)), chip("701.5"))];
     const go = stepAction(c);   // the move onto it, first: the card is where you decide to go (the tap on its tile opens this card, it does not move)
     if (go) rows.unshift(`<div class="cs"><dt>Move</dt><dd>${go}</dd></div>`);
+    // Acts (rule 701.5; capability structure-action): one row per verb a rule offers on this structure, from the day's answer: a button, the allowing or refusing rule's pill, and the reason under a disabled one.
+    // The action costs no move and needs no tile click. Nothing for a viewer the day gives no answer to, and nothing for a structure no rule offers a verb on.
+    const acts = (DAY && DAY.you && DAY.you.structure_action && DAY.you.structure_action[c.id]) || [];
+    for (const a of acts) rows.push(`<div class="cs"><dt>Act</dt><dd><button type="button" class="btn small givebtn" data-structureact="${esc(c.id)}" data-verb="${esc(a.verb)}"${a.allowed ? "" : " disabled"}>${esc(a.verb.charAt(0).toUpperCase() + a.verb.slice(1))} the ${esc(c.name)}</button></dd><span class="rr">${chip(esc(String(a.rule || "701.5")))}</span>${a.allowed ? "" : `<p>${esc(a.reason || "")}</p>`}</div>`);
     // Inside (public/js/inside.js): who is in this building, as far as the viewer can see; each opens that player's or creature's card. No row when nobody is.
     const who = isBuilding(c) ? occupantsOf(c, BOARD, viewer()) : [];
     if (who.length) rows.push(row("Inside", who.map(o => o.kind === "player"
@@ -877,6 +881,15 @@ import { createNotes } from "/js/notes.js";
     if (gc && !gc.disabled) {
       await hold(gc, async () => {
         const r = await api("/api/give-creature", { creature: Number(gc.dataset.givecreature), entry: gc.dataset.item });
+        await refresh(); await loadDay();
+        if (!r.ok) { const c = $("mroot").querySelector(".mcard dl"); if (c) c.insertAdjacentHTML("beforeend", `<p class="notice err" role="alert">${esc((r.data && r.data.error) || "Something went wrong.")}</p>`); }
+      });
+      return;
+    }
+    const sa = e.target.closest("[data-structureact]");
+    if (sa && !sa.disabled) {
+      await hold(sa, async () => {
+        const r = await api("/api/act-on-structure", { structure: Number(sa.dataset.structureact), verb: sa.dataset.verb });
         await refresh(); await loadDay();
         if (!r.ok) { const c = $("mroot").querySelector(".mcard dl"); if (c) c.insertAdjacentHTML("beforeend", `<p class="notice err" role="alert">${esc((r.data && r.data.error) || "Something went wrong.")}</p>`); }
       });
