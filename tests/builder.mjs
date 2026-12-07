@@ -232,6 +232,22 @@ try {
     await cron();
     check("nothing is paid twice: the scores (Ana 5, Bo 6, Cy 5) and one 'approved' line per ticket stay as they were after another run", before === J([5, 6, 5, 2, "Ready", "Ready"]) && J([score("Ana"), score("Bo"), score("Cy"), paidLines(), tk(11).state, tk(13).state]) === before, before);
   }
+  {
+    // The first round goes live 10 minutes before 3:00 am (too late for a second round, SECOND_ROUND_MIN): what the payments pay is paid, stays Approved (in the queue)
+    // and is built from the next night on. After 3:00 am (inside the deploy grace) is the same branch.
+    const n = game().day;
+    d1(state, `INSERT INTO proposals (id, game_id, number, player_id, day_proposed, day_ballot, kind, scope, target, words, title, draft_head, before_text, after_text, drafted_by, base_sha, mark, status, needed, electorate, created_at, confirmed_at)
+      VALUES ('bd-pc', '${gid}', 912, '${id.Ana}', ${n - 1}, ${n}, 'amend', 'rule', '401', 'w', 'Change 401', 'Change 401', 'b', 'a', 'model', 's', 'majority', 'on_ballot', 2, 3, 'x', 'x')`);
+    d1(state, names.map((v) => `INSERT INTO votes (game_id, proposal_id, player_id, day, vote, cast_at, updated_at) VALUES ('${gid}', 'bd-pc', '${id[v]}', ${n}, 'yes', 'x', 'x')`).join("; "));
+    const d = await midnight();
+    const c = await mod("POST", `days/${n}/claim`, { sha: SHA("3"), outcomes: [{ number: 912, seq: 1, applied: true, commit: SHA("3") }], builds: [{ ticket: "W5", outcome: "no_time" }] });
+    dev("clock", plus(d.deadline_at, -10));
+    dev("bundle_sha:bd", SHA("3"));
+    await cron();
+    check("live at 2:50: Ana's +10 pays W11 (8 of her 15), it stays Approved with its place in the queue, and the night ends (no second round past the deadline)", c.status === 200 && tk(11).state === "Approved" && tk(11).paid === 8 && tk(11).queue_pos > 0 && score("Ana") === 7 && day(n).status === "done" && game().day === n + 1, J([c, tk(11), score("Ana"), day(n)]));
+    await midnight();
+    check("the next count starts it: W11 is Building, built that night", tk(11).state === "Building" && tk(11).build_start_day === n + 1, J(tk(11)));
+  }
 
   console.log("a game whose rules don't have 803.2: nothing changes");
   {

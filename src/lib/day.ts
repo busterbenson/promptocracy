@@ -53,7 +53,7 @@ import { HISTORY_STATUSES, noticeLink, outcomeNotice, readyApprovedNotice, resul
 import { parseBook } from "./proposals.js";
 import { commissionsFor } from "./ticket-view";
 import { countTicketStatements, readyIds, readyStatements } from "./tickets.js";
-import { BUILD_RULE, LATE_REASON, OWES_SQL, buildingRows, liveStatements, missStatements, owedCount, startStatements } from "./builds.js";
+import { BUILD_RULE, LATE_REASON, OWES_SQL, SECOND_ROUND_MIN, buildingRows, liveStatements, missStatements, owedCount, startStatements } from "./builds.js";
 import { DEADLINE_REASON, DEPLOY_GRACE_MINUTES, DEPLOY_REASON, ENACT_REASON, resultSentence, returnedBody, tally } from "./votes.js";
 
 // The game's time zone: the bundled rules' setting when the game has a bundle that sets one, else the game's own.
@@ -454,9 +454,9 @@ export async function nightBoard(env: Env, game: any, day: DayRow, nowMs: number
 // or else that increases the time things take by a whole day"). After the moderator's step, so the night's rule changes and actions are live and
 // their points given (401.1, 103.8), and before the board: every Ready ticket not on hold (801.9) is paid if its requester can pay it all now,
 // tonight's approvals first, then the others oldest pass first (readyIds), each against the points left after the one before it. In a game whose
-// rules have 803.2, before the 3:00 am deadline (107.6), what was paid goes Building and the night goes back to the moderator (processing) to
+// rules have 803.2, at least SECOND_ROUND_MIN minutes before the 3:00 am deadline (107.6), what was paid goes Building and the night goes back to the moderator (processing) to
 // build it, the same night: the moderator's step then waits for that claim and its deploy as for the first, and this step runs again after it,
-// paying nothing new (no points were given in between) and so ending the night. Past the deadline a ticket paid here stays Approved, in the
+// paying nothing new (no points were given in between) and so ending the night. Later than that a ticket paid here stays Approved, in the
 // queue, and goes Building at the next count. Once a night: nothing here runs after the board (days.board_at), and every write is guarded by
 // the stored state (Ready, Approved, paid_at), so a second run pays nothing twice.
 /** @rule 107.6, 801.4, 801.9, 803.1, 803.2 */
@@ -470,7 +470,7 @@ export async function payAfterPoints(env: Env, game: any, day: DayRow, nowMs: nu
   const now = nowIso(nowMs);
   const ready = await readyIds(env.DB, game.id, day.n);
   const deadline = Date.parse(fresh.deadline_at || "") || deadlineAfter(timeZoneOf(game), Date.parse(day.ends_at));
-  const start = builderOn(game) && nowMs < deadline;
+  const start = builderOn(game) && nowMs < deadline - SECOND_ROUND_MIN * 60_000;
   const stmts: any[] = ready.length ? readyStatements(env.DB, game, ready, day.n, now, await readyNotices(env, game, ready), guard) : [];
   if (start) {
     stmts.push(...startStatements(env.DB, game, day.n, now, open));

@@ -426,7 +426,7 @@ try {
   const names2 = JSON.stringify((await (await rf(`${A}/wk/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${tok.access_token}` }, body: J({ jsonrpc: "2.0", id: 1, method: "tools/list" }) })).json()));
   check("the tool list names the three workshop tools", ["list_tickets", "read_ticket", "post_to_ticket"].every((n) => names2.includes(`"${n}"`)));
 
-  console.log("Ready (rule 801.4): can't pay the whole price -> Ready; each night's count pays the ones who now can, once, oldest pass first");
+  console.log("Ready (rule 801.4): can't pay the whole price -> Ready; each night pays the ones who now can, once, oldest pass first, after the night's points (payAfterPoints)");
   {
     const dayNow = () => game().day;
     const queueMax = () => d1(state, `SELECT COALESCE(MAX(queue_pos), 0) AS m FROM tickets WHERE game_id = '${gid}'`)[0].m;
@@ -449,12 +449,12 @@ try {
     check("a Ready ticket can't be edited or confirmed (409) and the list shows its state", (await Ana.post(`${T}/W${num(anaT)}/edit`, { title: "x" })).status === 409 && (await visitor.get(T)).data.tickets.find((t) => t.n === anaT.n).state === "Ready");
     const pend2 = await rf(`${A}/wk/api/moderator/pending`, { headers: { authorization: `Bearer ${TOKEN}` } }).then((r) => r.json());
     check("the moderator's pending list never names a Ready ticket's proposal", !J(pend2).includes(`"${pn(cyT).slice(1)}"`) || !J(pend2.job?.passed || []).includes("commission"), J(pend2.job?.passed || []).slice(0, 200));
-    check("the count does not pay Ready tickets that still can't pay on a later night (nothing changes, no second log line)", (await midnight()) && ready0 + 2 === d1(state, `SELECT COUNT(*) AS n FROM tickets WHERE state = 'Ready'`)[0].n && d1(state, `SELECT COUNT(*) AS n FROM ticket_log WHERE kind = 'ready'`)[0].n === 3);
+    check("the night does not pay Ready tickets that still can't pay on a later night (nothing changes, no second log line)", (await midnight()) && ready0 + 2 === d1(state, `SELECT COUNT(*) AS n FROM tickets WHERE state = 'Ready'`)[0].n && d1(state, `SELECT COUNT(*) AS n FROM ticket_log WHERE kind = 'ready'`)[0].n === 3);
     // now everyone can pay: Bo 7, Cy 40, Ana 5
     d1(state, `UPDATE players SET score = 7 WHERE id = '${id.Bo}'; UPDATE players SET score = 40 WHERE id = '${id.Cy}'; UPDATE players SET score = 5 WHERE id = '${id.Ana}'`);
     await midnight();
     const order = d1(state, `SELECT number FROM tickets WHERE game_id = '${gid}' AND queue_pos > ${q0} ORDER BY queue_pos`).map((r) => r.number);
-    check("the next count pays all three once and approves them, behind the tickets already queued, oldest pass first (W2, then Cy's before Ana's)",
+    check("the next night pays all three once and approves them, behind the tickets already queued, oldest pass first (W2, then Cy's before Ana's)",
       J(order) === J([2, num(cyT), num(anaT)]) && [2, num(cyT), num(anaT)].every((n, i) => tk(n).state === "Building" && tk(n).queue_pos === q0 + 1 + i && !!tk(n).paid_at && !!tk(n).approved_at), J(order));
     const okNotes = d1(state, `SELECT body, link FROM notifications WHERE game_id = '${gid}' AND kind = 'commission_approved' AND player_id = '${id.Ana}' ORDER BY id`);
     check("a Ready ticket that is now paid and Approved tells every player, once: W2's line is 'A commission W2 (title, 7 points). Approved: Bo paid 7 points.' and opens its ticket",

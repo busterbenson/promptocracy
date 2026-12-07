@@ -565,13 +565,16 @@ export function nightItems(nightLog, sinceIso) {
  * The log says what the moderator did as it went; the Worker has the last word. A proposal the site now lists as not applied (it was committed, but the claim or the deploy
  * missed the deadline) did not take effect, and nor did a ticket built on a night that timed out. `notApplied` is GET pending's list; `dayStatus` the night's own status.
  */
-export function settleItems(items, notApplied, dayStatus) {
+export function settleItems(items, notApplied, dayStatus, built = []) {
   const listed = new Map((notApplied ?? []).map((q) => [`P${q.number}`, q]));
+  // The tickets the site lists as Done that night (GET pending's processed[].built): a night with two rounds (the builds its payments paid after the points)
+  // that timed out in the second still put the first round's builds live.
+  const live = new Set((built ?? []).map((n) => `W${n}`));
   for (const it of items) {
     if (!it.applied) continue;
     const q = listed.get(it.id);
     if (q) { it.applied = false; it.reason = q.reason ?? "the site lists it as not applied"; delete it.rules; }
-    else if (!/^P\d+$/.test(it.id) && dayStatus === "timed_out") { it.applied = false; it.reason = "built, but the night timed out and its changes never went live"; delete it.rules; }
+    else if (!/^P\d+$/.test(it.id) && dayStatus === "timed_out" && !live.has(it.id)) { it.applied = false; it.reason = "built, but the night timed out and its changes never went live"; delete it.rules; }
   }
   return items;
 }
@@ -798,7 +801,9 @@ export async function tick(optsIn) {
       }
       // (c) a claim whose deploy is not live after 15 minutes: say so once, with what the checks say about the head.
       if (job?.status === "deploying" && job.deploy_live === false) {
-        night.deploying_since ??= new Date(opts.now()).toISOString();
+        // Timed per claimed commit: a night's second round (the builds its payments paid after the points, src/lib/day.ts payAfterPoints) is a deploy of its own.
+        if ((night.deploying_sha ?? job.commit_sha) !== job.commit_sha || !night.deploying_since) night.deploying_since = new Date(opts.now()).toISOString();
+        night.deploying_sha = job.commit_sha;
         // A deploy fix that is published but whose claim did not move (the route answered something else): asked again.
         for (let i = 0; i < (night.deploy_fixes ?? []).length; i++) {
           const f = night.deploy_fixes[i];
@@ -847,7 +852,7 @@ export async function tick(optsIn) {
           const nl = nightItems(join(opts.stateDir, `${opts.slug}.night.jsonl`), since);
           night.moderator_errors = nl.errors; night.pre_claim = nl.pre_claim;
           const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
-          try { const dir = cloneGame(opts, work); settleItems(nl.items, pend.body.not_applied, processed.find((d) => d.n === last)?.status); for (const it of nl.items) if (it.applied && it.commit && !it.rules) it.rules = rulesOfCommit(dir, it.commit); }
+          try { const dir = cloneGame(opts, work); settleItems(nl.items, pend.body.not_applied, processed.find((d) => d.n === last)?.status, processed.find((d) => d.n === last)?.built); for (const it of nl.items) if (it.applied && it.commit && !it.rules) it.rules = rulesOfCommit(dir, it.commit); }
           finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
           night.verify = await verify(opts, last, nl.items, log);
           did.push(`verified night ${last}`); save();

@@ -20,6 +20,13 @@ export const NO_TIME = "no time left";
 /** Why a ticket wasn't built when the night's changes did not go live in time (rules 107.6, 803.4). @rule 107.6, 803.4 */
 export const LATE_REASON = `the night's changes did not go live by ${DEPLOY_CLOCK}`;
 export const LIMITS = { reason: 400, note: 200, made: 24 };
+/**
+ * A night's second round (the builds of what its payments paid after the points, payAfterPoints in src/lib/day.ts) starts only with at least this many
+ * minutes left before the 3:00 am deadline (rule 107.6): the moderator stops claiming 5 minutes before it (CLAIM_MARGIN_MIN in moderator/process-day.mjs) and a
+ * build needs the rest. With less, what was paid stays Approved and goes Building at the next count, so no ticket is reported "not built" without a try.
+ * @rule 107.6, 803.2
+ */
+export const SECOND_ROUND_MIN = 15;
 const SHA = /^[0-9a-f]{40}$/;
 const MADE = /^(?:[ICTSF][1-9]\d{0,3}|\d{3}(?:\.\d{1,3})?)$/;
 
