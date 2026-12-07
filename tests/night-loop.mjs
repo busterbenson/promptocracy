@@ -203,6 +203,21 @@ try {
     check("replayed: the windfall gives Ana 102 and the Era ends on that night (Ana Champion, her 102 kept, scores back to 0)", r.status === 200 && e.length === 3 && e[1].ended_day === m && e[1].champion_id === id.Ana && JSON.parse(e[1].final_scores)[id.Ana] === 102 && score("Ana") === 0,
       J([r, e, score("Ana")]));
   }
+
+  console.log("an Era a landing ended today: tonight's board is told, and the night's close ends no second one (rule 402.3)");
+  {
+    // What a landing (scripts/landed-proposal.mjs, landedEnactStatements) leaves when it wins an Era during day n: that Era ended on day n, the next one opens on day n + 1.
+    const n = game().day;
+    const open = eras().find((x) => x.ended_day === null);
+    d1(state, `UPDATE eras SET ended_day = ${n}, champion_id = '${id.Bo}', final_scores = '{}' WHERE game_id = '${gid}' AND n = ${open.n}`);
+    d1(state, `INSERT INTO eras (game_id, n, started_day) VALUES ('${gid}', ${open.n + 1}, ${n + 1})`);
+    zero();
+    d1(state, `UPDATE players SET score = 97 WHERE id = '${id.Ana}'`);
+    const ns = (await mod("GET", "night-state")).data;
+    check("tonight's board is told of the Era the landing ended today", ns?.day === n && ns?.eraEnded?.era === open.n && ns.eraEnded.day === n, J(ns?.eraEnded));
+    await midnight();
+    check("the windfall takes Ana to 102, but the night already ended an Era: no second one, her points stay", day(n).status === "done" && score("Ana") === 102 && eras().length === open.n + 1 && eras()[open.n].ended_day === null, J([day(n), score("Ana"), eras()]));
+  }
 } catch (e) {
   fail++; console.log("  FAIL  harness:", e?.stack || e);
   if (srv) console.log(srv.log().slice(-3000));
