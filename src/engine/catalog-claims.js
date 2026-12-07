@@ -13,7 +13,7 @@ import { canonical } from "./lint.js";
  * @rule 703.1
  */
 export function catalogClaimProblems({ registry = {}, required = {}, known, sources = {} }) {
-  return [...definedProblems(registry, known), ...readProblems(registry, sources), ...requiredProblems(registry, required)];
+  return [...definedProblems(registry, known), ...readProblems(registry, sources, required), ...requiredProblems(registry, required)];
 }
 
 /** (a) Each registry key is defined by a rule the text has. @rule 703.3 */
@@ -24,8 +24,19 @@ function definedProblems(registry, known) {
 // What the model needs to fix a direct read: the helper, its import, a literal key, and where the key is defined (rules 703.1-703.3).
 const ATTR_HINT = 'use attr(entry, "key") with a literal key (import { attr } from "promptocracy/engine"); a key no rule defines yet goes in the module\'s export const attributes = [{ key, type, kinds }]';
 
+/**
+ * What to write when a rule reads a key no rule defines: the rule that first needs a key defines it (703.3), in its own module. A key a kind needs (rule 704's
+ * `required`, such as a structure's size) is given with its type and kind, so the line can be pasted as it stands. @rule 703.1
+ */
+function defineHint(key, required) {
+  const need = Object.entries(required ?? {}).flatMap(([kind, list]) => (list ?? []).filter((a) => a.key === key).map((a) => ({ kind, type: a.type })));
+  if (!need.length) return `the rule that first reads it defines it: add { key: "${key}", type, kinds } to this rule's \`export const attributes\` (703.3)`;
+  const kinds = JSON.stringify(need.map((n) => n.kind));
+  return `no rule defines it yet, though a ${need.map((n) => n.kind).join(" and a ")} needs it (704.1): the rule that first reads it defines it, so add \`export const attributes = [{ key: "${key}", type: "${need[0].type}", kinds: ${kinds}, meaning: "..." }]\` to this rule's module (703.3)`;
+}
+
 /** (b) How rule code reads an attribute. @rule 703.2 */
-function readProblems(registry, sources) {
+function readProblems(registry, sources, required) {
   const problems = [];
   for (const [file, src] of Object.entries(sources)) {
     let calls;
@@ -33,7 +44,7 @@ function readProblems(registry, sources) {
     for (const c of calls) {
       if (c.problem) problems.push(`${file}:${c.line} ${c.problem} (703.2)`);
       else if (c.key === null) problems.push(`${file}:${c.line} attr() needs a literal key, like attr(entry, "speed"), so the check can see which attribute it reads (703.2)`);
-      else if (!Object.hasOwn(registry, c.key)) problems.push(`${file}:${c.line} attr(..., "${c.key}") reads an attribute no rule defines (703.1)`);
+      else if (!Object.hasOwn(registry, c.key)) problems.push(`${file}:${c.line} attr(..., "${c.key}") reads an attribute no rule defines (703.1); ${defineHint(c.key, required)}`);
     }
   }
   return problems;
