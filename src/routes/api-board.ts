@@ -36,12 +36,16 @@ export const get = async ({ env, data }: Ctx) => {
   const creatures = (await env.DB.prepare("SELECT id, entry_id, x, y, z, hearts, rests_night, appeared_day FROM creatures WHERE game_id = ? AND gone_day IS NULL ORDER BY id").bind(g.id).all()).results as any[];
   const structures = (await env.DB.prepare("SELECT id, entry_id, x, y, z, w, h FROM structures WHERE game_id = ? AND gone_day IS NULL ORDER BY id").bind(g.id).all()).results as any[];
   const entries = new Map(((bundleFor(g).bundle as any).catalog ?? []).map((e: any) => [e.id, e]));
-  // The drawing a rule shows for a creature (701.1): the entry its creatureDrawing hook answers, else its own. Asked only when the game has such a rule.
-  let drawn: Record<number, string> = {};
-  if (rulesFor(g).implementers("creatureDrawing").length) { try { drawn = creatureDrawings(g, await boardContext(env, g)); } catch (e: any) { console.error(e?.message || e); } }   // the public board still answers without the rules' drawings
-  // The items a rule has drawn on a player's avatar (701.1; capability `avatar-marks`): {player id: [entry ids]}. Asked only when the game has such a rule; a rule that fails leaves the pieces plain.
-  let marked: Record<string, string[]> = {};
-  if (rulesFor(g).implementers("avatarMarks").length) { try { marked = avatarMarksOf(g, await boardContext(env, g)); } catch (e: any) { console.error(e?.message || e); } }
+  // What the game's rules draw on the board: a creature's drawing (701.1, its creatureDrawing hook, else its own) and the items on a player's avatar (701.1, capability `avatar-marks`, {player id: [entry ids]}).
+  // Asked only when the game has such a rule, from ONE board context however many of them it has; a rule that fails leaves the board plain (it still answers without them).
+  let drawn: Record<number, string> = {}, marked: Record<string, string[]> = {};
+  const R = rulesFor(g), drawsCreatures = R.implementers("creatureDrawing").length > 0, marksAvatars = R.implementers("avatarMarks").length > 0;
+  if (drawsCreatures || marksAvatars) {
+    let bctx: any = null;
+    try { bctx = await boardContext(env, g); } catch (e: any) { console.error(e?.message || e); }
+    if (bctx && drawsCreatures) { try { drawn = creatureDrawings(g, bctx); } catch (e: any) { console.error(e?.message || e); } }
+    if (bctx && marksAvatars) { try { marked = avatarMarksOf(g, bctx); } catch (e: any) { console.error(e?.message || e); } }
+  }
   // What each creature holds (rule 704.1; capability `creature-items`): public, like players' holdings. [{entry, name, count}], [] when it holds nothing.
   const held = await loadCreatureHeld(env, g.id), itemCatalog = itemEntriesOf(g);
   /** @rule 704.1 */

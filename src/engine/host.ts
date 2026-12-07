@@ -997,15 +997,16 @@ export function creatureDrawings(game: any, ctx: any): Record<number, string> {
  * @rule 701.1
  */
 export function avatarMarksOf(game: any, ctx: any): Record<string, string[]> {
-  const rules = rulesFor(game), out: Record<string, string[]> = {};
+  const rules = rulesFor(game), out: Record<string, string[]> = {}, logged = new Map<number, string>();
   if (!rules.implementers("avatarMarks").length) return out;
   for (const p of ctx.players) {
     try {
       const { marks, problems } = rules.avatarMarks(ctx, p);
-      for (const x of problems) console.error(`rule ${x.rule} (avatarMarks): ${x.message}`);
+      for (const x of problems) if (!logged.has(x.rule)) logged.set(x.rule, x.message);   // one line a rule a request, not one a player
       if (marks.length) out[p.ref] = marks;
     } catch (e: any) { console.error(e?.message || e); }
   }
+  for (const [rule, message] of logged) console.error(`rule ${rule} (avatarMarks): ${message}`);
   return out;
 }
 

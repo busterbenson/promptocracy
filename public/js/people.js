@@ -1,5 +1,5 @@
 // Players on the page: the piece drawn small, and the player pill (their piece + name) used everywhere a name appears.
-import { ensureDefs, pieceSVG, markImagesSVG } from "/js/pieces.js";
+import { ensureDefs, pieceSVG, cardMarksSVG } from "/js/pieces.js";
 import { CANVAS, HEIGHT, FIT, MID } from "/js/pieces-data.js";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -12,7 +12,7 @@ export const hexOf = (c) => (c && /^#[0-9a-f]{6}$/i.test(c.hex) ? c.hex : "#888"
 export function mini(p, cls = "", marks = null) {
   ensureDefs();
   const mid = (MID[p.shape] ?? MID.pawn) * HEIGHT / CANVAS.tall * (FIT[p.shape] || FIT.pawn);
-  return `<svg ${cls ? `class="${cls}" ` : ""}viewBox="-22 ${(mid - 25).toFixed(1)} 44 50" aria-hidden="true">${pieceSVG({ shape: p.shape, color: p.color, scale: 1, clip: false, state: p.state })}${marks && marks.length ? markImagesSVG(marks, { x: 3, y: mid + 24, s: 17 }) : ""}</svg>`;
+  return `<svg ${cls ? `class="${cls}" ` : ""}viewBox="-22 ${(mid - 25).toFixed(1)} 44 50" aria-hidden="true">${pieceSVG({ shape: p.shape, color: p.color, scale: 1, clip: false, state: p.state })}${cardMarksSVG(marks, mid)}</svg>`;
 }
 
 /**

@@ -33,7 +33,7 @@ export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-i
   "tests/actions.mjs", "tests/chat.mjs", "tests/gremlin.mjs", "tests/gremlin-general.mjs", "tests/threads.mjs", "tests/entries.mjs", "tests/open-work.mjs",
   "tests/workshop.mjs", "tests/ticket-hold.mjs", "tests/notes.mjs", "tests/post-note.mjs", "tests/yours.mjs", "tests/history.mjs", "tests/eras.mjs",
   "tests/catalog.mjs", "tests/item-grants.mjs", "tests/spellbook.mjs", "tests/spellbook-server.mjs", "tests/spellbook-migration.mjs", "tests/catalog-art-scale-migration.mjs", "tests/resize-structure.mjs", "tests/give-item.mjs", "tests/creature-items.mjs", "tests/strike.mjs", "tests/player-strike.mjs", "tests/use-item.mjs", "tests/avatar-marks.mjs", "tests/structure-remove.mjs", "tests/heal-today-under.mjs", "tests/private-card-visits.mjs", "tests/newsletter.mjs", "tests/newsletter-migration.mjs", "tests/newsletter-note-migration.mjs", "tests/email-unsubscribe.mjs", "tests/email-opt-out-migration.mjs",
-  "tests/inside.mjs", "tests/art.mjs", "tests/art-cuts.mjs", "tests/art-addr.mjs", "tests/structure-fit.mjs", "tests/board-depth.mjs", "tests/size-class.mjs", "tests/cutout.mjs", "tests/rule-history.mjs", "tests/keep-newest.mjs", "tests/art-sweep.mjs",
+  "tests/inside.mjs", "tests/art.mjs", "tests/art-cuts.mjs", "tests/art-addr.mjs", "tests/structure-fit.mjs", "tests/board-depth.mjs", "tests/avatar-marks-draw.mjs", "tests/size-class.mjs", "tests/cutout.mjs", "tests/rule-history.mjs", "tests/keep-newest.mjs", "tests/art-sweep.mjs",
   "tests/chat-bar.mjs", "moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs", "moderator/supervisor.test.mjs",
   "tests/workshop-migration.mjs", "tests/eras-migration.mjs", "tests/actions-migration.mjs", "tests/notes-migration.mjs", "tests/one-gremlin-migration.mjs",
   "tests/uses-migration.mjs", "tests/quality/harness.test.mjs"];
@@ -64,6 +64,7 @@ export const PATH_MAP = [
   [/^migrations\/0040_newsletter_note\.sql$/, ["tests/newsletter-note-migration.mjs", "tests/newsletter.mjs"]],
   [/^src\/engine\/capabilities\/newsletter\.js$/, ["tests/newsletter.mjs"]],
   [/^src\/engine\/capabilities\/avatar-marks\.js$/, ["tests/avatar-marks.mjs"]],
+  [/^public\/js\/(board|pieces|people)\.js$/, ["tests/avatar-marks-draw.mjs"]],
   [/^public\/js\/board\.js$/, B("avatar-marks-browser")],
   [/^src\/routes\/api-board\.ts$/, ["tests/avatar-marks.mjs"]],
   [/^public\/js\/yours\.js$/, B("yours-browser", "spellbook-browser", "quiet-browser")],

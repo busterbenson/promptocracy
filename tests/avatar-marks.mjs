@@ -15,7 +15,7 @@ let srv, stub;
 try {
   migrate(state);
   r2Put(state, `art/${FLOWER_ART}`, stubPng(3));
-  stub = await startRulesStub(await freePort(), { "/busterbenson/visited/main/RULES.md": readFileSync(ROOT + "/tests/fixtures/games/visited/RULES.md", "utf8") });
+  stub = await startRulesStub(await freePort(), { "/busterbenson/visited/main/RULES.md": readFileSync(ROOT + "/tests/fixtures/games/visited/RULES.md", "utf8"), "/busterbenson/hunted/main/RULES.md": readFileSync(ROOT + "/tests/fixtures/games/hunted/RULES.md", "utf8") });
   const g = await createGame(state, { slug: "visited", name: "Visited", max: 6, rulesBase: stub.base, repo: "busterbenson/visited" });
   d1(state, "CREATE TABLE IF NOT EXISTS dev_controls (key TEXT PRIMARY KEY, value TEXT)");
   d1(state, `INSERT INTO dev_controls (key, value) VALUES ('clock', '2026-03-08T19:00:00.000Z') ON CONFLICT (key) DO UPDATE SET value = excluded.value`);
@@ -25,6 +25,8 @@ try {
   const ana = await join(srv.base, "visited", g.code, { email: "ana@example.com", name: "Ana", color: "teal" });
   const bo = await join(srv.base, "visited", g.code, { email: "bo@example.com", name: "Bo", color: "cobalt" });
   await join(srv.base, "visited", g.code, { email: "cy@example.com", name: "Cy", color: "jade" });
+  const day0 = (await ana.get("/visited/api/board")).data.pieces;
+  check("before the game starts (no day yet): the board answers, every piece's marks is []", day0.length === 3 && day0.every((p) => Array.isArray(p.marks) && p.marks.length === 0), J(day0.map((p) => p.marks)));
   const TOKEN = "mod-token-0123456789abcdefghij";
   d1(state, [
     `UPDATE games SET status = 'playing', day = 3, phase = 'open', moderator_token_hash = '${createHash("sha256").update(TOKEN).digest("hex")}' WHERE id = '${gid}'`,
@@ -65,6 +67,11 @@ try {
   const p4 = await pieces();
   check("api/board on day 4: no piece is marked (the give was day 3; nothing was stored to clear)", p4.every((p) => p.marks.length === 0), J(p4.map((p) => p.marks)));
   check("no table or column was added for it: the platform stores nothing", d1(state, "SELECT COUNT(*) AS n FROM sqlite_master WHERE name LIKE '%mark%' OR sql LIKE '%avatar%'")[0].n === 0);
+  console.log("a game whose rules have no avatarMarks rule");
+  const h = await createGame(state, { slug: "hunted", name: "Hunted", max: 6, rulesBase: stub.base, repo: "busterbenson/hunted" });
+  const hana = await join(srv.base, "hunted", h.code, { email: "hana@example.com", name: "Hana", color: "teal" });
+  const hb = (await hana.get("/hunted/api/board")).data;
+  check("api/board: its pieces carry marks: [] (the hook is never asked)", hb.pieces.length === 1 && hb.pieces.every((p) => Array.isArray(p.marks) && p.marks.length === 0), J(hb.pieces.map((p) => p.marks)));
 } catch (e) {
   fail++;
   console.log("  FAIL  harness error:", e?.stack || e);

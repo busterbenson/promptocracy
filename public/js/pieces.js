@@ -115,12 +115,21 @@ export function markImagesSVG(marks, { x, y, s }) {
   };
   return `<g class="avatar-marks" role="img" aria-label="${esc("Carrying " + list.map((m) => m.name || m.entry).join(", "))}">${list.map(one).join("")}</g>`;
 }
-// The marks of a piece standing on the board (feet at 0, 0, drawn at `scale`): about 40 percent of the piece's width, at its bottom right, below its face.
+/** Where a row of `n` badges goes in a box from `left` to `right`: the first badge's left edge, the bottom edge and the side, the side shrunk so the whole row (a badge every 90 percent of its side, running left from the right edge) stays inside. @rule 701.1 */
+export function markRowBox(n, { left, right, bottom, max }) {
+  const k = Math.min(Math.max(n, 1), 3), s = Math.min(max, (right - left) / (1 + 0.9 * (k - 1)));
+  return { x: right - s, y: bottom, s };
+}
+/** The marks of a piece standing on the board (feet at 0, 0, drawn at `scale`): about 40 percent of the piece's width, at its bottom right, below its face, and never wider than the piece. @rule 701.1 */
 export function pieceMarksSVG({ shape, marks, scale = 1.1 }) {
   if (!marks || !marks.length) return "";
   const key = TRACED[shape] ? shape : "pawn", half = HALF_WIDTH[key] * (HEIGHT / CANVAS.tall * (FIT[key] || 1)) * scale;
-  const s = Math.max(10, half * 0.8);
-  return markImagesSVG(marks, { x: half * 0.25, y: 2, s });
+  return markImagesSVG(marks, markRowBox(marks.length, { left: -half, right: half, bottom: 2, max: half * 0.8 }));
+}
+/** The marks on a card's avatar: `mid` is the viewBox's centre (people.js mini), the box is its 44 wide, 50 high, and the row stays inside it. @rule 701.1 */
+export function cardMarksSVG(marks, mid) {
+  if (!marks || !marks.length) return "";
+  return markImagesSVG(marks, markRowBox(marks.length, { left: -21, right: 21, bottom: mid + 24, max: 17 }));
 }
 
 // A creature with no traced piece but a drawing in the catalog (rule 701.1): the drawing, a small upright figure standing on the tile, its feet on the tile's centre, with
