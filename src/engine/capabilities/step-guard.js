@@ -1,8 +1,8 @@
 // Capability: a rule can refuse a creature's step at night (rule 602.4). A veto hook (the first refusal in rule order wins; no module means yes). Storage: none. Adds: the stepAllowed hook, ctx.mayStep.
 // Two ways it is asked, both with the SAME answer: the night's board asks it for every creature `step` effect before the step lands (a refused step is skipped and logged as step_refused, the creature
-// stays where it was and its later steps tonight are skipped, as for an occupied tile, 602.4; a handler that throws counts as a refusal and is logged, never a throw that holds the night), and a
+// stays where it was and its later steps tonight are skipped, as for an occupied tile, 602.4; a handler that throws is the rule's failure, not a refusal: the night skips the rule that planned the step and says so, as for any failing night rule, 107.6), and a
 // stepping rule can ask first with ctx.mayStep(creature, to) to pick another tile (as a biting rule asks ctx.mayBite, 602.5). The hook is asked with the board as the earlier rules left it (602.6),
-// the creature as it stands now and the tile it would step onto; a player's own move is not asked (a rule refuses that with actionAllowed).
+// the creature as it stands now and the tile it would step onto (for a rule that plans more than one step for a creature, ctx.mayStep asks from the tile in ctx.creatures, so it passes the creature as it would stand after the earlier steps: {...creature, x, y}); a player's own move is not asked (a rule refuses that with actionAllowed).
 
 /** @rule 602.4 */
 function refusal(modules, ctx, creature, to, { RuleError, REFUSAL_STATUSES }) {

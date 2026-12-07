@@ -52,7 +52,7 @@ export type Ctx = {
   eraEnded: { era: number; name: string | null; champion: string | null; day: number } | null;
   /** May this creature bite this player (rule 602.5)? Runs every rule's biteAllowed: false when one refuses. A creature or player may be given by id or ref. A biteAllowed handler must not call it. */
   mayBite(creature: Creature | number, player: Player | string): boolean;
-  /** May this creature step onto this tile (rule 526.1)? Runs every rule's stepAllowed: false when one refuses. A creature may be given by id. The night's board asks it for every step anyway; a stepping rule asks first to choose another tile. */
+  /** May this creature step onto this tile (rule 526.1)? Runs every rule's stepAllowed: false when one refuses. A creature may be given by id, or as an object (spread the creature with the x, y it would stand on after its earlier steps when planning more than one step). The night's board asks it for every step anyway; a stepping rule asks first to choose another tile. */
   mayStep(creature: Creature | number, to: { x: number; y: number; z?: number }): boolean;
   /** The id the next creature to appear will get: step or rest it by this id later in the same night. */
   nextCreatureId: number;

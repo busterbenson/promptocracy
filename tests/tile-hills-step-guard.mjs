@@ -14,7 +14,7 @@ const throws = (f) => { try { f(); return null; } catch (e) { return e; } };
 console.log("tile hills: the pure parts");
 check("a chart effect's tile takes hills, a whole number from 0 to 20; anything else is refused by validation", validateEffect(effects.chart([{ x: 1, y: 1, hills: 0 }, { x: 2, y: 1, hills: MAX_HILLS }])) === null
   && [-1, 21, 1.5, "2", null].every((h) => validateEffect({ type: "chart", tiles: [{ x: 1, y: 1, z: 0, hills: h }] }) !== null) && validateEffect(effects.chart([{ x: 1, y: 1 }])) === null, J(effects.chart([{ x: 1, y: 1, hills: 3 }])));
-check("effects.chart keeps hills and entry on the tile; a tile with neither carries neither", J(effects.chart([{ x: 1, y: 1, entry: "T4", hills: 2 }, { x: 2, y: 1 }]).tiles) === J([{ x: 1, y: 1, z: 0, entry: "T4", hills: 2 }, { x: 2, y: 1, z: 0 }]));
+check("effects.chart keeps hills and entry on the tile; a tile with neither carries neither; a null count (a neighbour's, read from ctx.tiles) is left off, so a rule can copy it", J(effects.chart([{ x: 1, y: 1, entry: "T4", hills: 2 }, { x: 2, y: 1 }, { x: 3, y: 1, hills: null }]).tiles) === J([{ x: 1, y: 1, z: 0, entry: "T4", hills: 2 }, { x: 2, y: 1, z: 0 }, { x: 3, y: 1, z: 0 }]));
 const tiles = makeTiles([{ x: 0, y: 0, z: 0, entry: "T4", hills: 3 }, { x: 1, y: 0, z: 0, entry: null }, { x: 2, y: 0, z: 0, hills: 0 }, { x: 3, y: 0, z: 0, hills: "x" }]);
 check("ctx.tiles.get and list carry hills: the whole number, null where the game has no count (or a bad value)", tiles.get(0, 0).hills === 3 && tiles.get(1, 0).hills === null && tiles.get(2, 0).hills === 0 && tiles.get(3, 0).hills === null && tiles.list().map((t) => t.hills).join() === "3,,0,", J(tiles.list()));
 
@@ -48,9 +48,8 @@ const guard = (c, to, snap) => { asked.push([c.id, to.x, snap.creatures.find((k)
 }
 {
   const b = boardWith(() => { throw Object.assign(new Error("boom"), { rule: 530 }); });
-  b.apply([{ type: "step", creature: 1, to: { x: 1, y: 0, z: 0 } }]);
-  const o = b.result().ops[0];
-  check("a guard that throws refuses the step with that message, logged against its rule, and never throws out of the night", o.op === "step_refused" && o.refused && o.rule === 530 && /stepAllowed failed: boom/.test(o.why), J(o));
+  const e = throws(() => b.apply([{ type: "step", creature: 1, to: { x: 1, y: 0, z: 0 } }]));
+  check("a guard that throws is NOT a refusal: the error propagates (the night's rule isolation skips the stepping rule, 107.6) and the board is left as it was, nothing logged, the creature unmoved", e?.message === "boom" && b.result().ops.length === 0 && b.result().creatures.find((c) => c.id === 1).x === 0, J([e?.message, b.result().ops]));
   const plain = createBoard({ n: 2, tiles: grid, catalog: [], nextId: 10, players: [], creatures: [{ id: 1, entry: "C1", x: 0, y: 0, z: 0, hearts: null, resting: false, restsNight: null }] });
   plain.apply([{ type: "step", creature: 1, to: { x: 1, y: 0, z: 0 } }]);
   check("with no guard (a game with no stepAllowed rule) every step goes through as before", plain.result().ops[0].op === "step" && plain.result().creatures[0].x === 1);

@@ -41,7 +41,7 @@ function moveOp(P, e, tiles, occupied) {
  * ones [{id, entry, x, y, z, hearts, resting, restsNight}], `catalog`: [{id, kind, attrs}], `tiles`: has(x, y, z), `nextId`: the id the first appearing creature gets,
  * `structures`: the structures already on the board [{entry, x, y, z, w, h}] (optional), `granted`: the once-grants already given ["<once id>|<player ref>"] (optional), `maxHearts`: the most hearts a player can have, the game's hearts.start (optional, 3),
  * `stepGuard(creature, to, snapshot)`: asked for every creature step before it lands (rule 526.1; capability `step-guard`): null to let it, or {rule, error} to refuse it (the step is skipped and logged, the creature stays where it was). `creature` is the board's creature,
- * `snapshot` is the board as it stands now (the ctx options), so the host can ask the rules with the board the earlier rules left. A guard that throws refuses with that message, never holds the night (optional).
+ * `snapshot` is the board as it stands now (the ctx options), so the host can ask the rules with the board the earlier rules left. A guard that throws is not a refusal: the error propagates and the night skips the rule that planned the step (107.6) (optional).
  * @rule 602.4, 603.1, 603.3
  */
 export function createBoard({ n, players, creatures, catalog, tiles, nextId, structures = [], granted = [], maxHearts = 3, spells = [], stepGuard = null }) {
@@ -181,10 +181,10 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           // logged, as a refused move is: the creature stays where it is (602.4), and one collision does not hold the whole night open.
           // Its later steps tonight were planned from the tile it didn't reach, so they are skipped too: it stays where it is, never jumps a tile.
           if (blocked.has(c.id)) { ops.push({ op: "step_refused", id: c.id, entry: c.entry, x, y, z, why: "an earlier step was refused" }); break; }
-          // A rule may refuse the step (526.1): skipped and logged, naming the rule, like an occupied tile. A guard that throws is a refusal too (a refusal, not a throw that holds the night).
+          // A rule may refuse the step (602.4, capability `step-guard`): skipped and logged, naming the rule, like an occupied tile. A guard that THROWS (a handler's bug) is not a refusal: it
+          // propagates, and the night's own isolation (rule 107.6, `skip`) skips the rule whose step it was, says so in History and tells the moderator, as for any rule that fails.
           if (stepGuard) {
-            let no = null;
-            try { no = stepGuard(c, { x, y, z }, self.snapshot()); } catch (e) { no = { rule: e?.rule ?? null, error: `the rule's stepAllowed failed: ${e?.cause?.message ?? e?.message ?? e}` }; }
+            const no = stepGuard(c, { x, y, z }, self.snapshot());
             if (no) { blocked.add(c.id); ops.push({ op: "step_refused", id: c.id, entry: c.entry, x, y, z, why: no.error, rule: no.rule ?? null, refused: true }); break; }
           }
           if (occupied(x, y, z)) { blocked.add(c.id); ops.push({ op: "step_refused", id: c.id, entry: c.entry, x, y, z, why: `${x},${y},${z} is occupied` }); break; }

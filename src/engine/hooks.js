@@ -311,7 +311,7 @@ export function validateEffects(list) {
 // The effect constructors modules use (re-exported by api.js).
 export const effects = Object.freeze({
   /** @rule 504.1 */
-  chart: (tiles) => ({ type: "chart", tiles: tiles.map((t) => ({ x: t.x, y: t.y, z: t.z ?? 0, ...(typeof t.entry === "string" ? { entry: t.entry } : {}), ...(t.hills !== undefined ? { hills: t.hills } : {}) })) }),
+  chart: (tiles) => ({ type: "chart", tiles: tiles.map((t) => ({ x: t.x, y: t.y, z: t.z ?? 0, ...(typeof t.entry === "string" ? { entry: t.entry } : {}), ...(t.hills !== undefined && t.hills !== null ? { hills: t.hills } : {}) })) }),
   /** @rule 704.1 */
   grant: (player, entry, count = 1, opts = {}) => ({ type: "grant", player, entry, count, ...(opts.once === undefined ? {} : { once: opts.once }) }),
   /** @rule 401 */
