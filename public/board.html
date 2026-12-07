@@ -305,7 +305,7 @@ import { createNotes } from "/js/notes.js";
     NEWS = createNewsletter({ api, me: () => (ME && ME.player ? ME : null), pill, when: whenText, redraw: () => { if (TAB === "summary" || TAB === "history") drawBook(); }, pollMs: window.__NEWS_POLL_MS || 60000 });   // the test sets __NEWS_POLL_MS
     NEWS.bind($("p-summary")); NEWS.bind($("p-history"));
     HIST = createHistory({ api, pill, rpill: n => PROP.rpill(n), pPill: p => PROP.pPill(p), wPill, rulings: () => (DATA && DATA.rulings) || [], issue: i => NEWS.compact(i) });
-    PANELS = createPanels({ api, rpill: n => PROP.rpill(n) });   // the panels a rule turns on (rule 702.1): the Day Info Card at the top left of the board, the Inventory Bar below it
+    PANELS = createPanels({ api, rpill: n => PROP.rpill(n), epoch: () => (INV ? INV.rev() : 0) });   // the panels a rule turns on (rule 702.1): the Day Info Card at the top left of the board, the Inventory Bar below it
     INV = createInventoryBar({ api,
       held: () => { const me = players().find(p => p.color.key === myKey()); return me && me.items ? me.items : []; },
       who: () => ({ mine: myKey(), players: players(), creatures: (BOARD && BOARD.creatures) || [] }), you: () => DAY && DAY.you,
@@ -552,7 +552,7 @@ import { createNotes } from "/js/notes.js";
     el.hidden = !html;
     const bar = $("panel-bar");   // the Inventory Bar, below the board
     if (INV && bar) {
-      INV.set(PANELS.get("inventory-bar"));
+      INV.set(PANELS.get("inventory-bar"), PANELS.read());
       const b = INV.html();
       const t = document.createElement("template"); t.innerHTML = b;   // compared as the browser writes it (an apostrophe in a name is not the same text as its entity), so an unchanged bar is not redrawn
       if (bar.innerHTML !== t.innerHTML) { bar.innerHTML = b; INV.restore(bar); }
