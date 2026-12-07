@@ -164,7 +164,7 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/lib/history-day.ts (1)
 
-- line 49: `item`
+- line 51: `item`
 
 ## src/lib/history.js (1)
 
