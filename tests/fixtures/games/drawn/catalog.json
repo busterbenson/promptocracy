@@ -1,0 +1,72 @@
+[
+ {
+  "id": "C1",
+  "name": "Blob",
+  "kind": "creature",
+  "attrs": {
+   "temper": "hostile",
+   "hearts": 3
+  },
+  "flavor": {}
+ },
+ {
+  "id": "C2",
+  "name": "Moth",
+  "kind": "creature",
+  "attrs": {
+   "temper": "neutral",
+   "hearts": 2
+  },
+  "flavor": {}
+ },
+ {
+  "id": "I1",
+  "name": "Flower",
+  "kind": "item",
+  "attrs": {
+   "acquired": "706"
+  },
+  "flavor": {},
+  "madeBy": "W4",
+  "day": 0
+ },
+ {
+  "id": "I2",
+  "name": "Pebble",
+  "kind": "item",
+  "attrs": {
+   "acquired": "704"
+  },
+  "flavor": {},
+  "madeBy": "W5",
+  "day": 0
+ },
+ {
+  "id": "S1",
+  "name": "Shade",
+  "kind": "structure",
+  "attrs": {
+   "size": {
+    "w": 1,
+    "h": 1
+   }
+  },
+  "flavor": {},
+  "madeBy": "W20",
+  "day": 0,
+  "art": {
+   "saved": [
+    {
+     "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+     "key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+     "key": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+   ],
+   "default": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+ }
+]

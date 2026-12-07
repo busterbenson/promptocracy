@@ -354,8 +354,8 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-board.ts (2)
 
-- line 23: `cutOf`
-- line 50: `addrOf`
+- line 24: `cutOf`
+- line 51: `addrOf`
 
 ## src/routes/api-chat.ts (7)
 
