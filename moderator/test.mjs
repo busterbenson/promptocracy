@@ -1367,6 +1367,31 @@ console.log("the night's builds");
   const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
   check("no 803.2: a job without builds is claimed without a builds key", t.r.status === "claimed" && !("builds" in (t.claims[0] ?? {})), J(t.claims[0]));
 }
+{
+  // Points first, then pay, then build, the same night (Buster, 2026-12-06; src/lib/day.ts payAfterPoints). Round 1: P3 is applied and claimed (day-1).
+  // Once its deploy is live the site pays W7 with the points P3 gave and gives the night back (processing, W7 to build): the main run builds it in a
+  // second pass and claims it as day-1.1, then watches that deploy until the site unlocks.
+  const dl = new Date(Date.now() + 150 * 60_000).toISOString();
+  const st = { game: { day: 1 }, job: job([P(3, "401")], { builds: [], deploy_deadline_at: dl }), onGet: (n, s) => {
+    if (s.job?.status === "deploying" && !s.round2) { s.round2 = s.job.commit_sha; s.job = job([], { builds: [W(7, [GRASS])], deploy_deadline_at: dl, commit_sha: s.round2, tag: "day-1" }); return; }
+    if (s.job?.status === "deploying" && s.job.commit_sha !== s.round2) { s.processed = [{ n: 1, status: "done", commit_sha: s.job.commit_sha, tag: "day-1.1", built: [7] }]; s.job = null; }
+  } };
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15 } } }, state: st, opts: { watch: true, audit: false } });
+  const [c1, c2] = t.claims;
+  check("two rounds: the first claim is the rule change, tagged day-1, with no builds", t.claims.length === 2 && J(c1?.outcomes?.map((o) => [o.number, o.applied])) === J([[3, true]]) && J(c1?.builds) === "[]" && c1?.tag === "day-1", J(t.claims));
+  check("two rounds: the second claim builds W7 (what the night paid after the points), no proposals, tagged day-1.1", J(c2?.outcomes) === "[]" && c2?.builds?.[0]?.ticket === "W7" && c2.builds[0].outcome === "built" && c2.tag === "day-1.1" && J(catalogOn(t.repo.bare).map((e) => [e.id, e.madeBy])) === J([["T1", "W7"]]), J(c2));
+  check("two rounds: each claim's head is tagged (day-1, day-1.1) and deployed, in that order", remoteTags(t.repo.bare).includes("day-1") && remoteTags(t.repo.bare).includes("day-1.1") && g(["rev-parse", "day-1^{commit}"], t.repo.bare).trim() === c1.sha && g(["rev-parse", "day-1.1^{commit}"], t.repo.bare).trim() === c2.sha && J(t.deploys.map((d) => d.sha)) === J([c1.sha, c2.sha]), J([remoteTags(t.repo.bare), t.deploys]));
+  check("two rounds: the main run watched both deploys and ended with a last pass", t.r.status === "claimed" && t.r.rounds === 2 && t.r.final === "idle", J(t.r));
+}
+{
+  // A night that timed out in its second round (its deploy never went live) put its first round's build live: the reconcile reverts only what didn't go live.
+  const repo = gameRepo();
+  const first = await night({ scenario: { apply: {} }, state: { job: job([], { builds: [W(1, [GRASS])] }) }, opts: { repo } });
+  const second = await night({ scenario: { apply: {} }, state: { job: job([], { builds: [W(2, [{ kind: "entry", name: "Bog", catalogKind: "tile" }])] }) }, opts: { repo } });
+  const t = await night({ scenario: { apply: {} }, state: { job: null, processed: [{ n: 1, status: "timed_out", commit_sha: second.claims[0].sha, tag: "day-1.1", built: [1] }] }, opts: { repo } });
+  const subjects = log(repo.bare);
+  check("timed out in round 2: W2's build (never live) is reverted, W1's (Done in round 1) stays", first.claims.length === 1 && subjects.some((l) => /^Revert W2: not built \(day 1\)$/.test(l)) && !subjects.some((l) => /^Revert W1/.test(l)) && J(catalogOn(repo.bare).map((e) => e.id)) === J(["T1"]), J([subjects, catalogOn(repo.bare)]));
+}
 
 });
 

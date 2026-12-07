@@ -189,6 +189,50 @@ try {
     check("claimed built but never live by 4:00 am: still Building, no failure, not Done", c8.status === 200 && tk(5).state === "Building" && tk(5).build_fails === 0 && events("commission_not_built").some((e) => e.day === 8 && /^W5 wasn't built tonight: the night's changes did not go live by 4:00 am\. Trying again tomorrow\.$/.test(e.text)) && day(8).status === "timed_out", J([tk(5), logs(5)]));
   }
 
+  console.log("points first, then pay, then build, the same night (Buster, 2026-12-06; rules 401.1, 801.4, 803.1, 803.2)");
+  {
+    // Rickshaw night 12: Buster had 0 at the count and 30 twenty minutes later (P59, P65, P69 applied), so W22 (5) waited a whole night.
+    // Ana: 0 points, two waiting tickets, W10 (5, older) and W11 (8); her rule change passes (+10). Bo: 0 points, W13 (8) waiting since day 1,
+    // and W12 (4) passes tonight; his rule change passes (+10). Cy: 5 points, W14 (1) on hold. W5 is still owed from day 8.
+    const n = game().day;
+    for (const who of ["Ana", "Bo"]) d1(state, `UPDATE players SET score = 0 WHERE id = '${id[who]}'`);
+    d1(state, `UPDATE players SET score = 5 WHERE id = '${id.Cy}'`);
+    seed(10, "Ana", "Ready", { price: 5, cols: { decided_at: "2026-11-02T00:00:00.000Z" } });
+    seed(11, "Ana", "Ready", { price: 8, cols: { decided_at: "2026-11-03T00:00:00.000Z" } });
+    seed(13, "Bo", "Ready", { price: 8, cols: { decided_at: "2026-11-01T00:00:00.000Z" } });
+    seed(12, "Bo", "Proposed", { ballot: n, price: 4 });
+    seed(14, "Cy", "Ready", { price: 1, cols: { decided_at: "2026-11-01T00:00:00.000Z", held_at: "2026-11-05T00:00:00.000Z" } });
+    for (const [pid, num, who] of [["bd-pa", 910, "Ana"], ["bd-pb", 911, "Bo"]]) {
+      d1(state, `INSERT INTO proposals (id, game_id, number, player_id, day_proposed, day_ballot, kind, scope, target, words, title, draft_head, before_text, after_text, drafted_by, base_sha, mark, status, needed, electorate, created_at, confirmed_at)
+        VALUES ('${pid}', '${gid}', ${num}, '${id[who]}', ${n - 1}, ${n}, 'amend', 'rule', '401', 'w', 'Change 401', 'Change 401', 'b', 'a', 'model', 's', 'majority', 'on_ballot', 2, 3, 'x', 'x')`);
+      d1(state, names.map((v) => `INSERT INTO votes (game_id, proposal_id, player_id, day, vote, cast_at, updated_at) VALUES ('${gid}', '${pid}', '${id[v]}', ${n}, 'yes', 'x', 'x')`).join("; "));
+    }
+    await midnight();
+    check("the count: W12 passed but Bo has 0, so it is Ready; nothing waiting is paid before the night's points", tk(12).state === "Ready" && ["10", "11", "13"].every((k) => tk(k).state === "Ready" && tk(k).paid_at === null) && score("Ana") === 0 && score("Bo") === 0, J([10, 11, 12, 13].map((k) => [k, tk(k).state])));
+    const p1 = (await mod("GET", "pending")).data.job;
+    check("round 1: the job lists the two rule changes and W5 (owed from day 8), nothing unpaid", J(p1?.passed?.map((p) => p.number)) === "[910,911]" && J(p1?.builds?.map((b) => b.ticket)) === J(["W5"]), J(p1));
+    const c1 = await mod("POST", `days/${n}/claim`, { sha: SHA("1"), outcomes: [{ number: 910, seq: 1, applied: true, commit: SHA("1") }, { number: 911, seq: 2, applied: true, commit: SHA("1") }], builds: [{ ticket: "W5", outcome: "no_time" }] });
+    dev("bundle_sha:bd", SHA("1"));
+    await cron();
+    check("live: both rule changes are enacted and give their points (Ana and Bo +10)", c1.status === 200 && d1(state, "SELECT COUNT(*) AS n FROM proposals WHERE id IN ('bd-pa', 'bd-pb') AND status = 'enacted'")[0].n === 2, J([c1, tk(10)]));
+    check("then the payments, tonight's approval first: W12 (Bo, 4) is paid, so W13 (8, older) doesn't fit Bo's 6 and waits", tk(12).state === "Building" && tk(12).paid === 4 && !!tk(12).paid_at && tk(13).state === "Ready" && tk(13).paid_at === null && score("Bo") === 6, J([tk(12), tk(13), score("Bo")]));
+    check("W22's case: W10 (Ana, 5) is paid out of the points she got tonight and goes Building tonight; W11 (8) doesn't fit her 5 and waits", tk(10).state === "Building" && tk(10).paid === 5 && tk(10).build_start_day === n && tk(11).state === "Ready" && tk(11).paid_at === null && score("Ana") === 5, J([tk(10), tk(11), score("Ana")]));
+    check("a ticket on hold is never paid (801.9): W14 stays Ready and held, Cy keeps her 5", tk(14).state === "Ready" && !!tk(14).held_at && tk(14).paid_at === null && score("Cy") === 5, J(tk(14)));
+    check("the night is not over: it goes back to the moderator for the builds (processing, the game still locked)", day(n).status === "processing" && game().phase === "locked" && game().day === n, J([day(n), game()]));
+    const p2 = (await mod("GET", "pending")).data.job;
+    check("round 2: the job lists only what owes tonight, in the order paid (W12, W10); not W5, which has tonight's outcome", J(p2?.passed) === "[]" && J(p2?.builds?.map((b) => b.ticket)) === J(["W12", "W10"]), J(p2));
+    const badTag = await mod("POST", `days/${n}/claim`, { sha: SHA("2"), outcomes: [], tag: `day-${n + 1}`, builds: [{ ticket: "W12", outcome: "built", commit: SHA("2") }, { ticket: "W10", outcome: "built", commit: SHA("2") }] });
+    const c2 = await mod("POST", `days/${n}/claim`, { sha: SHA("2"), outcomes: [], tag: `day-${n}.1`, builds: [{ ticket: "W12", outcome: "built", commit: SHA("2") }, { ticket: "W10", outcome: "built", commit: SHA("2") }] });
+    check("the second claim takes the night's revision tag (day-N.1); another day's tag is refused", badTag.status === 400 && c2.status === 200 && day(n).status === "deploying" && day(n).tag === `day-${n}.1`, J([badTag, c2, day(n)]));
+    dev("bundle_sha:bd", SHA("2"));
+    await cron();
+    check("live again: W10 and W12 are Done the night they were paid; the day is done and the next one open", tk(10).state === "Done" && tk(12).state === "Done" && day(n).status === "done" && game().day === n + 1 && game().phase === "open", J([tk(10).state, tk(12).state, day(n), game()]));
+    const paidLines = () => d1(state, `SELECT COUNT(*) AS n FROM ticket_log WHERE ticket_id IN ('bd-t10', 'bd-t12') AND kind = 'approved'`)[0].n;
+    const before = J([score("Ana"), score("Bo"), score("Cy"), paidLines(), tk(11).state, tk(13).state]);
+    await cron();
+    check("nothing is paid twice: the scores (Ana 5, Bo 6, Cy 5) and one 'approved' line per ticket stay as they were after another run", before === J([5, 6, 5, 2, "Ready", "Ready"]) && J([score("Ana"), score("Bo"), score("Cy"), paidLines(), tk(11).state, tk(13).state]) === before, before);
+  }
+
   console.log("a game whose rules don't have 803.2: nothing changes");
   {
     const o = await setup("catalogued", g2.code);

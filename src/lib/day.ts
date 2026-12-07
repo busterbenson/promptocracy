@@ -11,7 +11,8 @@
 //   0. a playing game with no day yet gets day 1 (game start)
 //   1. freeze: day N past its end -> locked, the game locked
 //   2. the night's steps, in order (NIGHT_STEPS): count the ballot (rule 104.5), then wait for the moderator to apply
-//      what passed, until 3:00 am (rule 107.6). A step may say "wait" (the lock stays, nothing is wrong) or throw (the
+//      what passed, until 3:00 am (rule 107.6), then pay the Ready tickets with the points the night gave (and, when that
+//      paid any, wait for the moderator again to build them the same night), then the board. A step may say "wait" (the lock stays, nothing is wrong) or throw (the
 //      lock stays, the failure is recorded and reported, and the next tick tries again: a failed night never unlocks
 //      by itself)
 //   3. finalize: day N done (or timed_out, when the deadline ended it), day N+1 open with its electorate and ballot,
@@ -181,9 +182,10 @@ export const NOT_FOR_MODERATOR = ["commission", "action"];
 // The count (rules 104.1, 104.2, 104.5). Every proposal on day n's ballot is counted from the votes of day n's
 // electorate: yes, no, didn't vote, needed, passed or failed, and the result sentence. Votes cannot change any more: the
 // lock was set (in its own batch) before this runs, and every vote's write checks it. Each item's write is guarded by
-// status = 'on_ballot', so a second run counts nothing twice. In a game whose rules have 803.2, every paid (Approved) ticket then goes
-// Building. If any proposal passed, or any ticket is being built, the day goes to processing with the 3:00 am deadline (rule 107.6);
-// otherwise the night goes straight on to finalize.
+// status = 'on_ballot', so a second run counts nothing twice. A commission that passed is paid now if its requester can; the tickets that
+// were already Ready wait for the night's payments, after the night's points (payAfterPoints). In a game whose rules have 803.2, every paid
+// (Approved) ticket then goes Building. If any proposal passed, or any ticket is being built, the day goes to processing with the 3:00 am
+// deadline (rule 107.6); otherwise the night goes on to the payments and the board.
 /** @rule 104.1, 104.2, 104.5, 107.6, 402.4, 801.4, 803.1, 803.2 */
 export async function countBallot(env: Env, game: any, day: DayRow, nowMs: number): Promise<StepResult> {
   if (day.status !== "locked") { await announceCount(env, game, day.n, nowMs); return "done"; } // counted on an earlier run (its notices are written once, whenever they were missed)
@@ -196,7 +198,6 @@ export async function countBallot(env: Env, game: any, day: DayRow, nowMs: numbe
     return { q, t };
   });
   const deadline = nowIso(deadlineAfter(timeZoneOf(game), Date.parse(day.ends_at)));
-  const ready = await readyIds(env.DB, game.id); // the tickets already Ready before tonight, oldest pass first (rules 801.4, 803.1)
   const settings = settingsOf(game); // the budget per change (rule 107.5), fixed on each proposal as it passes
   const builder = builderOn(game);
   await env.DB.batch([
@@ -209,9 +210,6 @@ export async function countBallot(env: Env, game: any, day: DayRow, nowMs: numbe
     // A commission that passed is approved, not passed: there is nothing for the moderator to apply (rule 107.2 is about rule
     // changes), so it never joins the night's list. Its ticket joins the queue and its price is paid, or waits as Ready (rules 801.4, 803.1).
     ...writes.filter(({ q }) => q.kind === "commission").flatMap(({ q, t }) => countTicketStatements(env.DB, game, q, { passed: t.passed, sentence: resultSentence(t) }, day.n, now)),
-    // Then the tickets that were Ready: each whose requester can now pay the whole price pays it once and joins the queue, behind
-    // tonight's approvals (rules 801.4, 803.1). Before the moderator.
-    ...readyStatements(env.DB, game, ready, day.n, now, await readyNotices(env, game, ready)),
     // Then every paid ticket, tonight's included, goes Building: the moderator builds them after the rule changes (rule 803.2).
     ...(builder ? startStatements(env.DB, game, day.n, now) : []),
     env.DB.prepare(
@@ -277,7 +275,7 @@ export async function announceOutcomes(env: Env, game: any, n: number, nowMs: nu
     r.status === "not_applied" ? r.player_id : "", r.id)));
 }
 
-// What the bell says about each ticket that was waiting (Ready) if the count approves it tonight: read before the count's batch; it is written only
+// What the bell says about each ticket that was waiting (Ready) if the night's payments approve it: read before their batch; it is written only
 // if the batch did approve it.
 /** @rule 801.4, 803.1 */
 async function readyNotices(env: Env, game: any, ids: string[]) {
@@ -452,9 +450,47 @@ export async function nightBoard(env: Env, game: any, day: DayRow, nowMs: number
   }
 }
 
+// The night's payments (rules 801.4, 803.1, 803.2; Buster, 2026-12-06: "the game engine should build items after the night's points are allocated
+// or else that increases the time things take by a whole day"). After the moderator's step, so the night's rule changes and actions are live and
+// their points given (401.1, 103.8), and before the board: every Ready ticket not on hold (801.9) is paid if its requester can pay it all now,
+// tonight's approvals first, then the others oldest pass first (readyIds), each against the points left after the one before it. In a game whose
+// rules have 803.2, before the 3:00 am deadline (107.6), what was paid goes Building and the night goes back to the moderator (processing) to
+// build it, the same night: the moderator's step then waits for that claim and its deploy as for the first, and this step runs again after it,
+// paying nothing new (no points were given in between) and so ending the night. Past the deadline a ticket paid here stays Approved, in the
+// queue, and goes Building at the next count. Once a night: nothing here runs after the board (days.board_at), and every write is guarded by
+// the stored state (Ready, Approved, paid_at), so a second run pays nothing twice.
+/** @rule 107.6, 801.4, 801.9, 803.1, 803.2 */
+export async function payAfterPoints(env: Env, game: any, day: DayRow, nowMs: number): Promise<StepResult> {
+  const fresh: any = await env.DB.prepare("SELECT status, board_at, deadline_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, day.n).first();
+  if (!fresh || fresh.board_at || !["locked", "processing", "deploying"].includes(fresh.status)) return "done";
+  const g: any = await env.DB.prepare("SELECT status FROM games WHERE id = ?").bind(game.id).first();
+  if (g?.status !== "playing") return "done";
+  const open = "status IN ('locked', 'processing', 'deploying') AND board_at IS NULL";
+  const guard = { sql: ` AND EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND ${open})`, binds: [game.id, day.n] };
+  const now = nowIso(nowMs);
+  const ready = await readyIds(env.DB, game.id, day.n);
+  const deadline = Date.parse(fresh.deadline_at || "") || deadlineAfter(timeZoneOf(game), Date.parse(day.ends_at));
+  const start = builderOn(game) && nowMs < deadline;
+  const stmts: any[] = ready.length ? readyStatements(env.DB, game, ready, day.n, now, await readyNotices(env, game, ready), guard) : [];
+  if (start) {
+    stmts.push(...startStatements(env.DB, game, day.n, now, open));
+    // A ticket that owes tonight's outcome and has none yet: the night goes back to the moderator, with the 3:00 am deadline it had (or gets now).
+    stmts.push(env.DB.prepare(
+      `UPDATE days SET status = 'processing', deadline_at = COALESCE(deadline_at, ?) WHERE game_id = ? AND n = ? AND ${open}
+         AND EXISTS (SELECT 1 FROM tickets t WHERE t.game_id = ? AND t.state = 'Building' AND (t.build_night IS NULL OR t.build_night < ?))`,
+    ).bind(nowIso(deadline), game.id, day.n, game.id, day.n));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  if (!start) return "done";
+  const after: any = await env.DB.prepare("SELECT status, deadline_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, day.n).first();
+  if (after?.status === "processing" && (await owedCount(env.DB, game.id, day.n)) > 0) { day.status = after.status; day.deadline_at = after.deadline_at; return "wait"; }
+  return "done";
+}
+
 export const NIGHT_STEPS: NightStep[] = [
   { name: "the count", run: countBallot },
   { name: "the moderator", run: awaitModerator },
+  { name: "the payments", run: payAfterPoints },
   { name: "the board", run: nightBoard },
   { name: "the notices", run: async (env, game, day, nowMs) => { await announceOutcomes(env, game, day.n, nowMs); return "done"; } },
 ];
