@@ -713,12 +713,14 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
     for (const t of e.tiles) {
       // A tile entry must be one of the catalog's tile entries (rule 701.1): the rule picked it from ctx.catalog, so a mismatch is the rule's bug.
       if (t.entry != null && !tileEntries.has(t.entry)) throw new RuleError(0, "afterAction", new Error(`chart names ${t.entry}, which is not a tile entry of the catalog`));
-      // Several rules may chart the same tile in ONE action (504.3 picks it, a later rule adjusts the pick, 522, 524): the effects arrive in rule order, and the LATER chart decides the tile, entry and hills, before anything is
-      // written. A chart that names neither (a bare "chart this tile") decides nothing and leaves the earlier pick. The statement stays where the tile was first charted; only what it writes changes.
+      // Several rules may chart the same tile in ONE action (504.3 picks it, a later rule adjusts the pick, 522, 524): the effects arrive in rule order, and the LATER chart decides the tile before anything is written. A chart
+      // decides only what it names: one that names an entry replaces the earlier pick WHOLE (entry and hills; no hills clears the earlier ones), one that names only hills replaces the hills and keeps the entry, a bare "chart
+      // this tile" decides nothing. The statement stays where the tile was first charted; only what it writes changes.
       // A tile charted before this action is never charted again either way: the insert itself ignores it (chartTile), which is why the merge happens here and the SQL is not a REPLACE.
       const key = `${t.x},${t.y},${t.z ?? 0}`, seen = charted.get(key);
       if (!seen) { charted.set(key, { at: stmts.length, t }); stmts.push(null); }
-      else if (t.entry != null || t.hills != null) seen.t = t;
+      else if (t.entry != null) seen.t = t;
+      else if (t.hills != null) seen.t = { ...seen.t, hills: t.hills };
     }
   }
   for (const { at, t } of charted.values()) stmts[at] = chartTile(env, game.id, t.x, t.y, t.z, now, t.entry ?? null, t.hills ?? null);

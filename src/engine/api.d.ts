@@ -242,7 +242,7 @@ export type RuleModule = { rule: number } & Hooks;
 export function defineRule<T extends RuleModule>(mod: T): Readonly<T>;
 export function refuse(error: string, status?: 400 | 403 | 409 | 500): Refusal;
 export const effects: {
-  /** Several rules may chart the same NEW tile in one action: the later rule (higher rule number) decides its entry and hills; a chart naming neither decides nothing. A tile charted before the action is never charted again. */
+  /** Several rules may chart the same NEW tile in one action: the later rule (higher rule number) decides it: a chart with an entry replaces the earlier pick whole (entry and hills), one with only hills replaces the hills and keeps the entry, a bare chart decides nothing. A tile charted before the action is never charted again. */
   chart(tiles: Array<{ x: number; y: number; z?: number; entry?: string; hills?: number }>): Effect;
   points(player: string, delta: number, reason: string): Effect;
   log(template: string, args?: Record<string, unknown>): Effect;

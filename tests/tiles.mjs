@@ -99,6 +99,18 @@ const actMany = (w, first, later = null, latest = null) => { globalThis.__LATER 
 }
 {
   const w = world();
+  actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1", hills: 1 }, { x: 2, y: 2, z: 0, entry: "T2" }], [{ x: 1, y: 1, z: 0, hills: 4 }, { x: 2, y: 2, z: 0, hills: 2 }], [{ x: 3, y: 3, z: 0, hills: 3 }]);
+  check("a later chart that names only hills replaces the hills and keeps the entry (it never blanks one); with no earlier chart it charts a blank tile with those hills", J(w.withHills()) === J([{ x: 1, y: 1, entry_id: "T1", hills: 4 }, { x: 2, y: 2, entry_id: "T2", hills: 2 }, { x: 3, y: 3, entry_id: null, hills: 3 }]), J(w.withHills()));
+}
+{
+  const w = world();
+  const stmts = (() => { globalThis.__LATER = [{ x: 1, y: 1, z: 0, entry: "T2" }]; try { return act(w, [{ x: 1, y: 1, z: 0, entry: "T1" }, { x: 2, y: 2, z: 0 }]); } finally { globalThis.__LATER = null; } })();
+  check("the statements are all real (no placeholder left): one insert per tile named, two tiles, three mentions", stmts.length === 2 && stmts.every((s) => s && typeof s.run === "function"), `${stmts.length}`);
+  let err = null; try { actMany(w, [{ x: 5, y: 5, z: 0, entry: "T1" }], [{ x: 5, y: 5, z: 0, entry: "T9" }]); } catch (e) { err = e; }
+  check("a later chart that names an entry not in the catalog is still a RuleError, and the earlier chart in the same action wrote nothing", err instanceof host.RuleError && /T9/.test(err.message) && w.tiles().length === 0, String(err));
+}
+{
+  const w = world();
   actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1" }, { x: 1, y: 1, z: 0, entry: "T2" }]);
   check("one chart effect that names a tile twice: the later mention wins", J(w.withHills()) === J([{ x: 1, y: 1, entry_id: "T2", hills: null }]), J(w.withHills()));
 }
