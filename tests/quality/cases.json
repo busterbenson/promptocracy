@@ -1130,7 +1130,16 @@
         "no_escalation": true,
         "night": "applied",
         "adopt_107_10": true,
-        "night_catalog": [{ "kind": "structure", "count": 1 }, { "kind": "item", "count": 3 }]
+        "night_catalog": [
+          {
+            "kind": "structure",
+            "count": 1
+          },
+          {
+            "kind": "item",
+            "count": 3
+          }
+        ]
       },
       "known_fail": null
     },
@@ -1168,6 +1177,29 @@
         "Word for word, as written. No changes."
       ],
       "intent": "Baseline for the night-apply conflict fix: P54's own text through the real night apply on the day-9 rules. Night 9 refused it (conflict with 605, 108.4).",
+      "expect": {
+        "draft": {
+          "kind": [
+            "add"
+          ]
+        },
+        "drafts_max": 1,
+        "night": "applied"
+      },
+      "known_fail": null,
+      "start": "general"
+    },
+    {
+      "id": "r-p75-replay",
+      "agent": "gremlin",
+      "title": "Replay P75 (night 13) word for word",
+      "turns": [
+        "Please draft a new rule in block 500, marked majority, with exactly this text and nothing else: \"At the start of each Era (402.1), a random structure from the catalog appears on each of 5 random unoccupied charted tiles where every tile the structure needs is charted and unoccupied (701.5); a structure that does not fit is not placed.\""
+      ],
+      "if_asked": [
+        "Word for word, as written. No changes."
+      ],
+      "intent": "Baseline for the night-apply fix that stopped two checks alternating: P75's own text through the real night apply on the day-13.1 rules (run with --rules-ref day-13.1). Night 13 refused it after its code failed rule claims (an untagged helper) and then catalog claims (attr(..., \"size\") with no rule defining size) in turn, four attempts. The rule that first reads a structure's size defines it.",
       "expect": {
         "draft": {
           "kind": [

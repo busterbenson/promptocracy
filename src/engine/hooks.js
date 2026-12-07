@@ -168,7 +168,7 @@ export function rngFor(pin, label = "") {
 //   day        the day number (rule 203.1), or null before the game's first day
 //   now        ISO time of the request
 //   settings   the game's settings (src/lib/settings.js getSettings)
-//   players    [{ref, color, score, x, y, z, living, hearts, state: "living" | "dead" | "ghost", deadDay, items}]  (rule 603.1); items = {entryId: count}, the catalog items they hold (rule 704.1); acquired = {entryId: [day, ...]}, the day each unit they hold was acquired, oldest first (capability item-use)
+//   players    [{ref, color, score, x, y, z, living, hearts, state: "living" | "dead" | "ghost", deadDay, items, joinedDay}]  (rule 603.1); items = {entryId: count}, the catalog items they hold (rule 704.1); acquired = {entryId: [day, ...]}, the day each unit they hold was acquired, oldest first (capability item-use)
 //   creatures  [{id, entry, x, y, z, hearts | null, resting, items}]  items = {entryId: count}, the catalog items it holds (rule 704.1): the creatures on the board, in the order they appeared (rule 602)
 //   nextCreatureId  the id the next creature to appear gets (an appear effect, then step or rest it by this id in the same night)
 //   catalog    [{id, kind, name, madeBy, requester, attrs}]  requester: the player (ref) whose commission made the entry, or null (a starter entry): the game's catalog entries (rule 701); read an attribute with attr()  (ref is the engine's stable reference to a player)
