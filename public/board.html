@@ -554,7 +554,8 @@ import { createNotes } from "/js/notes.js";
     if (INV && bar) {
       INV.set(PANELS.get("inventory-bar"));
       const b = INV.html();
-      if (bar.innerHTML !== b) { bar.innerHTML = b; INV.restore(bar); }
+      const t = document.createElement("template"); t.innerHTML = b;   // compared as the browser writes it (an apostrophe in a name is not the same text as its entity), so an unchanged bar is not redrawn
+      if (bar.innerHTML !== t.innerHTML) { bar.innerHTML = b; INV.restore(bar); }
       bar.hidden = !b;
     }
   }

@@ -38,11 +38,13 @@ def saved(page):
     return [p for p in r.json()["panels"] if p["panel"] == "inventory-bar"][0]["order"]
 def center(loc):
     b = loc.bounding_box(); return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
-def mouse_drag(page, src, dst_x):
+def mouse_drag(page, src, dst_x, release_dy=0):
+    """Press on a slot, move to dst_x along the row, then (release_dy) off the bar, and release there."""
     sx, sy = center(src)
     page.mouse.move(sx, sy); page.mouse.down()
     steps = 12
     for i in range(1, steps + 1): page.mouse.move(sx + (dst_x - sx) * i / steps, sy)
+    if release_dy: page.mouse.move(dst_x, sy + release_dy, steps=6)
     page.mouse.up()
 def touch_drag(page, src, dst_x, hold_ms=500):
     """One real finger through the Chrome DevTools Protocol: press, hold, move, lift."""
@@ -82,9 +84,10 @@ with sync_playwright() as p:
     # reorder by dragging with the mouse: the Pebble goes first, the order is saved and survives a reload; the click that ends a drag opens nothing
     peb, flo = page.locator(".invbar .invslot[data-slot='I2']"), page.locator(".invbar .invslot[data-slot='I1']")
     fb = flo.bounding_box()
-    mouse_drag(page, peb, fb["x"] + 4)
+    mouse_drag(page, peb, fb["x"] + 4, release_dy=-120)   # released over the board, off the bar: the drag still ends and saves
     settled(page)
-    check("dragging the Pebble before the Flower reorders the row", names(page) == ["Pebble", "Flower ×2"], str(names(page)))
+    check("dragging the Pebble before the Flower reorders the row, though it was released off the bar", names(page) == ["Pebble", "Flower ×2"], str(names(page)))
+    check("no slot is left in the dragging state", page.locator(".invbar .dragging").count() == 0)
     check("the click that ends a drag opens nothing", page.locator(".invpick").count() == 0)
     check("the new order is saved: Pebble, then Flower", saved(page) == ["I2", "I1"], str(saved(page)))
     page.reload(wait_until="domcontentloaded"); page.wait_for_selector(".invbar .invslot"); page.wait_for_timeout(500)
@@ -92,6 +95,24 @@ with sync_playwright() as p:
     sw = page.evaluate("document.documentElement.scrollWidth")
     check(f"no sideways scroll after a drag ({sw} <= {w})", sw <= w)
     shot(page, "bar-reordered")
+
+    # the keyboard: Alt with an arrow moves the focused slot, focus stays on it, two moves in a row work, and each is saved
+    peb = page.locator(".invbar .invslot[data-slot='I2']"); peb.focus()
+    page.keyboard.press("Alt+ArrowRight"); settled(page)
+    check("Alt+ArrowRight moves the focused Pebble after the Flower, focus stays on it, and the order is saved", names(page) == ["Flower ×2", "Pebble"] and page.evaluate("document.activeElement && document.activeElement.dataset.slot") == "I2" and saved(page) == ["I1", "I2"], f"{names(page)} {page.evaluate('document.activeElement && document.activeElement.dataset.slot')} {saved(page)}")
+    page.keyboard.press("Alt+ArrowLeft"); settled(page)
+    check("a second move (Alt+ArrowLeft) works from where focus stayed, and is saved", names(page) == ["Pebble", "Flower ×2"] and page.evaluate("document.activeElement && document.activeElement.dataset.slot") == "I2" and saved(page) == ["I2", "I1"], f"{names(page)} {saved(page)}")
+
+    # a save the server refuses: the row goes back to the saved order and the reason is shown (the picker is not opened)
+    page.route("**/api/item-order", lambda r: r.fulfill(status=409, content_type="application/json", body='{"error":"There is no Inventory Bar to arrange."}'))
+    flo = page.locator(".invbar .invslot[data-slot='I1']")
+    mouse_drag(page, flo, page.locator(".invbar .invslot[data-slot='I2']").bounding_box()["x"] + 4)
+    page.wait_for_selector(".invbar .notice.err"); settled(page)
+    check("a refused save puts the row back and shows the reason, with no picker opened", names(page) == ["Pebble", "Flower ×2"] and page.locator(".invbar .notice.err").inner_text().strip() == "There is no Inventory Bar to arrange." and page.locator(".invpick").count() == 0, f"{names(page)}")
+    shot(page, "bar-save-refused")
+    page.unroute("**/api/item-order")
+    errors[:] = [e for e in errors if "409" not in e]   # the refusal above is on purpose; the browser logs it as a failed resource
+    check("the order saved before the refusal is still the saved one", saved(page) == ["I2", "I1"], str(saved(page)))
 
     # one real finger (only where the page has touch, at 390): a quick swipe scrolls the row and reorders nothing; a press held 500 ms and then moved drags the slot. The Pebble goes back behind the Flower.
     order = ["Pebble", "Flower ×2"]
@@ -105,6 +126,9 @@ with sync_playwright() as p:
         order = ["Flower ×2", "Pebble"]
         check("TOUCH: a finger pressed 500 ms on the Pebble and moved past the Flower reorders the row, and the order is saved", names(page) == order and saved(page) == ["I1", "I2"], f"{names(page)} {saved(page)}")
         check("TOUCH: lifting the finger opens no picker", page.locator(".invpick").count() == 0)
+        flo = page.locator(".invbar .invslot[data-slot='I1']")
+        touch_drag(page, flo, center(flo)[0], hold_ms=500); page.wait_for_timeout(500)
+        check("TOUCH: a press held 500 ms that goes nowhere saves nothing and leaves nothing stuck in the dragging state", saved(page) == ["I1", "I2"] and page.locator(".invbar .dragging").count() == 0, f"{saved(page)}")
         shot(page, "bar-touch-reordered")
 
     # a single tap does not reorder anything and does not save

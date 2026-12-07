@@ -30,12 +30,13 @@ try {
   const anon = await panels(null);
   check("signed out: 200 and no panels (a visitor has none)", anon.status === 200 && J(anon.data) === J({ panels: [] }), J(anon));
   const r = await panels(ana);
-  check("a signed-in player of a game whose rule 711 answers: one panel, the Day Info Card, with the feature's name, the rule's number, the emoji, the Era number from the open Era, the day, and the even-day moon rule 712 (day 6 is even)",
-    r.status === 200 && r.data.panels.length === 1 && J(r.data.panels[0]) === J({ panel: "day-info-card", entry: { id: "F1", name: "Day Info Card", art: null }, emoji: "🌓", era: 2, day: 6, rules: [712], rule: 711 }), J(r.data));
+  check("a signed-in player of a game whose rule 711 answers: the Day Info Card (and rule 713's Inventory Bar beside it), with the feature's name, the rule's number, the emoji, the Era number from the open Era, the day, and the even-day moon rule 712 (day 6 is even)",
+    r.status === 200 && J(r.data.panels.map((p) => p.panel)) === J(["day-info-card", "inventory-bar"]) && J(r.data.panels[0]) === J({ panel: "day-info-card", entry: { id: "F1", name: "Day Info Card", art: null }, emoji: "🌓", era: 2, day: 6, rules: [712], rule: 711 }), J(r.data));
   d1(state, `UPDATE games SET day = 7 WHERE id = '${gid}'`);
-  const odd = (await panels(ana)).data.panels[0];
+  const card = async () => (await panels(ana)).data.panels.find((p) => p.panel === "day-info-card");
+  const odd = await card();
   check("the next day, an odd one: the same card with the new day number and no moon rule (the panel is asked fresh, nothing is stored)", odd.day === 7 && J(odd.rules) === J([]) && odd.era === 2, J(odd));
-  const noEra = (d1(state, `DELETE FROM eras WHERE game_id = '${gid}'`), (await panels(ana)).data.panels[0]);
+  const noEra = (d1(state, `DELETE FROM eras WHERE game_id = '${gid}'`), await card());
   check("before any Era row: era is null, the card still shows", noEra.era === null && noEra.day === 7, J(noEra));
   const hr = await panels(hAna, "hunted");
   check("a game whose rules have no sitePanels hook: no panels", hr.status === 200 && J(hr.data) === J({ panels: [] }), J(hr));

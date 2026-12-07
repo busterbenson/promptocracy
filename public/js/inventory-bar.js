@@ -1,6 +1,6 @@
 // The Inventory Bar (rule 702.1; capability `site-panels`; Rickshaw's The Inventory Bar, 209.1): below the board, a sideways scrolling row of the items the signed-in player holds, which they can reorder by
 // dragging and click to pick an action (give, use) and then a target. Only what the rules allow is offered: the give and use rules were asked for the day's answer (/api/day `you`), and a target they
-// refuse is not in the list. The bar draws what GET /api/panels says (its `order` is the player's saved arrangement, migration 0041) and the page's own data; it holds no rule.
+// refuse is not in the list. The bar draws what GET /api/panels says (its `order` is the player's saved arrangement, migration 0042) and the page's own data; it holds no rule.
 //   const B = createInventoryBar({ api, held, who, you, art, mini, hold, act })
 //     api(path, body)  the page's fetch helper                held()  the viewer's items [{entry, name, count}]        who()  {mine, players, creatures}       you()  DAY.you
 //     art(entry)  the drawing's HTML of a catalog entry       mini(p)  a player's piece as svg                       hold(btn, fn)  the busy wrapper         act(req)  runs a request {path, body} and reloads the page's data, answers {ok, data}
@@ -55,7 +55,9 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
         return `<li data-held="${esc(it.entry)}"><button type="button" class="invslot${S.open === it.entry ? " open" : ""}" data-slot="${esc(it.entry)}" aria-label="${esc(it.name)}${it.count > 1 ? ` ×${esc(it.count)}` : ""}"${can ? ` aria-expanded="${S.open === it.entry}"` : ' aria-disabled="true"'}>${face(it)}${it.count > 1 ? `<span class="xn">×${esc(it.count)}</span>` : ""}</button></li>`;
       }).join("")}</ul>`
       : `<p class="invempty">Nothing held</p>`;
-    return `<section class="invbar" data-panel="inventory-bar" aria-label="${esc(S.panel.entry && S.panel.entry.name || "Inventory bar")}">${row}${pickerHTML()}</section>`;
+    const pick = pickerHTML();
+    const err = S.err && !pick ? `<p class="notice err" role="alert">${esc(S.err)}</p>` : "";   // a failed save with no picker open
+    return `<section class="invbar" data-panel="inventory-bar" aria-label="${esc(S.panel.entry && S.panel.entry.name || "Inventory bar")}">${row}${pick}${err}</section>`;
   }
 
   /** Put the keyboard back on the slot or picker button it was on, after the page drew the bar again. @rule 702.1 */
@@ -71,8 +73,9 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
     const shown = [...root.querySelectorAll(".invrow li")].map((li) => li.dataset.held);
     const before = S.order;
     S.order = savedOrder(shown, S.order);
-    const r = await api("/api/item-order", { order: S.order });
-    if (!r.ok) { S.order = before; S.err = (r.data && r.data.error) || "Could not save that order."; S.open = shown[0] || null; }
+    let r;
+    try { r = await api("/api/item-order", { order: S.order }); } catch { r = { ok: false }; }
+    if (!r || !r.ok) { S.order = before; S.err = (r && r.data && r.data.error) || "Could not save that order."; }   // the row goes back to the order that is saved
   }
 
   /** @rule 702.1 */
@@ -129,11 +132,13 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
     }
     root.addEventListener("pointerdown", (e) => {
       const slot = e.target.closest("[data-slot]");
-      if (!slot || (e.pointerType === "mouse" && e.button !== 0) || S.drag) return;
+      if (!slot || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+      if (S.drag) { clearTimeout(S.drag.timer); S.drag = null; }   // a drag whose release was lost never blocks the next one
       const d = S.drag = { slot, li: slot.closest("li"), x: e.clientX, y: e.clientY, pointerId: e.pointerId, touch: e.pointerType !== "mouse", active: false, timer: 0 };
       if (d.touch) d.timer = setTimeout(() => { if (S.drag === d) begin(d); }, HOLD_MS);
     });
-    root.addEventListener("pointermove", (e) => {
+    // Moves and releases are heard on the document: moving the slot in the row detaches it for a moment, which can drop the browser's pointer capture, and a release off the bar must still end the drag.
+    document.addEventListener("pointermove", (e) => {
       const d = S.drag; if (!d || e.pointerId !== d.pointerId) return;
       if (!d.active) {
         const dist = Math.hypot(e.clientX - d.x, e.clientY - d.y);
@@ -149,14 +154,16 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
       if (!d.active) return;
       d.li.classList.remove("dragging");
       try { d.slot.releasePointerCapture(d.pointerId); } catch { /* already released */ }
-      S.justDragged = true; setTimeout(() => { S.justDragged = false; }, 0);   // the click that ends the drag is not a tap
-      if (cancel) { redraw(); return; }
+      const shown = [...root.querySelectorAll(".invrow li")].map((li) => li.dataset.held);
+      const same = JSON.stringify(shown) === JSON.stringify(slots().map((x) => x.entry));
+      if (!(d.touch && same)) { S.justDragged = true; setTimeout(() => { S.justDragged = false; }, 0); }   // the click that ends a drag is not a tap (a held press that went nowhere is)
+      if (cancel || same) { redraw(); return; }
       S.focus = { slot: d.slot.dataset.slot };
       await save(root);
       redraw();
     };
-    root.addEventListener("pointerup", (e) => finish(e, false));
-    root.addEventListener("pointercancel", (e) => finish(e, true));
+    document.addEventListener("pointerup", (e) => finish(e, false));
+    document.addEventListener("pointercancel", (e) => finish(e, true));
     root.addEventListener("touchmove", (e) => { if (S.drag && S.drag.active) e.preventDefault(); }, { passive: false });   // once a press is held the finger drags the slot, not the page
     root.addEventListener("contextmenu", (e) => { if (e.target.closest("[data-slot]") && S.drag) e.preventDefault(); });
     // ---- the keyboard: Alt with an arrow moves the focused slot ----
@@ -170,6 +177,7 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
       S.focus = { slot: slot.dataset.slot };
       await save(root);
       redraw();
+      restore(root);   // moving the slot dropped the keyboard's place; the bar may not have been written again (the same row), so it is put back here too
     });
   }
   return { set, html, bind, restore, slots };

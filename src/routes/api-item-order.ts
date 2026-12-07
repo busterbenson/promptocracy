@@ -1,4 +1,4 @@
-// POST /<slug>/api/item-order {order: ["I1", "I2", ...]}: save the order of the signed-in player's Inventory Bar (rule 702.1; capability `site-panels`, migration 0041; Rickshaw 209.1).
+// POST /<slug>/api/item-order {order: ["I1", "I2", ...]}: save the order of the signed-in player's Inventory Bar (rule 702.1; capability `site-panels`, migration 0042; Rickshaw 209.1).
 // The order is the player's own arrangement of what the site shows: the catalog item entry ids they dragged the bar into, at most 100, each once, each an item of the catalog. It changes nothing in play, so it is
 // not a game action: no History line, and the midnight lock does not stop it. It is saved only while the game's rules show this player the bar (the sitePanels hook answers an "inventory-bar" panel): with no bar
 // there is nothing to arrange (409). Replaces the earlier order. Answers {order}. GET /api/panels carries it back on the bar's panel.
@@ -9,10 +9,16 @@ import { Ctx, json, nowIso, readJson } from "../lib/util";
 /** The most entries an order may hold. */
 export const ORDER_MAX = 100;
 
-/** The saved order of a player's bar, or []. @rule 702.1 */
-export async function loadItemOrder(env: Ctx["env"], gameId: string, playerId: string): Promise<string[]> {
-  const row: any = await env.DB.prepare("SELECT item_order FROM player_item_order WHERE game_id = ? AND player_id = ?").bind(gameId, playerId).first();
-  try { const a = row ? JSON.parse(row.item_order) : []; return Array.isArray(a) ? a.filter((x) => typeof x === "string") : []; } catch { return []; }
+/**
+ * The saved order of a player's bar, or []: only entries that are still items of the catalog (an item a later rule change took out is dropped, so the page never sends it back and has its save refused).
+ * A read that fails (the table is missing, the JSON is bad) is logged and answers [] so the page and the Day Info Card still load. @rule 702.1
+ */
+export async function loadItemOrder(env: Ctx["env"], gameId: string, playerId: string, items?: Set<string>): Promise<string[]> {
+  try {
+    const row: any = await env.DB.prepare("SELECT item_order FROM player_item_order WHERE game_id = ? AND player_id = ?").bind(gameId, playerId).first();
+    const a = row ? JSON.parse(row.item_order) : [];
+    return Array.isArray(a) ? a.filter((x) => typeof x === "string" && (!items || items.has(x))) : [];
+  } catch (e) { console.error("item order: could not read the saved order:", e); return []; }
 }
 
 /** @rule 702.1 */

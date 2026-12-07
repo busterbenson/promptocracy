@@ -69,7 +69,7 @@ export const PATH_MAP = [
   [/^public\/js\/inventory-bar\.js$/, B("inventory-bar-browser", "quiet-browser")],
   [/^public\/js\/inventory-order\.js$/, ["tests/inventory-bar.mjs", ...B("inventory-bar-browser")]],
   [/^src\/routes\/api-item-order\.ts$/, ["tests/item-order.mjs"]],
-  [/^migrations\/0041_item_order\.sql$/, ["tests/item-order-migration.mjs", "tests/item-order.mjs"]],
+  [/^migrations\/0042_item_order\.sql$/, ["tests/item-order-migration.mjs", "tests/item-order.mjs"]],
   [/^public\/js\/yours\.js$/, B("yours-browser", "spellbook-browser", "quiet-browser")],
   [/^public\/js\/item-powers\.js$/, B("spellbook-browser", "workshop-browser")],
   [/^public\/js\/workshop\.js$/, B("workshop-browser", "ticket-hold-browser", "spellbook-browser", "quiet-browser")],
