@@ -37,6 +37,7 @@ export function makeCtx(o = {}) {
     itemNames: o.itemNames,
     spells: o.spells,
     eraEnded: o.eraEnded,
+    era: o.era,
     biteRules: o.modules,
     nextCreatureId: o.nextCreatureId,
     tiles: makeTiles(o.tiles ?? island()),

@@ -20,7 +20,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
 
 /** What a public-pages state cannot know. @rule 107.4 */
-export const PUBLIC_APPROX = Object.freeze(["leftToday (who left which tile today)", "visits (every own move onto a tile, all days)", "today (today's gives, pickups and moves)", "spells", "firstFinders", "itemNames", "granted (once-grants already given)", "joinedDay (the day each player joined: the public pages do not carry it, so a rule that reads it sees none)", "acquired (the day each held unit came: the public pages do not carry it, so a rule that reads it sees none)", "applied (tonight's enacted proposals)", "built entries placed tonight", "requesters of commissions past the first page of /api/tickets"]);
+export const PUBLIC_APPROX = Object.freeze(["era (the Era in play)", "leftToday (who left which tile today)", "visits (every own move onto a tile, all days)", "today (today's gives, pickups and moves)", "spells", "firstFinders", "itemNames", "granted (once-grants already given)", "joinedDay (the day each player joined: the public pages do not carry it, so a rule that reads it sees none)", "acquired (the day each held unit came: the public pages do not carry it, so a rule that reads it sees none)", "applied (tonight's enacted proposals)", "built entries placed tonight", "requesters of commissions past the first page of /api/tickets"]);
 
 /** The night state from the site's public pages. Read-only: three GETs. @rule 107.4 */
 export async function stateFromPublic({ api = "https://promptocracy.us", slug, fetchImpl = fetch }) {
@@ -67,7 +67,7 @@ export function stateFromPages({ board, game, tickets = { tickets: [] } }) {
     structures: (board.structures ?? []).map((s) => ({ id: s.id, entry: s.entry, x: s.at.x, y: s.at.y, z: s.at.z, w: s.w, h: s.h })),
     tiles: (board.tiles ?? []).map((t) => ({ x: t.x, y: t.y, z: t.z, entry: t.entry ?? null, hills: t.hills ?? null })),
     requesters: Object.fromEntries((tickets.tickets ?? []).filter((t) => t.number && nameOf(t.by)).map((t) => [`W${t.number}`, nameOf(t.by)])),
-    eraEnded: null, leftToday: [], visits: [], spells: [], firstFinders: {}, itemNames: {}, granted: [], applied: [],
+    eraEnded: null, era: null, leftToday: [], visits: [], spells: [], firstFinders: {}, itemNames: {}, granted: [], applied: [],
     nextCreatureId: Math.max(0, ...(board.creatures ?? []).map((c) => Number(c.id) || 0)) + 1000,
   };
 }
