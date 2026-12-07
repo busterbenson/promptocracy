@@ -7,7 +7,9 @@ export type Player = { ref: string; color: string; score: number; x: number; y: 
   /** The catalog items they hold: entry id to how many (rule 704.1). {} when none. */
   items: Readonly<Record<string, number>>;
   /** The day each unit of each item they hold was acquired (a give, a pass or a grant brings it that day; 0 before the first day): entry id to a list of days, oldest first, one number per unit, the same length as items[entry] (rule 704.1; capability item-use). {} when none, and always {} in the turn guard's own board-less question. */
-  acquired: Readonly<Record<string, readonly number[]>> };
+  acquired: Readonly<Record<string, readonly number[]>>;
+  /** The game day that was being played when the player joined (the day ctx.day holds in their onJoin); 0 = before day 1 (setup); null where the game does not know (the turn guard's board-less question). Derived from joined_at and the days' start times (rule 512.4; capability join-day). */
+  joinedDay: number | null };
 export type Creature = { id: number; entry: string; x: number; y: number; z: number; hearts: number | null; resting: boolean;
   /** The catalog items it holds: entry id to how many (rule 704.1; capability creature-items). {} when it holds nothing. */
   items: Readonly<Record<string, number>> };
