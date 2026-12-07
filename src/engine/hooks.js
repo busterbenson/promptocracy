@@ -207,7 +207,7 @@ export function makeContext(o) {
 
 // ---- effects ------------------------------------------------------------------
 // A closed union. The engine validates every effect a module returns and applies it in the action's own batch.
-//   chart  {type:"chart", tiles:[{x,y,z,entry?,hills?}]}     chart tiles; a tile may name a tile entry of the catalog (701.1) and how many hills it has (a whole number 0 to 20, read back as ctx.tiles.get(x,y,z).hills; null = not recorded), both kept only when the tile is newly charted (a no-op for charted ones)
+//   chart  {type:"chart", tiles:[{x,y,z,entry?,hills?}]}     chart tiles; a tile may name a tile entry of the catalog (701.1) and how many hills it has (a whole number 0 to 20, read back as ctx.tiles.get(x,y,z).hills; null = not recorded), both kept only when the tile is newly charted (a no-op for charted ones). When several rules chart the same new tile in one action the later rule (higher number) decides it: a chart with an entry replaces the pick whole (entry and hills), one with only hills replaces the hills, a bare chart decides nothing
 //   grant  {type:"grant", player, entry, count, once?}  (a catalog item to a player: after an action, when they join (onJoin) or at night; with once: "<id>" each player gets it at most once ever, rule 704.1)
 //   points {type:"points", player, delta, reason}      (applied once points arrive)
 //   log    {type:"log", template, args}                (night only: the template is a History line, written as the rule wrote it; Rickshaw 516.2)

@@ -28,7 +28,9 @@ await build({
       import { defineRule, effects } from ${J(HOOKS)};
       const modules = [
         defineRule({ rule: 107, applyOrder: (c, p) => p }), defineRule({ rule: 505, spawnTile: (c, cand) => cand[0] ?? null }),
-        defineRule({ rule: 504, afterAction: () => globalThis.__EFFECTS ?? [effects.chart(globalThis.__CHART)] })];
+        defineRule({ rule: 504, afterAction: () => globalThis.__EFFECTS ?? [effects.chart(globalThis.__CHART)] }),
+        // Two later rules that chart too (the shape of Rickshaw's 522 and 524): listed highest first, so the order that counts is the rule number, not the list.
+        defineRule({ rule: 530, afterAction: () => (globalThis.__LATEST ? [effects.chart(globalThis.__LATEST)] : []) }), defineRule({ rule: 522, afterAction: () => (globalThis.__LATER ? [effects.chart(globalThis.__LATER)] : []) })];
       const catalog = [{ id: "T1", name: "Grass", kind: "tile" }, { id: "T2", name: "Bog", kind: "tile" }, { id: "C1", name: "Blob", kind: "creature" }];
       export const GAMES = { fake: { slug: "fake", rulesMd: "", settings: {}, modules, catalog } };
       export const STARTER = { rulesMd: "", settings: {}, modules: [], catalog: [] };` }));
@@ -47,7 +49,8 @@ function world() {
   const stmt = (sql, a = []) => ({ sql, a, run: () => db.prepare(sql).run(...a), all: async () => ({ results: db.prepare(sql).all(...a) }), first: async () => db.prepare(sql).get(...a) });
   const env = { DB: { prepare: (sql) => ({ bind: (...a) => stmt(sql, a), ...stmt(sql) }), batch: async (list) => { for (const s of list) s.run(); } } };
   const tiles = () => db.prepare("SELECT x, y, z, entry_id FROM tiles ORDER BY x, y, z").all().map((t) => ({ ...t }));
-  return { db, env, tiles, run: (list) => list.forEach((s) => s.run()) };
+  const withHills = () => db.prepare("SELECT x, y, entry_id, hills FROM tiles ORDER BY x, y, z").all().map((t) => ({ ...t }));
+  return { db, env, tiles, withHills, run: (list) => list.forEach((s) => s.run()) };
 }
 const game = { id: "g1", slug: "fake", settings: "{}" };
 const act = (w, tiles) => { globalThis.__CHART = tiles; return host.afterActionStatements(w.env, game, {}, { ref: "a" }, { kind: "move", to: { x: 0, y: 0, z: 0 } }, "2026-11-27T00:00:00.000Z"); };
@@ -64,6 +67,57 @@ const act = (w, tiles) => { globalThis.__CHART = tiles; return host.afterActionS
   check("charting a charted tile keeps its entry (chart T1, then T2: still T1); a new tile in the same chart gets its own", J(w.tiles().map((t) => t.entry_id)) === J(["T1", "T2"]), J(w.tiles()));
   w.run(act(w, [{ x: 1, y: 1, z: 0 }]));
   check("and charting it blank later does not blank it", w.tiles()[0].entry_id === "T1");
+}
+// Several rules charting the SAME tile in ONE action: the rule that runs later (the higher rule number, sequence mode) decides the new tile, entry and hills, before anything is written.
+// A tile charted on an earlier action is never charted again. Rules 504, 522 and 530 here; 504 comes first.
+const actMany = (w, first, later = null, latest = null) => { globalThis.__LATER = later; globalThis.__LATEST = latest; try { w.run(act(w, first)); } finally { globalThis.__LATER = null; globalThis.__LATEST = null; } };
+{
+  const w = world();
+  actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1", hills: 1 }], [{ x: 1, y: 1, z: 0, entry: "T2", hills: 3 }]);
+  check("two rules chart one tile in one action: the later rule's entry AND hills are written, not the earlier's", J(w.withHills()) === J([{ x: 1, y: 1, entry_id: "T2", hills: 3 }]), J(w.withHills()));
+}
+{
+  const w = world();
+  actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1", hills: 1 }], [{ x: 1, y: 1, z: 0, entry: "T2", hills: 3 }], [{ x: 1, y: 1, z: 0, entry: "T1" }]);
+  check("three rules: the last one wins whole; a later pick with no hills clears an earlier pick's hills", J(w.withHills()) === J([{ x: 1, y: 1, entry_id: "T1", hills: null }]), J(w.withHills()));
+}
+{
+  const w = world();
+  actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1" }, { x: 2, y: 2, z: 0, entry: "T1" }], [{ x: 2, y: 2, z: 0, entry: "T2", hills: 2 }, { x: 3, y: 3, z: 0, entry: "T2" }]);
+  check("a tile only the earlier rule charted still lands, and so does one only the later rule charted", J(w.withHills()) === J([{ x: 1, y: 1, entry_id: "T1", hills: null }, { x: 2, y: 2, entry_id: "T2", hills: 2 }, { x: 3, y: 3, entry_id: "T2", hills: null }]), J(w.withHills()));
+}
+{
+  const w = world();
+  actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1", hills: 2 }]);
+  actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1" }], [{ x: 1, y: 1, z: 0, entry: "T2", hills: 5 }], [{ x: 1, y: 1, z: 0, entry: "T2", hills: 6 }, { x: 4, y: 4, z: 0, entry: "T2", hills: 6 }]);
+  check("a tile charted on an earlier action is never charted again, whoever charts it later (entry and hills kept); a new tile of that action lands", J(w.withHills()) === J([{ x: 1, y: 1, entry_id: "T1", hills: 2 }, { x: 4, y: 4, entry_id: "T2", hills: 6 }]), J(w.withHills()));
+}
+{
+  const w = world();
+  actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1", hills: 1 }], [{ x: 1, y: 1, z: 0 }]);
+  check("a later chart that names no entry and no hills (a bare chart) does not blank the earlier pick", J(w.withHills()) === J([{ x: 1, y: 1, entry_id: "T1", hills: 1 }]), J(w.withHills()));
+}
+{
+  const w = world();
+  actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1", hills: 1 }, { x: 2, y: 2, z: 0, entry: "T2" }], [{ x: 1, y: 1, z: 0, hills: 4 }, { x: 2, y: 2, z: 0, hills: 2 }], [{ x: 3, y: 3, z: 0, hills: 3 }]);
+  check("a later chart that names only hills replaces the hills and keeps the entry (it never blanks one); with no earlier chart it charts a blank tile with those hills", J(w.withHills()) === J([{ x: 1, y: 1, entry_id: "T1", hills: 4 }, { x: 2, y: 2, entry_id: "T2", hills: 2 }, { x: 3, y: 3, entry_id: null, hills: 3 }]), J(w.withHills()));
+}
+{
+  const w = world();
+  const stmts = (() => { globalThis.__LATER = [{ x: 1, y: 1, z: 0, entry: "T2" }]; try { return act(w, [{ x: 1, y: 1, z: 0, entry: "T1" }, { x: 2, y: 2, z: 0 }]); } finally { globalThis.__LATER = null; } })();
+  check("the statements are all real (no placeholder left): one insert per tile named, two tiles, three mentions", stmts.length === 2 && stmts.every((s) => s && typeof s.run === "function"), `${stmts.length}`);
+  let err = null; try { actMany(w, [{ x: 5, y: 5, z: 0, entry: "T1" }], [{ x: 5, y: 5, z: 0, entry: "T9" }]); } catch (e) { err = e; }
+  check("a later chart that names an entry not in the catalog is still a RuleError, and the earlier chart in the same action wrote nothing", err instanceof host.RuleError && /T9/.test(err.message) && w.tiles().length === 0, String(err));
+}
+{
+  const w = world();
+  actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1" }, { x: 1, y: 1, z: 0, entry: "T2" }]);
+  check("one chart effect that names a tile twice: the later mention wins", J(w.withHills()) === J([{ x: 1, y: 1, entry_id: "T2", hills: null }]), J(w.withHills()));
+}
+{
+  const w = world();
+  actMany(w, [{ x: 1, y: 1, z: 0, entry: "T1" }], [{ x: 1, y: 1, z: 1, entry: "T2" }]);
+  check("the same x, y on another level is another tile: both land", J(w.db.prepare("SELECT x, y, z, entry_id FROM tiles ORDER BY z").all().map((t) => ({ ...t }))) === J([{ x: 1, y: 1, z: 0, entry_id: "T1" }, { x: 1, y: 1, z: 1, entry_id: "T2" }]));
 }
 {
   const w = world();
