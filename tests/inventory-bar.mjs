@@ -110,5 +110,13 @@ const order = (r) => J(r.INV.slots().map((x) => x.entry));
   r2.rows.push(["I2", "I1"]); const s3 = r2.INV.save(r2.root); await tick(); r2.gates[0].go({ ok: false, data: { error: "no" } }); await s3;
   check("a lone failed save still puts the row back", order(r2) === J(["I1", "I2"]), order(r2));
 }
+{
+  const r = rig();
+  await r.P.load(); r.draw();
+  r.rows.push(["I2", "I1"]); const s1 = r.INV.save(r.root);
+  r.rows.push(["I1", "I2"]); const s2 = r.INV.save(r.root);
+  await tick(); r.gates[0].go({ ok: true }); await tick(); await tick(); r.gates[1].go({ ok: false, data: { error: "no" } }); await Promise.all([s1, s2]);
+  check("a newer save that fails after an older one succeeded puts the row back to what the older one saved", order(r) === J(["I2", "I1"]), order(r));
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
