@@ -55,7 +55,7 @@ try {
     for (let round = 0; round <= out.nightRules.length; round++) {
       const rules = hooks.assembleRules(modules.map((m) => { if (!skipped.has(m.rule)) return m; const { night: _n, ...rest } = m; return rest; }));
       const tiles = hooks.makeTiles(state.tiles);
-      const base = { day, now: state.now ?? "2026-01-01T08:00:00.000Z", settings, catalog, tiles, rng: hooks.seededRng(`${prefix}-${s}`), biteRules: modules, eraEnded: state.eraEnded ?? null,
+      const base = { day, now: state.now ?? "2026-01-01T08:00:00.000Z", settings, catalog, tiles, rng: hooks.seededRng(`${prefix}-${s}`), biteRules: modules, eraEnded: state.eraEnded ?? null, era: state.era ?? null,
         leftToday: state.leftToday ?? [], today: state.today ?? undefined, visits: state.visits ?? [], firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {} };
       const players = () => state.players.map((p) => ({ ...p, items: { ...(p.items ?? {}) } }));
       const nextId = state.nextCreatureId ?? 100000;

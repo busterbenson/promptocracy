@@ -2,6 +2,7 @@
 // (TEST FIXTURES, not rules of any real game): 711 turns on the Day Info Card for a signed-in player while the Day Info Card (W22) is in the catalog, with the Era number from ctx.era, the day and the rules active because of
 // the moon; 712 makes a stand-in moon (full on even days) a condition. `hunted` has no rule for panels: the control. Run: node tests/panels.mjs
 import { readFileSync } from "node:fs";
+import { createPanels } from "../public/js/panels.js";
 import { ROOT, createGame, d1, freePort, join, migrate, newState, startRulesStub, startServer } from "./lib.mjs";
 
 let pass = 0, fail = 0;
@@ -39,6 +40,11 @@ try {
   const hr = await panels(hAna, "hunted");
   check("a game whose rules have no sitePanels hook: no panels", hr.status === 200 && J(hr.data) === J({ panels: [] }), J(hr));
   check("the page's other reads are unchanged: /api/day still answers and says nothing of panels", (await ana.get("/striking/api/day")).status === 200 && !("panels" in (await ana.get("/striking/api/day")).data.you));
+  console.log("the page's side");
+  const mk = async (r) => { const P = createPanels({ api: async () => r, rpill: (n) => `<b>${n}</b>` }); await P.load(); return P; };
+  check("a failed read (a 500) leaves no card and nothing thrown; so does a read with no list", (await mk({ ok: false, status: 500, data: null })).cardHTML() === "" && (await mk({ ok: true, data: {} })).cardHTML() === "" && (await mk({ ok: true, data: { panels: [] } })).cardHTML() === "");
+  const evil = (await mk({ ok: true, data: { panels: [{ panel: "day-info-card", entry: { id: "F1", name: '"><img src=x onerror=alert(1)>' }, emoji: "<script>1</script>", era: "<i>2</i>", day: 6, rules: ["<b>"] }] } })).cardHTML();
+  check("everything on the card is escaped: a rule's emoji, an Era, the feature's name and a rule number cannot put markup on the page (the rule pill is the page's own)", !/<script|<img|<i>/.test(evil) && evil.includes("&lt;script&gt;") && evil.includes("&lt;i&gt;2&lt;/i&gt;") && evil.includes("&quot;&gt;&lt;img"), evil);
 } finally {
   await srv?.stop();
   await stub?.stop();

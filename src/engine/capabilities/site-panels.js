@@ -86,7 +86,8 @@ export default {
           if (r === undefined || r === null) continue;
           if (!Array.isArray(r)) { problems.push({ rule: m.rule, message: "sitePanels must answer a list of panels or undefined" }); continue; }
           for (const p of r) {
-            const c = checkPanel(p, ctx.catalog);
+            let c;
+            try { c = checkPanel(p, ctx.catalog); } catch (e) { c = { error: `a panel could not be read: ${why(e)}` }; }   // a panel with a throwing getter costs only itself
             if (c.error) { problems.push({ rule: m.rule, message: c.error }); continue; }
             if (panels.some((x) => x.panel === c.panel.panel)) continue;
             panels.push({ ...c.panel, rule: m.rule });
