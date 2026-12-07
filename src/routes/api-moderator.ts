@@ -526,7 +526,7 @@ export const replayBoardDryRun = async (ctx: Ctx) => {
   let statements: number | null = null, problem = check.problem;
   const seenEvent = await newestEvent(env, game.id);
   if (!problem) {
-    try { const stmts = await nightBoardStatements(env, atNight(game, check.n), check.n, await clockNow(env)); if (!stmts) problem = "This game's rules have no night to run."; else statements = stmts.length; }
+    try { const stmts = await nightBoardStatements(env, atNight(game, check.n), check.n, await clockNow(env), { replay: true }); if (!stmts) problem = "This game's rules have no night to run."; else statements = stmts.length; }
     catch (e: any) { problem = `A rule failed: ${e?.message || e}`; }
   }
   return json({ applied: false, day: check.n, board_at: check.boardAt, game_day: game.day, can_run: !problem, problem, statements, seen_event: seenEvent });
@@ -546,7 +546,7 @@ export const replayBoard = async (ctx: Ctx) => {
   // `seen_event` (the dry run's) pins the read to the board the operator was shown; without it, the newest line as of now.
   const seen = Number.isInteger(body?.seen_event) && body.seen_event >= 0 ? body.seen_event : await newestEvent(env, game.id);
   let stmts: any[] | null;
-  try { stmts = await nightBoardStatements(env, atNight(game, n), n, nowMs); }
+  try { stmts = await nightBoardStatements(env, atNight(game, n), n, nowMs, { replay: true }); }
   catch (e: any) { return json({ error: `Night ${n}'s board did not run: ${e?.message || e}`, applied: false }, 500); }
   if (!stmts) return json({ error: "This game's rules have no night to run.", applied: false }, 409);
   const seq: any = await env.DB.prepare("SELECT COALESCE(MAX(night_seq), 0) AS m FROM events WHERE game_id = ? AND day = ?").bind(game.id, n).first();

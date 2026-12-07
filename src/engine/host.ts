@@ -890,11 +890,14 @@ export async function landedEnactStatements(env: Env, game: any, ids: string[], 
  * of the night is lost to the reset. The game's dayEnd hook is asked as it always was, with the night's points in the order given (`given`: the night's 'points' lines,
  * night_seq order) and the scores they started from (`before`: each final score less the night's points), so points paid for commissions tonight no longer count
  * toward winning (801.4): the first player given the points that bring them to the winning score on their final count wins. A night whose day already ended an Era
- * (a landing) decides nothing more. A rule's dayEnd that throws keeps the night open (`retry`, before the deploy deadline) or, past it, is skipped with its History line
+ * (a landing) decides nothing more, and neither does a game that is over (the board ended it, 404). A rule's dayEnd that throws keeps the night open (`retry`, before the deploy deadline) or, past it, is skipped with its History line
  * (rule 107.6). Returns statements for the closing batch, each guarded by `guard` (the night was closed by that batch).
  * @rule 402.2, 402.3, 801.4
  */
 export async function closeEraStatements(env: Env, game: any, n: number, nowMs: number, guard: { sql: string; binds: any[] }, o: { retry?: boolean } = {}) {
+  // A game the night's board ended (rule 404) has no next Era.
+  const g: any = await env.DB.prepare("SELECT status FROM games WHERE id = ?").bind(game.id).first();
+  if (g?.status !== "playing") return [];
   if (await env.DB.prepare("SELECT 1 AS x FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first()) return [];
   const rows = (await env.DB.prepare(
     `SELECT player_id, CAST(json_extract(args, '$.delta') AS INTEGER) AS delta FROM events
@@ -1039,7 +1042,7 @@ export async function nightState(env: Env, game: any, n: number, nowMs: number) 
  * when someone died, and returns ONE batch, every statement guarded by BOARD_OPEN and the last one setting days.board_at, so a retried night applies
  * nothing twice. @rule 602.3, 603.3, 404
  */
-export async function nightBoardStatements(env: Env, game: any, n: number, nowMs: number, o: { hold?: boolean } = {}) {
+export async function nightBoardStatements(env: Env, game: any, n: number, nowMs: number, o: { hold?: boolean; replay?: boolean } = {}) {
   const rules = rulesFor(game);
   if (!rules.implementers("night").length) return null;
   const done: any = await env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
@@ -1197,7 +1200,19 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
     }
   }
   // The board's points (401.2 and every other night rule) count toward the Era like every other point of the night: it is decided once, when the night closes
-  // (rule 402.2, closeEraStatements), after the payments its points make possible.
+  // (rule 402.2, closeEraStatements), after the payments its points make possible. A board REPLAYED for a past night (`o.replay`: the moderator route replay-board)
+  // runs after that night closed, so its points are checked here, as the board did before the Era moved to the close, unless an Era already ended that night.
+  const boardGiven = o.replay ? res.ops.filter((x: any) => x.op === "points").map((x: any) => ({ player: x.player as string, delta: x.delta as number })) : [];
+  if (boardGiven.length && !(await env.DB.prepare("SELECT 1 AS x FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first())) {
+    const before: Record<string, number> = Object.fromEntries(ctx.players.map((p: any) => [p.ref, p.score ?? 0]));
+    let champ: any = null;
+    try {
+      champ = rules.dayEnd(makeContext({ ...base, ...board.snapshot() }), { before, given: boardGiven, enacted: applied }).find((e: any) => names.has(e.player));
+    } catch (e: any) {
+      skip({ rule: e?.rule ?? 0, stage: "code", message: String(e?.cause?.message ?? e?.message ?? e) });
+    }
+    if (champ) stmts.push(...(await eraEndStatements(env, game, n, now, champ, before, boardGiven, { sql: open, binds: ob })));
+  }
   for (const s of skipped) ev("rule_skipped", `Rule ${s.rule} didn't act tonight: ${s.why}.`, "ruleSkipped", { rule: s.rule, why: s.why }, null);
   if (res.died.length) {
     const after = makeContext({ day: game.day || null, now, settings: ctx.settings, tiles, rng: rngOf(env, game, `night ${n} ending`), catalog: ctx.catalog,

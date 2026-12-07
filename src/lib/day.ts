@@ -598,7 +598,7 @@ export async function finalizeDay(env: Env, game: any, day: DayRow, nowMs: numbe
   const scores: any = await env.DB.prepare(`SELECT ${SCORES_SQL} AS s`).bind(game.id).first();
   const d: any = await env.DB.prepare("SELECT deadline_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, day.n).first();
   const deadline = Date.parse(d?.deadline_at || "") || deadlineAfter(tz, ended);
-  const closedNow = { sql: `EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND ${DONE} AND processed_at = ?)`, binds: [game.id, day.n, now] };
+  const closedNow = { sql: `EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND ${DONE} AND processed_at = ?) AND EXISTS (SELECT 1 FROM games WHERE id = ? AND status = 'playing')`, binds: [game.id, day.n, now, game.id] };
   const era = await closeEraStatements(env, game, day.n, nowMs, closedNow, { retry: nowMs < deployDeadline(deadline) });
   await env.DB.batch([
     env.DB.prepare(

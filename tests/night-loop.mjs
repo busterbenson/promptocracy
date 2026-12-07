@@ -189,6 +189,20 @@ try {
     const ns = (await mod("GET", "night-state")).data;
     check("and the night after tells its rules of no Era (each Era is told to one board)", ns?.day === n + 1 && ns?.eraEnded === null, J(ns?.eraEnded));
   }
+
+  console.log("a board replayed for a past night still decides the Era from its points (rule 402.2; the moderator route replay-board, rule 107.6)");
+  {
+    // Bo's night closed with no Era. Say its board had not run: the operator replays it the next day, after that night closed, and its windfall (+5) takes Ana from 97 to 102.
+    const m = game().day - 1;
+    d1(state, `UPDATE days SET board_at = NULL WHERE game_id = '${gid}' AND n = ${m}`);
+    d1(state, `DELETE FROM events WHERE game_id = '${gid}' AND day = ${m} AND phase = 'night' AND (kind = 'rule_log' OR (kind = 'points' AND text LIKE '%windfall%'))`);
+    zero();
+    d1(state, `UPDATE players SET score = 97 WHERE id = '${id.Ana}'`);
+    const r = await mod("POST", "replay-board", { day: m });
+    const e = eras();
+    check("replayed: the windfall gives Ana 102 and the Era ends on that night (Ana Champion, her 102 kept, scores back to 0)", r.status === 200 && e.length === 3 && e[1].ended_day === m && e[1].champion_id === id.Ana && JSON.parse(e[1].final_scores)[id.Ana] === 102 && score("Ana") === 0,
+      J([r, e, score("Ana")]));
+  }
 } catch (e) {
   fail++; console.log("  FAIL  harness:", e?.stack || e);
   if (srv) console.log(srv.log().slice(-3000));
