@@ -3,6 +3,7 @@
 // removes it and gives 2 Gold coins; "shake" is always refused) and `hunted` (no rule for it: the default-deny control). Structures are put on the board with direct INSERTs. Run: node tests/structure-action.mjs
 import { readFileSync } from "node:fs";
 import { ACTION_KINDS, HOOKS, RuleError, assembleRules, makeContext, makeTiles, refuse } from "../src/engine/hooks.js";
+import { checkModuleEffects } from "../src/engine/effects-check.js";
 import { getSettings } from "../src/lib/settings.js";
 import { islandCoords } from "../src/lib/geometry.js";
 import { ROOT, client, createGame, d1, freePort, join, migrate, newState, startRulesStub, startServer } from "./lib.mjs";
@@ -40,6 +41,16 @@ console.log("the engine");
     const r = assembleRules([order, spawn, m(710, { actionAllowed: (_c, _a, act) => (act.kind === "structure_action" ? refuse("no (" + act.verb + ")", 409) : null) })]).actionAllowed(ctx, A, { kind: "structure_action", structure: 7, verb: "roll" });
     return r?.error === "no (roll)" && r.rule === 710;
   })());
+}
+
+console.log("the proposal check");
+{
+  const catalog = [{ id: "S1", kind: "structure", name: "Dice", madeBy: "W26", attrs: { size: { w: 1, h: 1 } } }];
+  const bad = { rule: 530, structureVerbs: () => ["roll", "poke"], afterAction: (_c, _a, act) => (act.kind === "structure_action" && act.verb === "poke" ? [{ type: "grant", player: "p1", entry: "I9", count: -3 }] : []) };
+  const r = checkModuleEffects([bad], { catalog });
+  check("a malformed effect returned only after a structure action (a verb the rule offers on a structure of the catalog) is caught before deployment", r.problems.length >= 1 && r.problems.every((q) => /^rule 530 afterAction: grant needs/.test(q)), J(r.problems).slice(0, 300));
+  const fine = checkModuleEffects([{ rule: 530, structureVerbs: () => ["roll"], afterAction: () => [] }], { catalog });
+  check("and a rule that returns nothing there is not a problem; with no structure in the catalog nothing is asked", fine.problems.length === 0 && checkModuleEffects([bad], { catalog: [] }).problems.length === 0);
 }
 
 console.log("the Worker");
