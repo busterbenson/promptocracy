@@ -32,7 +32,7 @@ export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-i
   "tests/start.mjs", "tests/proposals.mjs", "tests/proposals-per-day.mjs", "tests/votes.mjs", "tests/moderator.mjs", "tests/builder.mjs", "tests/night-loop.mjs", "tests/carry.mjs", "tests/landed.mjs", "tests/replay-board.mjs",
   "tests/actions.mjs", "tests/chat.mjs", "tests/gremlin.mjs", "tests/gremlin-general.mjs", "tests/threads.mjs", "tests/entries.mjs", "tests/open-work.mjs",
   "tests/workshop.mjs", "tests/ticket-hold.mjs", "tests/notes.mjs", "tests/post-note.mjs", "tests/yours.mjs", "tests/history.mjs", "tests/eras.mjs",
-  "tests/catalog.mjs", "tests/item-grants.mjs", "tests/spellbook.mjs", "tests/spellbook-server.mjs", "tests/spellbook-migration.mjs", "tests/catalog-art-scale-migration.mjs", "tests/resize-structure.mjs", "tests/give-item.mjs", "tests/creature-items.mjs", "tests/strike.mjs", "tests/player-strike.mjs", "tests/use-item.mjs", "tests/structure-remove.mjs", "tests/heal-today-under.mjs", "tests/private-card-visits.mjs", "tests/newsletter.mjs", "tests/newsletter-migration.mjs", "tests/newsletter-note-migration.mjs", "tests/email-unsubscribe.mjs", "tests/email-opt-out-migration.mjs",
+  "tests/catalog.mjs", "tests/item-grants.mjs", "tests/spellbook.mjs", "tests/spellbook-server.mjs", "tests/spellbook-migration.mjs", "tests/catalog-art-scale-migration.mjs", "tests/resize-structure.mjs", "tests/give-item.mjs", "tests/creature-items.mjs", "tests/strike.mjs", "tests/player-strike.mjs", "tests/use-item.mjs", "tests/avatar-marks.mjs", "tests/structure-remove.mjs", "tests/heal-today-under.mjs", "tests/private-card-visits.mjs", "tests/newsletter.mjs", "tests/newsletter-migration.mjs", "tests/newsletter-note-migration.mjs", "tests/email-unsubscribe.mjs", "tests/email-opt-out-migration.mjs",
   "tests/inside.mjs", "tests/art.mjs", "tests/art-cuts.mjs", "tests/art-addr.mjs", "tests/structure-fit.mjs", "tests/board-depth.mjs", "tests/size-class.mjs", "tests/cutout.mjs", "tests/rule-history.mjs", "tests/keep-newest.mjs", "tests/art-sweep.mjs",
   "tests/chat-bar.mjs", "moderator/test.mjs", "moderator/test-filter.test.mjs", "moderator/schedule.test.mjs", "moderator/escalations.test.mjs", "moderator/supervisor.test.mjs",
   "tests/workshop-migration.mjs", "tests/eras-migration.mjs", "tests/actions-migration.mjs", "tests/notes-migration.mjs", "tests/one-gremlin-migration.mjs",
@@ -40,7 +40,7 @@ export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-i
 export const BROWSER = ["tests/chrome.mjs", "tests/chat-browser.mjs", "tests/structures-browser.mjs", "tests/tiles-browser.mjs", "tests/death-browser.mjs",
   "tests/enter-browser.mjs", "tests/inside-browser.mjs", "tests/eras-browser.mjs", "tests/workshop-browser.mjs", "tests/propose-bar-browser.mjs",
   "tests/creature-card-browser.mjs", "tests/notes-browser.mjs", "tests/yours-browser.mjs", "tests/history-browser.mjs", "tests/quiet-browser.mjs", "tests/lockin-browser.mjs",
-  "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/spellbook-browser.mjs", "tests/creature-items-browser.mjs", "tests/strike-browser.mjs", "tests/strike-player-browser.mjs", "tests/use-item-browser.mjs",
+  "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/spellbook-browser.mjs", "tests/creature-items-browser.mjs", "tests/strike-browser.mjs", "tests/strike-player-browser.mjs", "tests/use-item-browser.mjs", "tests/avatar-marks-browser.mjs",
   "tests/ticket-hold-browser.mjs", "tests/newsletter-browser.mjs", "tests/square-card-browser.mjs", "tests/notifications-browser.mjs", "tests/art-browser.mjs", "tests/cut-views-browser.mjs", "tests/art-preview.mjs", "tests/stale-tab.mjs"];
 // The PR tier is a critical SUBSET, kept small on purpose (Buster, 2026-12-02: "the key is speed of iteration, not running as many tests as we
 // can"): CORE, the suites the changed files map to, and SMOKE_COUNT smoke browser suites (the top of BROWSER). Everything else runs on main and daily.
@@ -50,7 +50,7 @@ export const isBrowser = (s) => BROWSER.includes(s) || /-browser\.mjs$/.test(s);
 // Changed path -> the browser suites to run on a PR that touches it. First regex of each row that matches adds its suites (rows add up).
 const B = (...n) => n.map((x) => `tests/${x}.mjs`);
 export const PATH_MAP = [
-  [/^public\/board\.html$/, B("chrome", "structures-browser", "tiles-browser", "enter-browser", "death-browser", "square-card-browser", "use-item-browser", "quiet-browser")],
+  [/^public\/board\.html$/, B("chrome", "structures-browser", "tiles-browser", "enter-browser", "death-browser", "square-card-browser", "use-item-browser", "quiet-browser", "avatar-marks-browser")],
   [/^public\/js\/(board|depth)\.js$/, B("chrome", "tiles-browser", "structures-browser", "death-browser", "creature-card-browser", "square-card-browser")],
   [/^public\/js\/(chat|busy)\.js$/, B("chat-browser", "chat-scroll-browser", "threads-browser")],
   [/^public\/js\/inside\.js$/, B("inside-browser", "enter-browser")],
@@ -63,13 +63,16 @@ export const PATH_MAP = [
   [/^src\/routes\/api-(history|newsletter|notes)\.ts$/, ["tests/history.mjs", "tests/newsletter.mjs", "tests/notes.mjs"]],
   [/^migrations\/0040_newsletter_note\.sql$/, ["tests/newsletter-note-migration.mjs", "tests/newsletter.mjs"]],
   [/^src\/engine\/capabilities\/newsletter\.js$/, ["tests/newsletter.mjs"]],
+  [/^src\/engine\/capabilities\/avatar-marks\.js$/, ["tests/avatar-marks.mjs"]],
+  [/^public\/js\/board\.js$/, B("avatar-marks-browser")],
+  [/^src\/routes\/api-board\.ts$/, ["tests/avatar-marks.mjs"]],
   [/^public\/js\/yours\.js$/, B("yours-browser", "spellbook-browser", "quiet-browser")],
   [/^public\/js\/item-powers\.js$/, B("spellbook-browser", "workshop-browser")],
   [/^public\/js\/workshop\.js$/, B("workshop-browser", "ticket-hold-browser", "spellbook-browser", "quiet-browser")],
   [/^public\/js\/(propose|ballot)\.js$/, B("propose-bar-browser", "lockin-browser")],
   [/^public\/js\/(cutout|art-addr|floor-ellipse)\.js$/, B("art-browser", "cut-views-browser")],
   [/^(public\/js\/size-class\.js|scripts\/art-preview(\.mjs|\.py|\/.*))$/, B("art-preview", "structures-browser")],
-  [/^public\/js\/(people|pieces|pieces-data|cards)\.js$/, B("creature-card-browser", "give-item-browser", "creature-items-browser", "strike-browser", "strike-player-browser", "use-item-browser", "structures-browser", "square-card-browser")],
+  [/^public\/js\/(people|pieces|pieces-data|cards)\.js$/, B("creature-card-browser", "give-item-browser", "creature-items-browser", "strike-browser", "strike-player-browser", "use-item-browser", "avatar-marks-browser", "structures-browser", "square-card-browser")],
   [/^public\/js\/commission\.js$/, B("check-browser")],
   [/^public\/js\/(rulebook|rulings)\.js$/, B("eras-browser", "history-browser", "rule-history-browser")],
   [/rule-history|rules-history/, B("rule-history-browser")],

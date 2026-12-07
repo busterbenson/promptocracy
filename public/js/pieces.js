@@ -98,6 +98,31 @@ export function creatureSVG(c, { scale = 1.1, part = "" } = {}) {
   return CREATURE_PIECES.includes(key) ? pieceSVG({ shape: key, color: null, scale, part }) : null;
 }
 
+// Items a rule has drawn on a player's avatar (rule 701.1; capability avatar-marks): `marks` is /api/board's [{entry, name, art, cut}] of a piece, at most 3. Each is a small badge of the item's drawing, in a row
+// that runs left from the box's right edge: `box` = {x, y, s} is the first badge's left edge, bottom edge and side, in the units of the SVG it is drawn in. A drawing still showing its white page carries
+// data-art, so cutBoardArt cuts it and redraws the board like a creature's; an entry with no drawing gets a ring and its first letter.
+// @rule 701.1
+export function markImagesSVG(marks, { x, y, s }) {
+  const list = (Array.isArray(marks) ? marks : []).slice(0, 3);
+  if (!list.length) return "";
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const f = (n) => n.toFixed(2);
+  const one = (m, i) => {
+    const left = x - i * s * 0.9, top = y - s;
+    if (typeof m.art !== "string" || !ART_ADDR.test(m.art)) return `<g class="mark"><circle cx="${f(left + s / 2)}" cy="${f(top + s / 2)}" r="${f(s / 2)}" class="mark-ring"/><text x="${f(left + s / 2)}" y="${f(top + s * 0.68)}" text-anchor="middle" class="mark-letter" style="font-size:${f(s * 0.6)}px">${esc(String(m.name || m.entry || "?").charAt(0))}</text></g>`;
+    const { href } = stanceOf(m);
+    return `<image class="cart-img mark-img" data-art="${m.art}" href="${href || m.art}" x="${f(left)}" y="${f(top)}" width="${f(s)}" height="${f(s)}" preserveAspectRatio="xMidYMax meet"/>`;
+  };
+  return `<g class="avatar-marks" role="img" aria-label="${esc("Carrying " + list.map((m) => m.name || m.entry).join(", "))}">${list.map(one).join("")}</g>`;
+}
+// The marks of a piece standing on the board (feet at 0, 0, drawn at `scale`): about 40 percent of the piece's width, at its bottom right, below its face.
+export function pieceMarksSVG({ shape, marks, scale = 1.1 }) {
+  if (!marks || !marks.length) return "";
+  const key = TRACED[shape] ? shape : "pawn", half = HALF_WIDTH[key] * (HEIGHT / CANVAS.tall * (FIT[key] || 1)) * scale;
+  const s = Math.max(10, half * 0.8);
+  return markImagesSVG(marks, { x: half * 0.25, y: 2, s });
+}
+
 // A creature with no traced piece but a drawing in the catalog (rule 701.1): the drawing, a small upright figure standing on the tile, its feet on the tile's centre, with
 // the shadow a piece has. `art` is an address the Worker serves (only that is ever drawn). `part` as in pieceSVG; null when the creature has no drawing to draw.
 /** What a board thing is drawn from: its stored cut-out and stance when the API sent them (the same for a creature, a structure or anything later), else

@@ -48,6 +48,9 @@ export type Ctx = {
   visitsTo(player: string, tile: { x: number; y: number; z?: number }): readonly number[];
   /** The Era that ended since the last night's rules ran (capability era-ended; rule 402.3): {era, name, champion (a player ref), day}, or null. An Era is decided as its night closes, after that night's rules ran, so the next night's rules see it from their first line. Read-only; null outside the night. */
   eraEnded: { era: number; name: string | null; champion: string | null; day: number } | null;
+  /** Items the board draws on this player's avatar (rule 701.1, capability avatar-marks): a list of catalog item ids, or undefined to say nothing. Every rule's answers are joined in rule order, repeats dropped, at most 3;
+   *  an answer that is not a list of item entries is logged and ignored. Nothing is stored: answer from ctx (ctx.today is empty again when the next day begins). Asked of every player, for the public board. */
+  avatarMarks?(ctx: Ctx, player: Player): string[] | undefined;
   /** May this creature bite this player (rule 602.5)? Runs every rule's biteAllowed: false when one refuses. A creature or player may be given by id or ref. A biteAllowed handler must not call it. */
   mayBite(creature: Creature | number, player: Player | string): boolean;
   /** The id the next creature to appear will get: step or rest it by this id later in the same night. */

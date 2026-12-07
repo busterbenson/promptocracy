@@ -300,6 +300,9 @@ that a move onto it would chart (rule 504.1) is already charted.
 ### 707 Flowers for creatures [m]
 **707.1** A living player next to a creature can give it a Flower. A hostile creature eats the Flower and loses 1 heart. A neutral creature keeps it, and it shows on the creature's card.
 
+### 711 Flowers on avatars [m]
+**711.1** A living player who gives a Flower to a creature is drawn with that flower on their avatar until the next day.
+
 ### 713 The Toad [m]
 **713.1** A living player who moves onto the secret tile (1N 1E) of the Toad (W30) is shown a card of the Toad with a limerick, and no one else is. Each night the first living player is shown a card of the Toad as well.
 
