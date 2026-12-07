@@ -36,6 +36,7 @@
   <div class="boardcol">
     <div class="paneltop" id="panel-card" hidden></div>
     <div class="board-wrap" id="board-wrap"><noscript>The board needs JavaScript. The tiles are listed below.</noscript></div>
+    <div class="panelbar" id="panel-bar" hidden></div>
     <div class="movebar" id="movebar" aria-live="polite"></div>
   </div>
   <aside class="side" aria-label="Players">
@@ -91,6 +92,7 @@ import { createWorkshop } from "/js/workshop.js";
   import { createHistory } from "/js/history.js";
   import { createNewsletter } from "/js/newsletter.js";
 import { createPanels } from "/js/panels.js";
+import { createInventoryBar } from "/js/inventory-bar.js";
 import { createChat } from "/js/chat.js";
 import { hold } from "/js/busy.js";
 import { createNotes } from "/js/notes.js";
@@ -118,7 +120,7 @@ import { createNotes } from "/js/notes.js";
   };
   let ME = null, DATA = null, INVITE = null;   // who is looking, and the last /api/game
   let DAY = null, END_ASK = false, START_ASK = false, DAY_AT = 0, DAY_TIMER = 0, DAY_TICK = 0;   // the last /api/day, the End turn confirm, when it was fetched
-  let PROP = null, BAL = null, BOOK = null, CARDS = null, WS = null, CHAT = null, YOURS = null, HIST = null, NB = null, NEWS = null, PANELS = null;   // the proposal controller (propose.js), the mounted rulebook, the card host
+  let PROP = null, BAL = null, BOOK = null, CARDS = null, WS = null, CHAT = null, YOURS = null, HIST = null, NB = null, NEWS = null, PANELS = null, INV = null;   // the proposal controller (propose.js), the mounted rulebook, the card host
   let BOARD = null, SEL = null, VIEW = null;   // the last /api/board, the selected tile {x,y}, the drawn board
   let TAB = "summary", BOARD_OPEN = true, LASTMOVE = null, NOTES = { list: [], unread: 0 }, RULES_OK = false;
   ensureDefs();
@@ -303,7 +305,13 @@ import { createNotes } from "/js/notes.js";
     NEWS = createNewsletter({ api, me: () => (ME && ME.player ? ME : null), pill, when: whenText, redraw: () => { if (TAB === "summary" || TAB === "history") drawBook(); }, pollMs: window.__NEWS_POLL_MS || 60000 });   // the test sets __NEWS_POLL_MS
     NEWS.bind($("p-summary")); NEWS.bind($("p-history"));
     HIST = createHistory({ api, pill, rpill: n => PROP.rpill(n), pPill: p => PROP.pPill(p), wPill, rulings: () => (DATA && DATA.rulings) || [], issue: i => NEWS.compact(i) });
-    PANELS = createPanels({ api, rpill: n => PROP.rpill(n) });   // the panels a rule turns on (rule 702.1): the Day Info Card at the top left of the board
+    PANELS = createPanels({ api, rpill: n => PROP.rpill(n), epoch: () => (INV ? INV.rev() : 0) });   // the panels a rule turns on (rule 702.1): the Day Info Card at the top left of the board, the Inventory Bar below it
+    INV = createInventoryBar({ api,
+      held: () => { const me = players().find(p => p.color.key === myKey()); return me && me.items ? me.items : []; },
+      who: () => ({ mine: myKey(), players: players(), creatures: (BOARD && BOARD.creatures) || [] }), you: () => DAY && DAY.you,
+      art: entry => WS && WS.entryArt(entry), mini: p => mini(p, "pz"), hold,
+      act: async req => { const r = await api(req.path, req.body); await refresh(); await loadDay(); return r; } });
+    INV.bind($("panel-bar"), () => drawPanels());
     NB = createNotes({ api, me: () => (ME && ME.player ? ME : null), pill, rpill: n => PROP.rpill(n), when: whenText, panel: () => $("p-notes"), redraw: () => { drawTabs(); drawBook(); } });
     drawTabs(); drawBook();
     const meLoaded = loadMe();
@@ -542,6 +550,14 @@ import { createNotes } from "/js/notes.js";
     const html = PANELS.cardHTML();
     if (el.innerHTML !== html) el.innerHTML = html;
     el.hidden = !html;
+    const bar = $("panel-bar");   // the Inventory Bar, below the board
+    if (INV && bar) {
+      INV.set(PANELS.get("inventory-bar"), PANELS.read());
+      const b = INV.html();
+      const t = document.createElement("template"); t.innerHTML = b;   // compared as the browser writes it (an apostrophe in a name is not the same text as its entity), so an unchanged bar is not redrawn
+      if (bar.innerHTML !== t.innerHTML) { bar.innerHTML = b; INV.restore(bar); }
+      bar.hidden = !b;
+    }
   }
 
   // ---- players: the list, and a player's card ---------------------------------------------------------------------------

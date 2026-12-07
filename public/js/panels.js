@@ -6,12 +6,14 @@
 // Everything on a panel is data a rule gave and the server checked; it is escaped here too. No text but labels and data: no captions, no hints.
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-export function createPanels({ api, rpill = (n) => esc(n) }) {
-  const S = { list: [] };
+export function createPanels({ api, rpill = (n) => esc(n), epoch = () => 0 }) {
+  const S = { list: [], read: 0 };
 
   /** @rule 702.1 */
   async function load() {
+    const began = epoch();   // what the page had changed itself when this read began: the Inventory Bar ignores an answer older than its player's last reorder
     const r = await api("/api/panels");
+    S.read = began;
     S.list = r.ok && r.data && Array.isArray(r.data.panels) ? r.data.panels : [];
   }
   /** The panel of a kind, or undefined. @rule 702.1 */
@@ -27,5 +29,5 @@ export function createPanels({ api, rpill = (n) => esc(n) }) {
       + (p.era != null ? `<span class="pc-era">Era ${esc(p.era)}</span>` : "") + (p.day != null ? `<span class="pc-day">Day ${esc(p.day)}</span>` : "") + `</div>`
       + (rules.length ? `<div class="pc-rules"><span class="pc-l">Moon rules</span>${rules.map((n) => rpill(n)).join("")}</div>` : "") + `</section>`;
   }
-  return { load, cardHTML, get, list: () => S.list };
+  return { load, cardHTML, get, list: () => S.list, read: () => S.read };
 }

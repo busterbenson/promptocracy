@@ -27,6 +27,7 @@ import * as apiProposals from "./routes/api-proposals";
 import * as apiHistory from "./routes/api-history";
 import * as apiNewsletter from "./routes/api-newsletter";
 import * as apiPanels from "./routes/api-panels";
+import * as apiItemOrder from "./routes/api-item-order";
 import * as apiCatalog from "./routes/api-catalog";
 import * as apiTickets from "./routes/api-tickets";
 import * as apiChat from "./routes/api-chat";
@@ -73,7 +74,7 @@ type Methods = { get?: Handler; post?: Handler };
 const API: Record<string, Methods> = {
   game: apiGame, me: apiMe, join: apiJoin, login: apiLogin, logout: apiLogout,
   turn: apiTurn, rules: apiRules, "rule-history": apiRuleHistory, notifications: apiNotifications, board: apiBoard, action: apiAction,
-  day: apiDay, "end-turn": apiEndTurn, "give-heart": apiGiveHeart, "give-item": apiGiveItem, "name-item": { post: apiItemPowers.name }, "write-spell": { post: apiItemPowers.spell }, "give-creature": apiGiveCreature, strike: apiStrike, "strike-player": apiStrikePlayer, "act-on-structure": apiActOnStructure, "use-item": apiUseItem, notes: apiNotes, proposals: apiProposals, history: apiHistory, newsletter: apiNewsletter, panels: apiPanels, tickets: apiTickets, catalog: apiCatalog, votes: apiVotes, ballot: apiBallot, invite: apiInvite, start: apiStart, era: apiEra,
+  day: apiDay, "end-turn": apiEndTurn, "give-heart": apiGiveHeart, "give-item": apiGiveItem, "name-item": { post: apiItemPowers.name }, "write-spell": { post: apiItemPowers.spell }, "give-creature": apiGiveCreature, strike: apiStrike, "strike-player": apiStrikePlayer, "act-on-structure": apiActOnStructure, "use-item": apiUseItem, notes: apiNotes, proposals: apiProposals, history: apiHistory, newsletter: apiNewsletter, panels: apiPanels, "item-order": apiItemOrder, tickets: apiTickets, catalog: apiCatalog, votes: apiVotes, ballot: apiBallot, invite: apiInvite, start: apiStart, era: apiEra,
 };
 
 const secure = (res: Response) => {
