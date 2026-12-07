@@ -14,6 +14,20 @@ const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok  
 const J = JSON.stringify;
 const ROOT = new URL("..", import.meta.url).pathname;
 
+// The night's points as the Era check reads them (rule 402.3: decided on the final scores): each player's points made non-decreasing in the order given, so a
+// player who passes the winning score and loses points later that night is judged on what they end with (Codex P2 on #248).
+const E = await import("../src/engine/era-close.js").catch(() => null);
+console.log("the night's points, read for the Era on the final scores (rule 402.3)");
+{
+  const f = E?.finalGiven;
+  const r1 = f?.({ a: 85 }, [{ player: "a", delta: 10 }, { player: "a", delta: -20 }]);
+  check("95, +10 then -20: no points left to cross with, she starts from her final 85", !!r1 && J(r1) === J({ before: { a: 85 }, given: [] }), J(r1));
+  const r2 = f?.({ a: 105 }, [{ player: "a", delta: -20 }, { player: "a", delta: 30 }]);
+  check("95, -20 then +30: she starts at 75 and gets 30, ending at her final 105", !!r2 && J(r2) === J({ before: { a: 75 }, given: [{ player: "a", delta: 30 }] }), J(r2));
+  const r3 = f?.({ a: 105, b: 101 }, [{ player: "b", delta: 6 }, { player: "a", delta: 20 }, { player: "a", delta: -5 }, { player: "b", delta: 5 }]);
+  check("two players, order kept: b +6, a +15 (her +20 less the -5), b +5; each starts from final less what is left", !!r3 && J(r3) === J({ before: { a: 90, b: 90 }, given: [{ player: "b", delta: 6 }, { player: "a", delta: 15 }, { player: "b", delta: 5 }] }), J(r3));
+}
+
 const SRV_PORT = await freePort();
 const SITE = `http://localhost:${SRV_PORT}`;
 const TOKEN = "nightloop-token-0123456789abcdefghij";

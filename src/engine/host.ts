@@ -15,6 +15,7 @@ import { Env, nowIso, who } from "../lib/util";
 import { createBoard, runNight } from "./board-night.js";
 import { healGain, maxHearts } from "./capabilities/heal.js";
 import { eraEndedOf } from "./capabilities/era-ended.js";
+import { finalGiven } from "./era-close.js";
 import { NO_RULE_USES } from "./capabilities/item-use.js";
 import { choosePlacements } from "./capabilities/placement.js";
 import { endGameStatements } from "../lib/end";
@@ -888,8 +889,8 @@ export async function landedEnactStatements(env: Env, game: any, ids: string[], 
  * all the night's actions have taken place"). Every point the night gave is in by then (the rule changes' and actions' at the first deploy, 401.1 and 103.8; the board's,
  * 401.2 and every other night rule) and every payment the night could make is made (803.2), so a win never resets the scores before the night's payments and no later point
  * of the night is lost to the reset. The game's dayEnd hook is asked as it always was, with the night's points in the order given (`given`: the night's 'points' lines,
- * night_seq order) and the scores they started from (`before`: each final score less the night's points), so points paid for commissions tonight no longer count
- * toward winning (801.4): the first player given the points that bring them to the winning score on their final count wins. A night whose day already ended an Era
+ * night_seq order, each player's made non-decreasing by finalGiven) and the scores they started from (`before`: each final score less those), so points paid for
+ * commissions tonight no longer count toward winning (801.4), nor does a score a player passed and then lost: the first player given the points that bring them to the winning score on their final count wins. A night whose day already ended an Era
  * (a landing) decides nothing more, and neither does a game that is over (the board ended it, 404). A rule's dayEnd that throws keeps the night open (`retry`, before the deploy deadline) or, past it, is skipped with its History line
  * (rule 107.6). Returns statements for the closing batch, each guarded by `guard` (the night was closed by that batch).
  * @rule 402.2, 402.3, 801.4
@@ -906,10 +907,11 @@ export async function closeEraStatements(env: Env, game: any, n: number, nowMs: 
   const enacted = ((await env.DB.prepare(ENACTED_TONIGHT_SQL).bind(game.id, ...nightDecidedBinds(n)).all()).results as any[]).map((r) => r.number as number);
   if (!rows.length && !enacted.length) return [];
   const ctx = await nightContext(env, game, nowMs);
-  const before: Record<string, number> = Object.fromEntries(ctx.players.map((p: any) => [p.ref, p.score ?? 0]));
-  const known = new Set(Object.keys(before));
-  const given = rows.filter((r) => known.has(r.player_id) && Number.isInteger(r.delta)).map((r) => ({ player: r.player_id as string, delta: r.delta as number }));
-  for (const g of given) before[g.player] -= g.delta;
+  const final: Record<string, number> = Object.fromEntries(ctx.players.map((p: any) => [p.ref, p.score ?? 0]));
+  const known = new Set(Object.keys(final));
+  // On the final scores (402.3): each player's points made non-decreasing in the order given, so a player who passed the winning score and lost points later that
+  // night is judged on what they end with (Codex P2 on #248; src/engine/era-close.js).
+  const { before, given } = finalGiven(final, rows.map((r) => ({ player: r.player_id as string, delta: r.delta as number })));
   let champ: any = null;
   try {
     champ = rulesFor(game).dayEnd(ctx, { before, given, enacted }).find((e: any) => known.has(e.player)); // dayEnd can only return a champion
