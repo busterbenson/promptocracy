@@ -90,6 +90,15 @@ try {
   check("PRIVACY: a private card, a chat message and a note's words are nowhere in History, and no row id or email leaks", !/PRIVATE-(CARD|CHAT|NOTE)-WORDS/.test(nr.text) && !/@example\.com/.test(nr.text) && !/"(id|player_id|claim_id|attempts|last_error)"/.test(nr.text), nr.text.slice(0, 300));
   check("a visitor reads the same lines and the same issue", J((await visitor.get("/hy/api/history")).data.days.map((y) => [y.night.length, y.issue && y.issue.day])) === J(nr.data.days.map((y) => [y.night.length, y.issue && y.issue.day])));
 
+  console.log("the moderator's notices");
+  // an operator's notice is written in the DAY phase of the day it was posted (POST .../moderator/notice); History shows it under that day, before the night's own lines
+  d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase, night_seq) VALUES ('${gid}', 'moderator_notice', 'NOTICE-A: Chalant fixed rule 402 by hand.', '2026-11-22T20:30:00.000Z', 2, 'day', NULL), ('${gid}', 'moderator_notice', 'NOTICE-B: a replayed night said so.', '2026-11-23T08:00:09.000Z', 3, 'night', 2), ('${gid}', 'moderator_notice', 'NOTICE-TODAY: day 5 is not History yet.', '2026-11-25T09:00:00.000Z', 5, 'day', NULL)`);
+  const mn = await Ada.get("/hy/api/history");
+  const dm = (x) => (mn.data.days || []).find((y) => y.day === x);
+  check("a notice posted during day 2 is in day 2's History entry, before that night's lines; the plain day line is still not", J(dm(2)?.night) === J(["NOTICE-A: Chalant fixed rule 402 by hand.", "NIGHT-A: W1 was approved.", "NIGHT-B: the Blob wandered off."]), J(dm(2)?.night));
+  check("a notice written in the night phase keeps its place among day 3's night lines; today's notice is not in History", J(dm(3)?.night) === J(["NIGHT-C: a storm over 3N 2E (rule 402).", "NOTICE-B: a replayed night said so."]) && !/NOTICE-TODAY/.test(mn.text), J(dm(3)?.night));
+  check("the same notices for a visitor, and still nothing private", J((await visitor.get("/hy/api/history")).data.days.map((y) => y.night)) === J(mn.data.days.map((y) => y.night)) && !/PRIVATE-(CARD|CHAT|NOTE)-WORDS/.test(mn.text));
+
 console.log("paging, visitors, read-only");
   const p1 = await Ada.get("/hy/api/history?days=1");
   check("days=1 gives the newest day and where to go on", J(p1.data.days.map((x) => x.day)) === "[4]" && p1.data.next === 4);
