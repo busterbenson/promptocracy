@@ -42,17 +42,17 @@ console.log("a slow panel read, and saves that overlap");
 const later = () => { let go; const p = new Promise((r) => { go = r; }); return { p, go }; };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const heldNow = [{ entry: "I1", name: "Flower", count: 2 }, { entry: "I2", name: "Pebble", count: 1 }];
-const rig = () => {
+const rig = (items = heldNow, saved = ["I1", "I2"]) => {
   const posts = [], gates = [];
-  let INV; let panelsReply = () => ({ ok: true, data: { panels: [{ panel: "inventory-bar", entry: { name: "Bar" }, order: ["I1", "I2"] }] } });
+  let INV; let panelsReply = () => ({ ok: true, data: { panels: [{ panel: "inventory-bar", entry: { name: "Bar" }, order: saved }] } });
   const api = async (path, body) => {
     if (path === "/api/panels") return panelsReply();
     const g = later(); gates.push(g); posts.push(JSON.stringify(body.order)); return g.p;
   };
-  INV = createInventoryBar({ api, held: () => heldNow, who: () => ({ mine: "teal", players: [], creatures: [] }), you: () => null, act: async () => ({ ok: true }) });
+  INV = createInventoryBar({ api, held: () => items, who: () => ({ mine: "teal", players: [], creatures: [] }), you: () => null, act: async () => ({ ok: true }) });
   const P = createPanels({ api, epoch: () => INV.rev() });
   const draw = () => INV.set(P.get("inventory-bar"), P.read && P.read());
-  const rows = [["I1", "I2"]];   // what the DOM shows; a reorder replaces it
+  const rows = [saved.slice()];   // what the DOM shows; a reorder replaces it
   const root = { querySelectorAll: () => rows[rows.length - 1].map((h) => ({ dataset: { held: h } })) };
   return { INV, P, draw, posts, gates, root, rows, setPanels: (f) => { panelsReply = f; }, api };
 };
@@ -113,10 +113,28 @@ const order = (r) => J(r.INV.slots().map((x) => x.entry));
 {
   const r = rig();
   await r.P.load(); r.draw();
-  r.rows.push(["I2", "I1"]); const s1 = r.INV.save(r.root);
+  r.rows.push(["I2", "I1"]); const s1 = r.INV.save(r.root); await tick();
   r.rows.push(["I1", "I2"]); const s2 = r.INV.save(r.root);
   await tick(); r.gates[0].go({ ok: true }); await tick(); await tick(); r.gates[1].go({ ok: false, data: { error: "no" } }); await Promise.all([s1, s2]);
   check("a newer save that fails after an older one succeeded puts the row back to what the older one saved", order(r) === J(["I2", "I1"]), order(r));
+}
+{
+  // Codex round 3: two reorders while the first save is pending, both saves fail: the bar shows what the SERVER stored (I1,I2,I3), not the first optimistic arrangement
+  const r = rig([...heldNow, { entry: "I3", name: "Log", count: 1 }], ["I1", "I2", "I3"]);
+  await r.P.load(); r.draw();
+  r.rows.push(["I2", "I1", "I3"]); const s1 = r.INV.save(r.root); await tick();   // the first save is sent (the page sends it as the drag ends)
+  r.rows.push(["I2", "I3", "I1"]); const s2 = r.INV.save(r.root);
+  await tick(); r.gates[0].go({ ok: false, data: { error: "no" } }); await tick(); await tick(); r.gates[1].go({ ok: false, data: { error: "no" } }); await Promise.all([s1, s2]);
+  check("two reorders, both saves fail: the bar shows the order the server stored", order(r) === J(["I1", "I2", "I3"]), order(r));
+}
+{
+  // the first save succeeds, the second fails: the server holds the first's order
+  const r = rig([...heldNow, { entry: "I3", name: "Log", count: 1 }], ["I1", "I2", "I3"]);
+  await r.P.load(); r.draw();
+  r.rows.push(["I2", "I1", "I3"]); const s1 = r.INV.save(r.root); await tick();   // the first save is sent (the page sends it as the drag ends)
+  r.rows.push(["I2", "I3", "I1"]); const s2 = r.INV.save(r.root);
+  await tick(); r.gates[0].go({ ok: true }); await tick(); await tick(); r.gates[1].go({ ok: false, data: { error: "no" } }); await Promise.all([s1, s2]);
+  check("first save ok, second fails: back to the first's order", order(r) === J(["I2", "I1", "I3"]), order(r));
 }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

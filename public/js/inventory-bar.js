@@ -13,7 +13,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 const HOLD_MS = 350, MOUSE_PX = 5, TOUCH_SLOP = 10;
 
 export function createInventoryBar({ api, held, who, you, art = () => "", mini = () => "", hold = (b, f) => f(), act }) {
-  const S = { panel: null, order: [], open: null, step: "actions", kind: null, err: "", focus: null, drag: null, justDragged: false, rev: 0, moves: 0, chain: Promise.resolve() };
+  const S = { panel: null, order: [], open: null, step: "actions", kind: null, err: "", focus: null, drag: null, justDragged: false, rev: 0, moves: 0, confirmed: [], chain: Promise.resolve() };
 
   /** The bar's own changes so far: every reorder and every finished save counts one. A read of /api/panels that began before the latest one is older than what the player did. @rule 702.1 */
   const rev = () => S.rev;
@@ -22,7 +22,7 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
     const next = panel && panel.panel === "inventory-bar" ? panel : null;
     // The page draws the bar again without reading /api/panels (after a drag, a give, a use): the order the player just saved is kept; a new read of the panel brings the saved one,
     // unless the player reordered (or a save finished) after that read began: it is older than the local order, which is kept.
-    if (next !== S.panel && !(next && read !== undefined && read < S.rev)) S.order = next && Array.isArray(next.order) ? next.order : [];
+    if (next !== S.panel && !(next && read !== undefined && read < S.rev)) { S.order = next && Array.isArray(next.order) ? next.order : []; S.confirmed = S.order; }   // what a read of the panel says is what the server stored
     S.panel = next;
     if (!S.panel) S.open = null;
   }
@@ -72,16 +72,16 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
   }
 
   /** Save the order the slots are in now: the whole list, as the DOM shows it. Saves run one after another, each sending the order as it stands when its turn comes, so the last reorder is the last write;
-   *  a save that fails puts the row back only when no newer reorder has been made since. @rule 702.1 */
+   *  a save that fails puts the row back, to the last order the SERVER confirmed (a read or a finished save), only when no newer reorder has been made since. @rule 702.1 */
   function save(root) {
     const shown = [...root.querySelectorAll(".invrow li")].map((li) => li.dataset.held);
-    const before = S.order;
     S.order = savedOrder(shown, S.order);
     S.rev++; const mine = ++S.moves;
     const run = async () => {
-      let r;
-      try { r = await api("/api/item-order", { order: S.order }); } catch { r = { ok: false }; }
-      if (!r || !r.ok) { if (S.moves === mine) { S.order = before; S.err = (r && r.data && r.data.error) || "Could not save that order."; } }   // the row goes back to the order that is saved
+      let r; const sent = S.order;
+      try { r = await api("/api/item-order", { order: sent }); } catch { r = { ok: false }; }
+      if (r && r.ok) S.confirmed = sent;
+      else { if (S.moves === mine) { S.order = S.confirmed; S.err = (r && r.data && r.data.error) || "Could not save that order."; } }   // the row goes back to the order the server stored
       S.rev++;
     };
     S.chain = S.chain.then(run, run);
