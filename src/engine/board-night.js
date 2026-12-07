@@ -157,7 +157,7 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
         }
         case "place": {
           const o = placeOp(e, catalog, tiles, occupied, S);
-          S.push({ id: --tmpId, entry: o.entry, x: o.x, y: o.y, z: o.z, w: o.w, h: o.h });
+          S.push({ id: --tmpId, entry: o.entry, x: o.x, y: o.y, z: o.z, w: o.w, h: o.h, variant: o.variant ?? null });
           ops.push({ ...o, tmp: tmpId });
           break;
         }

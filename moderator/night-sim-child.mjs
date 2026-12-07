@@ -34,7 +34,7 @@ try {
   try { raw = JSON.parse(readFileSync(join(gameDir, "catalog.json"), "utf8")); } catch { /* a game with no catalog has no entries */ }
   const read = catLib.readCatalog(raw, built);
   if ("errors" in read) throw new Error(`catalog.json: ${read.errors.join("; ")}`);
-  const catalog = read.entries.map((e) => ({ ...e, requester: state.requesters?.[e.madeBy] ?? null }));
+  const catalog = read.entries.map((e) => ({ ...e, requester: state.requesters?.[e.madeBy] ?? null, drawings: Array.isArray(e.art?.saved) ? e.art.saved.length : 0 }));
   const settings = settingsLib.getSettings(JSON.parse(readFileSync(join(gameDir, "settings.json"), "utf8")));
   out.nightRules = modules.filter((m) => typeof m?.night === "function").map((m) => m.rule);
   for (const n of out.nightRules) out.rules[n] = { fails: [], failSeeds: [], effects: {}, sig: {}, ops: {}, opsSig: {} };

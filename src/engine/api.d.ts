@@ -16,9 +16,9 @@ export type Creature = { id: number; entry: string; x: number; y: number; z: num
   /** The catalog items it holds: entry id to how many (rule 704.1; capability creature-items). {} when it holds nothing. */
   items: Readonly<Record<string, number>> };
 /** An entry of the catalog. `madeBy` is the commission that made it ("W4"), `name` its name; null when the entry has none (rule 703.4). `requester` is the ref of the player whose commission made it (null for a starter entry). */
-export type CatalogEntry = { id: string; kind: string; name: string | null; madeBy: string | null; requester: string | null; attrs: Record<string, unknown>; /** The game day whose night made the entry, or null (an entry nothing made): count only visits after it (capability visits). */ day: number | null };
+export type CatalogEntry = { id: string; kind: string; name: string | null; madeBy: string | null; requester: string | null; attrs: Record<string, unknown>; /** The game day whose night made the entry, or null (an entry nothing made): count only visits after it (capability visits). */ day: number | null; /** How many saved drawings the entry has: a structure placed with variant n is drawn in the nth (capability structures). */ drawings: number };
 /** A structure on the board (rule 701.5): `entry` is its catalog entry; x, y is the lowest corner of its footprint, which is w tiles along x and h along y on level z. */
-export type Structure = { id: number; entry: string; x: number; y: number; z: number; w: number; h: number };
+export type Structure = { id: number; entry: string; x: number; y: number; z: number; w: number; h: number; /** Which of the entry's saved drawings this placement is drawn in (0 to 19, wrapped to the drawings it has), null for its default drawing (capability structures). */ variant: number | null };
 export type Tiles = { has(x: number, y: number, z?: number): boolean; get(x: number, y: number, z?: number): Tile | undefined; list(): Tile[]; size: number };
 export type Mark = "majority" | "unanimous";
 export type Ctx = {
@@ -95,7 +95,9 @@ export type Action =
   /** Use up one of an item you hold (rule 704.1; capability item-use). entry: the item's catalog id. afterAction is called with it once the use is allowed; a rule's grant effect is how the player gets something back. */
   | { kind: "use_item"; entry?: string }
   /** Strike another player's piece (rules 601.2, 603.1; capability player-strike). target: the struck player's ref. afterAction is called with it once the strike is allowed; a rule's hurtPlayer effect is how it costs them hearts. */
-  | { kind: "strike_player"; target?: string };
+  | { kind: "strike_player"; target?: string }
+  /** Act on a structure on the board without moving (rule 701.5; capability structure-action). structure: its id in ctx.structures; verb: what the player chose ("roll"). afterAction is called with it once the action is allowed; a rule can return points, grant or remove. */
+  | { kind: "structure_action"; structure?: number; verb?: string };
 /** A refusal. status is 400 (default), 403, 409 or 500. */
 export type Refusal = { error: string; status?: 400 | 403 | 409 | 500 };
 export type Effect =
@@ -126,7 +128,7 @@ export type Effect =
   | { type: "hurtPlayer"; player: string; hearts: number }
   | { type: "appear"; entry: string; tile: Tile }
   /** night only: a structure entry onto the board, `tile` its lowest x and y. Every tile of its footprint must be charted, with no piece or creature on it and no other structure. Refused (the night fails) otherwise. */
-  | { type: "place"; entry: string; tile: Tile; under?: true }
+  | { type: "place"; entry: string; tile: Tile; under?: true; variant?: number }
   /** afterAction or night: a structure leaves the board for good (rule 701.5; capability structures). `target.structure` is an id of ctx.structures. Later night rules no longer see it. */
   | { type: "remove"; target: { structure: number } }
   /** night only: moves a creature one tile. Skipped, and logged in History, when another piece or creature already stands there (another rule may have taken it the same night); the creature stays put. */
@@ -193,6 +195,13 @@ export type Hooks = {
    *  how far apart they stand, whether the target is on their last heart, and whether the striker has struck today (read ctx.today.strikes) are the rules' to ask. Every module's actionAllowed is asked first,
    *  with { kind: "strike_player", target }. */
   strikePlayer?(ctx: Ctx, striker: Actor, target: string): Refusal | null | undefined;
+  /** Whether `actor` may do `verb` (plain lower-case words, such as "roll") to `structure`, a structure of ctx.structures (rule 701.5; capability structure-action). `refuse(...)` refuses, `null` allows, `undefined` says nothing
+   *  (the rule is not about this structure or verb); an action needs one rule that answers null and none that refuses, so a game with no such rule refuses every action on a structure (default deny). An action costs no
+   *  move and is a public History line; afterAction is then called with { kind: "structure_action", structure, verb } (structure is the id) and can return points, grant or remove. The engine checks only that the
+   *  structure is on the board and the verb is plain words; whether the actor is living, stands next to it, and how often they may are the rule's to ask (the tiles of a structure are structureAt / covers; read ctx.players). */
+  structureAction?(ctx: Ctx, actor: Actor, structure: Structure, verb: string): Refusal | null | undefined;
+  /** The verbs `structure` offers the viewer, for the page's buttons (rule 701.5; capability structure-action): a list of verbs, or undefined for none. Every rule's list is joined in rule order. Offering is not allowing: structureAction decides each verb (a disallowed one is shown disabled with its reason). */
+  structureVerbs?(ctx: Ctx, structure: Structure): string[] | undefined;
   /** Whether `poster` may leave a note or a comment on the site (rule 805.1; capability notes). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined` says nothing; a post needs one rule that
    *  answers null and none that refuses. The text is never passed and a rule can't read posts. A game with no module for this hook has no Notes page. A post is not a turn action: actionAllowed is not asked. */
   postNote?(ctx: Ctx, poster: Actor, post: NotePost): Refusal | null | undefined;
@@ -240,7 +249,7 @@ export const effects: {
   champion(player: string, reason: string): Effect;
   appear(entry: string, tile: { x: number; y: number; z?: number }): Effect;
   /** night only: put a structure entry on the board; `tile` is the lowest x and y of its footprint (rule 701.5). */
-  place(entry: string, tile: { x: number; y: number; z?: number }): Effect;
+  place(entry: string, tile: { x: number; y: number; z?: number }, opts?: { under?: true; variant?: number }): Effect;
   /** afterAction or night: take a structure off the board (rule 701.5). `target` is {structure: id}, an id from ctx.structures. Refused when it is not on the board. */
   remove(target: { structure: number }): Effect;
   /** afterAction, onJoin or night: give `player` `count` (default 1) of the item entry (rule 704.1). `opts.once` names a grant that reaches each player at most once ever (capability item-grants). */

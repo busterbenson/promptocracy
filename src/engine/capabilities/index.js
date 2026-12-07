@@ -18,6 +18,7 @@ import creatureItems from "./creature-items.js";
 import creatureStrike from "./creature-strike.js";
 import itemUse from "./item-use.js";
 import playerStrike from "./player-strike.js";
+import structureAction from "./structure-action.js";
 import itemGrants from "./item-grants.js";
 import notes from "./notes.js";
 import heal from "./heal.js";
@@ -37,7 +38,8 @@ import tileHills from "./tile-hills.js";
 import stepGuard from "./step-guard.js";
 import joinDay from "./join-day.js";
 
-export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, creatureStrike, playerStrike, itemUse, itemGrants, notes, heal, today, eraEnded, firstFinder, itemNames, itemSpells, itemPass, privateCard, visits, newsletter, joinDay, tileHills, stepGuard, sitePanels, era, avatarMarks]);
+
+export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, creatureStrike, playerStrike, structureAction, itemUse, itemGrants, notes, heal, today, eraEnded, firstFinder, itemNames, itemSpells, itemPass, privateCard, visits, newsletter, joinDay, tileHills, stepGuard, sitePanels, era, avatarMarks]);
 
 /** @rule 101 */
 const merge = (pick) => Object.assign({}, ...CAPABILITIES.map(pick));
