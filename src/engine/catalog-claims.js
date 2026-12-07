@@ -32,19 +32,22 @@ function defineHint(key, required) {
   const need = Object.entries(required ?? {}).flatMap(([kind, list]) => (list ?? []).filter((a) => a.key === key).map((a) => ({ kind, type: a.type })));
   if (!need.length) return `the rule that first reads it defines it: add { key: "${key}", type, kinds } to this rule's \`export const attributes\` (703.3)`;
   const kinds = JSON.stringify(need.map((n) => n.kind));
-  return `no rule defines it yet, though a ${need.map((n) => n.kind).join(" and a ")} needs it (704.1): the rule that first reads it defines it, so add \`export const attributes = [{ key: "${key}", type: "${need[0].type}", kinds: ${kinds}, meaning: "..." }]\` to this rule's module (703.3)`;
+  return `no rule defines it yet, though a ${need.map((n) => n.kind).join(" and a ")} needs it (704.1): the rule that first reads it defines it, so add \`export const attributes = [{ key: "${key}", type: "${need[0].type}", kinds: ${kinds} }]\` to this rule's module (703.3)`;
 }
 
 /** (b) How rule code reads an attribute. @rule 703.2 */
 function readProblems(registry, sources, required) {
-  const problems = [];
+  const problems = [], told = new Set();   // the line that defines a key is given once per key: a long refusal is read from its tail
   for (const [file, src] of Object.entries(sources)) {
     let calls;
     try { calls = attrCalls(src); } catch { problems.push(`${file} does not parse, so its attr() calls cannot be checked (703.2)`); continue; }
     for (const c of calls) {
       if (c.problem) problems.push(`${file}:${c.line} ${c.problem} (703.2)`);
       else if (c.key === null) problems.push(`${file}:${c.line} attr() needs a literal key, like attr(entry, "speed"), so the check can see which attribute it reads (703.2)`);
-      else if (!Object.hasOwn(registry, c.key)) problems.push(`${file}:${c.line} attr(..., "${c.key}") reads an attribute no rule defines (703.1); ${defineHint(c.key, required)}`);
+      else if (!Object.hasOwn(registry, c.key)) {
+        problems.push(`${file}:${c.line} attr(..., "${c.key}") reads an attribute no rule defines (703.1)${told.has(c.key) ? "" : `; ${defineHint(c.key, required)}`}`);
+        told.add(c.key);
+      }
     }
   }
   return problems;

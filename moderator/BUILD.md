@@ -72,7 +72,9 @@ after you and tells you what failed.
 5. **The entries and their attributes.** `entries` lists the catalog entries this ticket put in `catalog.json`, each with its
    `id` and `madeBy`. An entry's `needsBuild` keys are attributes no rule defines yet: the rule this ticket makes defines each
    one, in its module's `attributes` export (`export const attributes = [{ key, type, kinds }]`, type one of number, yesno,
-   choice, text, size, rule; one rule per key, rule 703.3). Rule code reads an attribute only as `attr(entry, "key")`, and
+   choice, text, size, rule; one rule per key, rule 703.3). A key counts as defined only when some rule's `export const attributes` has it: rule 704
+   requires a structure's `size` but no rule defines it until one does, so the first rule that reads `attr(entry, "size")` defines it itself
+   (`{ key: "size", type: "size", kinds: ["structure"] }`). Rule code reads an attribute only as `attr(entry, "key")`, and
    finds this ticket's entry with `entryMadeBy(ctx.catalog, "<madeBy>", "<kind>")`, using the `madeBy` listed (an entry that
    was already in the catalog keeps its own). An entry the ticket only `uses`, or one that is not built yet (`catalog.pending`),
    may not be there: the code does nothing while it is missing (rule 703.4).

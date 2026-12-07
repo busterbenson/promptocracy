@@ -183,6 +183,8 @@ fixed("a rule that reads a structure's size with no rule defining it is refused 
   /catalog claims failed[^]*attr\(\.\.\., "size"\) reads an attribute no rule defines \(703\.1\)[^]*export const attributes = \[\{ key: "size", type: "size", kinds: \["structure"\]/);
 fixed("a rule with an untagged helper AND a read of an undefined attribute is refused for both at once, so a fix cannot repair one and break the other", (d) => putSizeGame(d, sizeReader("", false)),
   /rule claims failed:[^]*footprint has no @rule tag[^]*catalog claims failed:[^]*attr\(\.\.\., "size"\) reads an attribute no rule defines/);
+fixed("an undefined key read at many places is explained once, so the refusal stays short enough for a fix attempt to read whole", (d) => putSizeGame(d, sizeReader("const again = (e) => attr(e, \"size\");\nconst third = (e) => attr(e, \"size\");\n")),
+  /^(?![^]*export const attributes[^]*export const attributes)[^]*reads an attribute no rule defines[^]*reads an attribute no rule defines[^]*reads an attribute no rule defines/);
 check("the rule that defines size, with its helper tagged, bundles: the same code passes once it does what the refusal says", (() => {
   const out = pjoin(work, "out-size");
   const e = bundle({ BUNDLE_OUT: out, GAMES_SOURCE: tree((d) => putSizeGame(d, sizeReader('export const attributes = [{ key: "size", type: "size", kinds: ["structure"], meaning: "How many tiles a structure covers." }];\n'))) });
