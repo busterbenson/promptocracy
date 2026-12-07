@@ -224,34 +224,40 @@ export function checkTree(dirIn, label, { starter = false, skipTests = false, st
   const known = knownNumbers(rulesMd);
   const sources = Object.fromEntries(files.map((f) => [`rules/${f}`, readFileSync(join(rulesDir, f), "utf8")]));
   const unclaimed = Object.entries(sources).flatMap(([f, src]) => checkFileClaims(f, src, known));
-  if (unclaimed.length) fail(`${label}: rule claims failed:\n  ${unclaimed.join("\n  ")}`);
+  // The claim checks (rule claims, catalog claims, an entry its rule cannot act on) are reported TOGETHER: they are separate checks, and a refusal that named only the
+  // first sent the night's fix to repair it and break the other (night 13, P75: an untagged helper, then attr(..., "size") with no rule defining size, four attempts).
+  const claimFails = [];
+  if (unclaimed.length) claimFails.push(`${label}: rule claims failed:\n  ${unclaimed.join("\n  ")}`);
+  /** A check that stops the build for good keeps what the claim checks already found, so one refusal names them all. */
+  const failNow = (m) => fail([...claimFails, m].join("\n"));
   const claims = claimMap(sources);
 
   // Game code runs only from here on, and only in a child with a scrubbed environment.
   const staged = starter ? null : stageEngine(dir);
   const chk = runSandboxed([staged ? join(staged, "scripts", "check-game.mjs") : join(ROOT, "scripts", "check-game.mjs"), dir, ...(started ? [] : ["--before-day-1"])], dir, "check", { platformReads: starter });
   let verdict;
-  try { verdict = JSON.parse(chk.stdout.trim().split("\n").pop()); } catch { fail(`${label}: the module check did not run:\n${chk.out.slice(-1500)}`); }
-  if (verdict.problems.length) fail(`${label}: ${verdict.problems.join("\n  ")}`);
+  try { verdict = JSON.parse(chk.stdout.trim().split("\n").pop()); } catch { failNow(`${label}: the module check did not run:\n${chk.out.slice(-1500)}`); }
+  if (verdict.problems.length) failNow(`${label}: ${verdict.problems.join("\n  ")}`);
   // The hooks the LOADED modules have must each be a tagged function the checker can see (closes any shape the line scan misses).
   const hookProblems = files.flatMap((f) => hookClaimProblems(`rules/${f}`, sources[`rules/${f}`], verdict.hooks?.[parseInt(f)] ?? []));
-  if (hookProblems.length) fail(`${label}: rule claims failed:\n  ${hookProblems.join("\n  ")}`);
+  if (hookProblems.length) claimFails.push(`${label}: rule claims failed:\n  ${hookProblems.join("\n  ")}`);
 
   // The catalog (rules 701-705): the attributes the modules define and what each kind needs become the registry and the required
   // lists; catalog.json (none = no entries) is held against them; the three catalog claim checks run on the modules' code.
   const built = buildRegistry(verdict.exported ?? []);
-  if ("errors" in built) fail(`${label}: the catalog's attributes failed:\n  ${built.errors.join("\n  ")}`);
+  if ("errors" in built) failNow(`${label}: the catalog's attributes failed:\n  ${built.errors.join("\n  ")}`);
   const claimProblems = catalogClaimProblems({ ...built, known, sources });
-  if (claimProblems.length) fail(`${label}: catalog claims failed:\n  ${claimProblems.join("\n  ")}`);
+  if (claimProblems.length) claimFails.push(`${label}: catalog claims failed:\n  ${claimProblems.join("\n  ")}`);
   const catalogPath = join(dir, "catalog.json");
   const read = readCatalog(existsSync(catalogPath) ? readJson(catalogPath, `${label}: catalog.json`) : [], built);
-  if ("errors" in read) fail(`${label}: ${read.errors.join("\n  ")}`);
+  if ("errors" in read) failNow(`${label}: ${read.errors.join("\n  ")}`);
   // An entry its own rule can never act on (the stinky shape, src/lib/catalog.js ownAttrProblems). Who made each rule: the committed rule history, and `makers` for what
   // the history cannot hold yet (the moderator's night checks a proposal or a commission before its commit exists: {rule: ["W5"]}).
   const by = makersOf(readHistory(existsSync(join(dir, HISTORY_FILE)) ? readFileSync(join(dir, HISTORY_FILE), "utf8") : ""));
   for (const [n, list] of Object.entries(makers)) by[n] = [...new Set([...(by[n] ?? []), ...list])];
   const own = ownAttrProblems(built.registry, read.entries, by);
-  if (own.length) fail(`${label}: ${own.join("\n  ")}`);
+  if (own.length) claimFails.push(`${label}: ${own.join("\n  ")}`);
+  if (claimFails.length) fail(claimFails.join("\n"));
 
   let testSummary = "skipped";
   if (!skipTests) {

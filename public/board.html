@@ -34,6 +34,7 @@
 <!-- the board is a band in the page flow (420 px, 290 on a phone), with the move bar under it and the players beside it -->
 <div class="playtop" id="playtop">
   <div class="boardcol">
+    <div class="paneltop" id="panel-card" hidden></div>
     <div class="board-wrap" id="board-wrap"><noscript>The board needs JavaScript. The tiles are listed below.</noscript></div>
     <div class="movebar" id="movebar" aria-live="polite"></div>
   </div>
@@ -89,6 +90,7 @@ import { createWorkshop } from "/js/workshop.js";
   import { createYours } from "/js/yours.js";
   import { createHistory } from "/js/history.js";
   import { createNewsletter } from "/js/newsletter.js";
+import { createPanels } from "/js/panels.js";
 import { createChat } from "/js/chat.js";
 import { hold } from "/js/busy.js";
 import { createNotes } from "/js/notes.js";
@@ -116,7 +118,7 @@ import { createNotes } from "/js/notes.js";
   };
   let ME = null, DATA = null, INVITE = null;   // who is looking, and the last /api/game
   let DAY = null, END_ASK = false, START_ASK = false, DAY_AT = 0, DAY_TIMER = 0, DAY_TICK = 0;   // the last /api/day, the End turn confirm, when it was fetched
-  let PROP = null, BAL = null, BOOK = null, CARDS = null, WS = null, CHAT = null, YOURS = null, HIST = null, NB = null, NEWS = null;   // the proposal controller (propose.js), the mounted rulebook, the card host
+  let PROP = null, BAL = null, BOOK = null, CARDS = null, WS = null, CHAT = null, YOURS = null, HIST = null, NB = null, NEWS = null, PANELS = null;   // the proposal controller (propose.js), the mounted rulebook, the card host
   let BOARD = null, SEL = null, VIEW = null;   // the last /api/board, the selected tile {x,y}, the drawn board
   let TAB = "summary", BOARD_OPEN = true, LASTMOVE = null, NOTES = { list: [], unread: 0 }, RULES_OK = false;
   ensureDefs();
@@ -301,6 +303,7 @@ import { createNotes } from "/js/notes.js";
     NEWS = createNewsletter({ api, me: () => (ME && ME.player ? ME : null), pill, when: whenText, redraw: () => { if (TAB === "summary" || TAB === "history") drawBook(); }, pollMs: window.__NEWS_POLL_MS || 60000 });   // the test sets __NEWS_POLL_MS
     NEWS.bind($("p-summary")); NEWS.bind($("p-history"));
     HIST = createHistory({ api, pill, rpill: n => PROP.rpill(n), pPill: p => PROP.pPill(p), wPill, rulings: () => (DATA && DATA.rulings) || [], issue: i => NEWS.compact(i) });
+    PANELS = createPanels({ api, rpill: n => PROP.rpill(n) });   // the panels a rule turns on (rule 702.1): the Day Info Card at the top left of the board
     NB = createNotes({ api, me: () => (ME && ME.player ? ME : null), pill, rpill: n => PROP.rpill(n), when: whenText, panel: () => $("p-notes"), redraw: () => { drawTabs(); drawBook(); } });
     drawTabs(); drawBook();
     const meLoaded = loadMe();
@@ -309,7 +312,8 @@ import { createNotes } from "/js/notes.js";
     else { drawGame(g.data); if (hasNotes()) { await NB.load(); drawTabs(); } }
     // the rulebook shows each rule's settings, so it waits for the board's reply (which carries them)
     const [rules, history] = await Promise.all([fetch(BASE + "/api/rules").then(async r => { if (!r.ok) throw new Error("rules " + r.status); return r.text(); }).catch(() => null), fetch(BASE + "/api/rule-history").then(r => r.ok ? r.json() : null).catch(() => null), boardLoaded]);
-    await Promise.all([PROP.load(), BAL.load(), WS.load(), NEWS.load(), HIST.loadLatest()]);
+    await Promise.all([PROP.load(), BAL.load(), WS.load(), NEWS.load(), HIST.loadLatest(), PANELS.load()]);
+    drawPanels();
     NEWS.day(DAY && DAY.day); NEWS.watch(() => { if (TAB === "summary") drawBook(); });
     if (rules === null) { $("rules").innerHTML = '<p class="err" style="padding:20px 28px">Rules unavailable right now.</p>'; drawBook(); return; }
     // each rule's history (generated from the game repo's git log), with how many days ago each change was: a rule not in it has never changed
@@ -318,7 +322,7 @@ import { createNotes } from "/js/notes.js";
     BOOK = mountRulebook($("rules"), rules, { settings: (BOARD && BOARD.settings) || {}, revisions, proposer: PROP, cards: CARDS, action: ruleAction });
     BOOK.onCount(() => { drawTabs(); drawBook(); });
     RULES_OK = true;
-    drawTabs(); drawBook();
+    drawTabs(); drawBook(); drawPanels();   // the card's rule pills open a preview once the rulebook is mounted
     if (location.hash.startsWith("#r-")) { setTab("rules"); BOOK.fromHash(); }
     if (location.hash.startsWith("#ruling-")) openRulingFromHash();
     if (location.hash === "#yours") meLoaded.then(openYours);   // the not-applied notification's link
@@ -531,6 +535,15 @@ import { createNotes } from "/js/notes.js";
     if (changed) refresh();
   }
 
+  // The panels a rule turns on (rule 702.1): the Day Info Card floats at the top left of the board, and its slot is hidden while no rule shows it.
+  function drawPanels() {
+    const el = $("panel-card");
+    if (!el || !PANELS) return;
+    const html = PANELS.cardHTML();
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.hidden = !html;
+  }
+
   // ---- players: the list, and a player's card ---------------------------------------------------------------------------
   // Hearts (rule 601) as shapes, filled or hollow, never colour alone; a player's state (rules 603.1, 603.3, 604, 404).
   const HEART = on => `<svg class="ht${on ? "" : " off"}" viewBox="0 0 12 11" aria-hidden="true"><path d="M6 10.5 1.2 5.6C-.3 4 .6 1 3.2 1 4.5 1 5.4 1.7 6 2.6 6.6 1.7 7.5 1 8.8 1c2.6 0 3.5 3 2 4.6z"/></svg>`;
@@ -590,7 +603,7 @@ import { createNotes } from "/js/notes.js";
       row("Today", esc(today), chip("202"), "", "player-today"),
       row("Piece", esc(p.state === "ghost" ? "Ghost" : pieceName(p.shape)), chip(p.state === "ghost" ? "604" : "504"), board ? `${inB ? `In the ${esc(inB.name)}` : `At ${esc(noLevel(board.at.label))}`}. Moves ${Number(R.move_distance) === 1 ? "one space" : (Number(R.move_distance) || 1) + " spaces"} a day${R.diagonal_moves ? ", diagonals included" : ""}, and charts the tiles within ${Number(S["board.chart_radius"]) || 2}.` : "")];
     return { cls: "crit", label: p.name, backLabel: p.name,
-      html: `<div class="mtop"><div class="cart">${mini(p, "cartico")}</div><h2>${esc(p.name)}${me ? ' <span class="you">(you)</span>' : ""}</h2><span class="mmeta">${esc(p.color.name)} · player</span><span class="mpill">${esc(stateText(p))}</span></div><dl class="cstats">${rows.join("")}${holds}${give}${giveItems}${strikeRow}${useItems}</dl>` };
+      html: `<div class="mtop"><div class="cart">${mini(p, "cartico", board && board.marks)}</div><h2>${esc(p.name)}${me ? ' <span class="you">(you)</span>' : ""}</h2><span class="mmeta">${esc(p.color.name)} · player</span><span class="mpill">${esc(stateText(p))}</span></div><dl class="cstats">${rows.join("")}${holds}${give}${giveItems}${strikeRow}${useItems}</dl>` };
   }
   // Things on the board that are not a player's piece. Each is an instance of a catalog entry, and its card is keyed by the entry's kind
   // (creature today). A new kind (an item, a structure) adds one line here and its rows below: the tap, the card host, the tile list
@@ -915,9 +928,9 @@ import { createNotes } from "/js/notes.js";
     if (d.ok) { DAY = d.data; DAY_AT = Date.now(); }
     if (g.ok) { DATA = g.data; }
     if (b.ok) { BOARD = b.data; if (VIEW) VIEW.setData(b.data, myKey()); }
-    await Promise.all([PROP ? PROP.load() : 0, BAL ? BAL.load() : 0, WS ? WS.load() : 0, YOURS && TAB === "yours" ? YOURS.load() : 0, HIST && TAB === "history" ? HIST.load() : 0, HIST && TAB === "summary" ? HIST.loadLatest() : 0, NEWS ? NEWS.load() : 0, NB && hasNotes() ? NB.load() : 0]);
+    await Promise.all([PROP ? PROP.load() : 0, BAL ? BAL.load() : 0, WS ? WS.load() : 0, YOURS && TAB === "yours" ? YOURS.load() : 0, HIST && TAB === "history" ? HIST.load() : 0, HIST && TAB === "summary" ? HIST.loadLatest() : 0, NEWS ? NEWS.load() : 0, NB && hasNotes() ? NB.load() : 0, PANELS ? PANELS.load() : 0]);
     if (NEWS) { NEWS.day(DAY && DAY.day); NEWS.watch(() => { if (TAB === "summary") drawBook(); }); }   // today's issue is written a little after the day opens: ask again while it is owed
-    drawWho(); if (g.ok) drawGame(g.data); if (b.ok) drawBoard(b.data); drawTabs(); drawDay(); drawBook(); drawMoveBar(); syncChats(true);   // the day or the lock changed: the chats read their state again
+    drawWho(); drawPanels(); if (g.ok) drawGame(g.data); if (b.ok) drawBoard(b.data); drawTabs(); drawDay(); drawBook(); drawMoveBar(); syncChats(true);   // the day or the lock changed: the chats read their state again
     if (BOOK) BOOK.redraw();
     if (CARDS && CARDS.isOpen()) CARDS.redraw();
   }

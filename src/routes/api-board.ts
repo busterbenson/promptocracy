@@ -1,5 +1,5 @@
 // GET /<slug>/api/board: the charted tiles and the pieces on them. PUBLIC: no emails, no ids.
-import { boardContext, bundleFor, creatureDrawings, gameSettings, itemEntriesOf, loadCreatureHeld, rulesFor, stateOf } from "../engine/host";
+import { avatarMarksOf, boardContext, bundleFor, creatureDrawings, gameSettings, itemEntriesOf, loadCreatureHeld, rulesFor, stateOf } from "../engine/host";
 import { ensureTiles, loadTiles } from "../lib/board";
 import { HASH } from "../lib/art.js";
 import { cutsFor } from "../lib/art-cuts";
@@ -31,15 +31,22 @@ export const get = async ({ env, data }: Ctx) => {
   const g = data.game!;
   await ensureTiles(env, g);
   const players = (
-    await env.DB.prepare("SELECT display_name, color, shape, mirrored, score, turn_order, x, y, z, hearts, dead_day, ghost_day FROM players WHERE game_id = ? ORDER BY turn_order").bind(g.id).all()
+    await env.DB.prepare("SELECT id, display_name, color, shape, mirrored, score, turn_order, x, y, z, hearts, dead_day, ghost_day FROM players WHERE game_id = ? ORDER BY turn_order").bind(g.id).all()
   ).results as any[];
   const tiles = await loadTiles(env, g.id);
   const creatures = (await env.DB.prepare("SELECT id, entry_id, x, y, z, hearts, rests_night, appeared_day FROM creatures WHERE game_id = ? AND gone_day IS NULL ORDER BY id").bind(g.id).all()).results as any[];
   const structures = (await env.DB.prepare("SELECT id, entry_id, x, y, z, w, h, variant FROM structures WHERE game_id = ? AND gone_day IS NULL ORDER BY id").bind(g.id).all()).results as any[];
   const entries = new Map(((bundleFor(g).bundle as any).catalog ?? []).map((e: any) => [e.id, e]));
-  // The drawing a rule shows for a creature (701.1): the entry its creatureDrawing hook answers, else its own. Asked only when the game has such a rule.
-  let drawn: Record<number, string> = {};
-  if (rulesFor(g).implementers("creatureDrawing").length) { try { drawn = creatureDrawings(g, await boardContext(env, g)); } catch (e: any) { console.error(e?.message || e); } }   // the public board still answers without the rules' drawings
+  // What the game's rules draw on the board: a creature's drawing (701.1, its creatureDrawing hook, else its own) and the items on a player's avatar (701.1, capability `avatar-marks`, {player id: [entry ids]}).
+  // Asked only when the game has such a rule, from ONE board context however many of them it has; a rule that fails leaves the board plain (it still answers without them).
+  let drawn: Record<number, string> = {}, marked: Record<string, string[]> = {};
+  const R = rulesFor(g), drawsCreatures = R.implementers("creatureDrawing").length > 0, marksAvatars = R.implementers("avatarMarks").length > 0;
+  if (drawsCreatures || marksAvatars) {
+    let bctx: any = null;
+    try { bctx = await boardContext(env, g); } catch (e: any) { console.error(e?.message || e); }
+    if (bctx && drawsCreatures) { try { drawn = creatureDrawings(g, bctx); } catch (e: any) { console.error(e?.message || e); } }
+    if (bctx && marksAvatars) { try { marked = avatarMarksOf(g, bctx); } catch (e: any) { console.error(e?.message || e); } }
+  }
   // What each creature holds (rule 704.1; capability `creature-items`): public, like players' holdings. [{entry, name, count}], [] when it holds nothing.
   const held = await loadCreatureHeld(env, g.id), itemCatalog = itemEntriesOf(g);
   /** @rule 704.1 */
@@ -49,7 +56,7 @@ export const get = async ({ env, data }: Ctx) => {
   });
   const S = gameSettings(g);
   const addrOf = (id: string, variant?: number | null) => tileArt(g.slug, entries.get(id), variant);
-  const cuts = await cutsFor(env, [...creatures.map((c) => addrOf(drawn[c.id] ?? c.entry_id)), ...structures.map((o) => addrOf(o.entry_id, o.variant))].map((a) => a?.slice(a.lastIndexOf("/") + 1) ?? ""));
+  const cuts = await cutsFor(env, [...creatures.map((c) => addrOf(drawn[c.id] ?? c.entry_id)), ...structures.map((o) => addrOf(o.entry_id, o.variant)), ...Object.values(marked).flat().map((id) => addrOf(id))].map((a) => a?.slice(a.lastIndexOf("/") + 1) ?? ""));
   return json({
     settings: S, // the board's rules as data: public, like the rules text
     // What a move may be, for the page to offer only legal ones (the server checks them all again).
@@ -61,11 +68,13 @@ export const get = async ({ env, data }: Ctx) => {
     tiles: tiles.map((t) => {
       const e: any = t.entry ? entries.get(t.entry) : null;
       const known = e?.kind === "tile";   // an entry the catalog no longer has (or no longer a tile) is listed as a blank tile, never as a card that cannot open
-      return { x: t.x, y: t.y, z: t.z, label: tileLabel(t.x, t.y, t.z), entry: known ? t.entry : null, name: known ? e.name ?? null : null, art: known ? tileArt(g.slug, e) : null };
+      return { x: t.x, y: t.y, z: t.z, label: tileLabel(t.x, t.y, t.z), hills: t.hills ?? null, entry: known ? t.entry : null, name: known ? e.name ?? null : null, art: known ? tileArt(g.slug, e) : null };
     }),
     pieces: players.map((p) => ({
       name: p.display_name, color: colorOf(p.color), shape: p.shape, mirrored: !!p.mirrored, score: p.score, turn_order: p.turn_order,
       at: { x: p.x, y: p.y, z: p.z, label: tileLabel(p.x, p.y, p.z) },
+      // What a rule has drawn on the avatar (701.1): [{entry, name, art, cut}] in the order the rules answered, [] for most pieces.
+      marks: (marked[p.id] ?? []).map((id) => ({ entry: id, name: entries.get(id)?.name ?? id, art: addrOf(id), cut: cutOf(cuts, addrOf(id)) })),
       // Hearts and state (rules 601, 603.1, 603.3): living, dead (it lies where it fell) or a Ghost, with the night they died.
       hearts: p.hearts, state: stateOf(p), dead_day: p.dead_day ?? null,
     })),

@@ -55,7 +55,7 @@ try {
     for (let round = 0; round <= out.nightRules.length; round++) {
       const rules = hooks.assembleRules(modules.map((m) => { if (!skipped.has(m.rule)) return m; const { night: _n, ...rest } = m; return rest; }));
       const tiles = hooks.makeTiles(state.tiles);
-      const base = { day, now: state.now ?? "2026-01-01T08:00:00.000Z", settings, catalog, tiles, rng: hooks.seededRng(`${prefix}-${s}`), biteRules: modules, eraEnded: state.eraEnded ?? null,
+      const base = { day, now: state.now ?? "2026-01-01T08:00:00.000Z", settings, catalog, tiles, rng: hooks.seededRng(`${prefix}-${s}`), biteRules: modules, eraEnded: state.eraEnded ?? null, era: state.era ?? null,
         leftToday: state.leftToday ?? [], today: state.today ?? undefined, visits: state.visits ?? [], firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {} };
       const players = () => state.players.map((p) => ({ ...p, items: { ...(p.items ?? {}) } }));
       const nextId = state.nextCreatureId ?? 100000;
@@ -65,6 +65,7 @@ try {
       // n is the night being simulated, the same number the context carries: nightBoardStatements gives both the day that is ending (the game's day moves on only
       // when the next day opens), so a death or a spell of this night is dated as the real night dates it.
       const board = bn.createBoard({ n: day, tiles, catalog, nextId, structures: state.structures, granted: state.granted ?? [], maxHearts: settings["hearts.start"] ?? 3, spells: state.spells ?? [],
+        stepGuard: rules.implementers("stepAllowed").length ? (c, to, snap) => { const sctx = night({ ...base, ...snap }); const cr = sctx.creatures.find((k) => k.id === c.id); return cr ? rules.stepAllowed(sctx, cr, to) : null; } : null,
         players: players(), creatures: state.creatures.map((c) => ({ restsNight: null, ...c })) });
       const seen = new Map(), wrote = new Map();   // per rule: the effects it returned, and how many records the board wrote for them (ops)
       let current = null;
