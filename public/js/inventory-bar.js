@@ -1,6 +1,6 @@
 // The Inventory Bar (rule 702.1; capability `site-panels`; Rickshaw's The Inventory Bar, 209.1): below the board, a sideways scrolling row of the items the signed-in player holds, which they can reorder by
 // dragging and click to pick an action (give, use) and then a target. Only what the rules allow is offered: the give and use rules were asked for the day's answer (/api/day `you`), and a target they
-// refuse is not in the list. The bar draws what GET /api/panels says (its `order` is the player's saved arrangement, migration 0042) and the page's own data; it holds no rule.
+// refuse is not in the list. The bar draws what GET /api/panels says (its `order` is the player's saved arrangement, migration 0043) and the page's own data; it holds no rule.
 //   const B = createInventoryBar({ api, held, who, you, art, mini, hold, act })
 //     api(path, body)  the page's fetch helper                held()  the viewer's items [{entry, name, count}]        who()  {mine, players, creatures}       you()  DAY.you
 //     art(entry)  the drawing's HTML of a catalog entry       mini(p)  a player's piece as svg                       hold(btn, fn)  the busy wrapper         act(req)  runs a request {path, body} and reloads the page's data, answers {ok, data}
@@ -161,6 +161,7 @@ export function createInventoryBar({ api, held, who, you, art = () => "", mini =
       S.focus = { slot: d.slot.dataset.slot };
       await save(root);
       redraw();
+      restore(root);   // the bar may not have been written again (the row is already as dragged): the place is put back, or cleared, here so it is never taken later
     };
     document.addEventListener("pointerup", (e) => finish(e, false));
     document.addEventListener("pointercancel", (e) => finish(e, true));

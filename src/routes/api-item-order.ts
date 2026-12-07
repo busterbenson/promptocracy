@@ -1,4 +1,4 @@
-// POST /<slug>/api/item-order {order: ["I1", "I2", ...]}: save the order of the signed-in player's Inventory Bar (rule 702.1; capability `site-panels`, migration 0042; Rickshaw 209.1).
+// POST /<slug>/api/item-order {order: ["I1", "I2", ...]}: save the order of the signed-in player's Inventory Bar (rule 702.1; capability `site-panels`, migration 0043; Rickshaw 209.1).
 // The order is the player's own arrangement of what the site shows: the catalog item entry ids they dragged the bar into, at most 100, each once, each an item of the catalog. It changes nothing in play, so it is
 // not a game action: no History line, and the midnight lock does not stop it. It is saved only while the game's rules show this player the bar (the sitePanels hook answers an "inventory-bar" panel): with no bar
 // there is nothing to arrange (409). Replaces the earlier order. Answers {order}. GET /api/panels carries it back on the bar's panel.

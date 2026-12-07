@@ -1,4 +1,4 @@
-// Migration 0042 (the player_item_order table; rule 702.1): proved on a database that already has data. Everything older is untouched, the new table takes an order, and refuses what the code also never writes (a second row for one player,
+// Migration 0043 (the player_item_order table; rule 702.1): proved on a database that already has data. Everything older is untouched, the new table takes an order, and refuses what the code also never writes (a second row for one player,
 // text that is not a JSON list, a list of over 100, a player who is not in the game, a game that does not exist). Reversible: DROP TABLE player_item_order leaves the older tables as they were.
 // Run: node tests/item-order-migration.mjs. Local D1 only, in a throwaway directory this run creates.
 import { execFileSync } from "node:child_process";
@@ -12,12 +12,12 @@ let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
 const J = JSON.stringify;
 
-console.log("migration 0042 on a database with data");
+console.log("migration 0043 on a database with data");
 const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig38-"));
 mkdirSync(pjoin(cfgDir, "m"));
 const all = readdirSync(pjoin(ROOT, "migrations")).filter((f) => f.endsWith(".sql")).sort();
-const last = all.find((f) => f.startsWith("0042"));
-for (const f of all.filter((f) => f < "0042")) copyFileSync(pjoin(ROOT, "migrations", f), pjoin(cfgDir, "m", f));
+const last = all.find((f) => f.startsWith("0043"));
+for (const f of all.filter((f) => f < "0043")) copyFileSync(pjoin(ROOT, "migrations", f), pjoin(cfgDir, "m", f));
 const cfg = pjoin(cfgDir, "wrangler.toml");
 writeFileSync(cfg, `name = "mig"\nmain = "${ROOT}/src/index.ts"\ncompatibility_date = "2026-11-01"\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "promptocracy"\ndatabase_id = "639f045e-df2d-406e-91a4-a1facc4ca2fe"\nmigrations_dir = "${cfgDir}/m"\n`);
 const W = pjoin(ROOT, "node_modules/.bin/wrangler");

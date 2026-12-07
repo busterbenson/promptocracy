@@ -1,4 +1,4 @@
-// The Inventory Bar's saved order (rule 702.1; capability `site-panels`; migration 0042): a real `wrangler dev` on a throwaway LOCAL D1 with two fixture games. `striking` has the fixture rule 713 (a TEST FIXTURE):
+// The Inventory Bar's saved order (rule 702.1; capability `site-panels`; migration 0043): a real `wrangler dev` on a throwaway LOCAL D1 with two fixture games. `striking` has the fixture rule 713 (a TEST FIXTURE):
 // the Inventory Bar (W20) is on for a signed-in player. `hunted` has no panel rule: the control. POST /api/item-order saves the player's own arrangement; GET /api/panels carries it back on the bar's panel.
 // Run: node tests/item-order.mjs
 import { readFileSync } from "node:fs";

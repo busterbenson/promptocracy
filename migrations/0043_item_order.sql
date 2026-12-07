@@ -1,4 +1,4 @@
--- Migration 0042: each player's order of the items in the Inventory Bar (rule 702.1; capability `site-panels`; Rickshaw's The Inventory Bar, 209.1: "a sideways scrolling row they can reorder by dragging").
+-- Migration 0043: each player's order of the items in the Inventory Bar (rule 702.1; capability `site-panels`; Rickshaw's The Inventory Bar, 209.1: "a sideways scrolling row they can reorder by dragging").
 --   player_item_order  one row per player: `item_order` is a JSON array of catalog item entry ids, the order the player dragged the bar into (at most 100, each once). Items the player holds that
 --                      are not in it come after, in the catalog's order; ids of items they no longer hold stay in it (they take their place again if the item comes back). It is a personal arrangement of
 --                      what the site shows: it changes nothing in play, so it is not a game action, not History and not stopped by the midnight lock.

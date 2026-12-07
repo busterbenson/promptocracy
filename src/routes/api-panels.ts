@@ -1,6 +1,6 @@
 // GET /<slug>/api/panels: the panels of the site the signed-in player sees now (rule 702.1; capability `site-panels`; Rickshaw's The Day Info Card, 405.1).
 //   {panels: [{panel, rule, entry: {id, name, art}, ...data}]}
-// The Inventory Bar's panel carries `order`: the item entry ids the player dragged the bar into (migration 0042), [] when they have not.
+// The Inventory Bar's panel carries `order`: the item entry ids the player dragged the bar into (migration 0043), [] when they have not.
 // `panel` is a kind the site draws ("day-info-card"), `rule` the number of the rule that turned it on, `entry` the feature of the catalog it is (its name and the address of its default drawing, or null).
 // The game's rules are asked on every request and nothing is stored: a panel is there while a rule says so. A visitor and a signed-in non-player get an empty list, as does a game whose rules have no
 // sitePanels hook. Never an error for a rule's fault: a rule that throws or gives a panel the site can't draw is logged and left out (sitePanelsOf).
