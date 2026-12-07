@@ -54,6 +54,9 @@ export type Ctx = {
   /** The Era being played now (capability era; rule 402.1): {era, name, champion (the current Champion's player ref, or null while nobody has won an Era), startedDay}, or null before day 1. Read-only. */
   era: { era: number; name: string | null; champion: string | null; startedDay: number | null } | null;
   eraEnded: { era: number; name: string | null; champion: string | null; day: number } | null;
+  /** Items the board draws on this player's avatar (rule 701.1, capability avatar-marks): a list of catalog item ids, or undefined to say nothing. Every rule's answers are joined in rule order, repeats dropped, at most 3;
+   *  an answer that is not a list of item entries is logged and ignored. Nothing is stored: answer from ctx (ctx.today is empty again when the next day begins). Asked of every player, for the public board. */
+  avatarMarks?(ctx: Ctx, player: Player): string[] | undefined;
   /** May this creature bite this player (rule 602.5)? Runs every rule's biteAllowed: false when one refuses. A creature or player may be given by id or ref. A biteAllowed handler must not call it. */
   mayBite(creature: Creature | number, player: Player | string): boolean;
   /** May this creature step onto this tile (rule 526.1)? Runs every rule's stepAllowed: false when one refuses. A creature may be given by id, or as an object (spread the creature with the x, y it would stand on after its earlier steps when planning more than one step). The night's board asks it for every step anyway; a stepping rule asks first to choose another tile. */

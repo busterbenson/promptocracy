@@ -1028,6 +1028,25 @@ export function sitePanelsOf(game: any, ctx: any, viewer: { ref: string }): any[
 }
 
 /**
+ * The items the board draws on each player's avatar (rule 701.1, capability avatar-marks): {player ref: [item entry ids]}, from the game's avatarMarks hook, in rule order, at most 3 each. A player the rules say
+ * nothing about is left out. A rule that throws, or answers what the engine can't use, is logged with its rule number and contributes nothing: the board is drawn without it, never refused.
+ * @rule 701.1
+ */
+export function avatarMarksOf(game: any, ctx: any): Record<string, string[]> {
+  const rules = rulesFor(game), out: Record<string, string[]> = {}, logged = new Map<number, string>();
+  if (!rules.implementers("avatarMarks").length) return out;
+  for (const p of ctx.players) {
+    try {
+      const { marks, problems } = rules.avatarMarks(ctx, p);
+      for (const x of problems) if (!logged.has(x.rule)) logged.set(x.rule, x.message);   // one line a rule a request, not one a player
+      if (marks.length) out[p.ref] = marks;
+    } catch (e: any) { console.error(e?.message || e); }
+  }
+  for (const [rule, message] of logged) console.error(`rule ${rule} (avatarMarks): ${message}`);
+  return out;
+}
+
+/**
  * Everything night n's board is built from, read once: tonight's enacted proposals, the players, creatures and structures, the tiles, the spellbook, the Era this night's count
  * closed (402.3, capability era-ended), what every player did on the day that is ending ("today" to the night's rules: ctx.leftToday, ctx.today, 504.2, 704.1), the creature rows
  * and the once-grants already given. The night (nightBoardStatements) and the moderator's read-only copy of it (nightState, for the night simulation) share this one loader,

@@ -387,7 +387,7 @@ check("hookClaimProblems: every hook the LOADED module has must be a tagged func
 }
 
 console.log("how rules share a hook");
-check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","strikeCreature":"veto","strikePlayer":"veto","useItem":"veto","onJoin":"sequence","postNote":"veto","nameItem":"veto","writeSpell":"veto","stepAllowed":"veto","sitePanels":"sequence","moonCondition":"sequence"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
+check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","strikeCreature":"veto","strikePlayer":"veto","useItem":"veto","onJoin":"sequence","postNote":"veto","nameItem":"veto","writeSpell":"veto","stepAllowed":"veto","sitePanels":"sequence","moonCondition":"sequence","avatarMarks":"sequence"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
 check("championChange (402.4): a game with no module for it has no Champion's change (a refusal); with one it is allowed; any module may refuse, with its rule named; a bad answer is a RuleError", (() => {
   const none = assembleRules([one, order]).championChange(ctx, A);
   const yes = assembleRules([one, order, m(402, { championChange: () => null })]).championChange(ctx, A);
@@ -733,6 +733,28 @@ console.log("built entries are placed, structures, a creature's drawing, protect
   check("creatureDrawing (decide, optional): undefined = its own; the lowest rule number that answers wins; a non-string answer is a RuleError",
     rs().creatureDrawing(c0, { id: 1, entry: "C2" }) === undefined && rs(mk(630, { creatureDrawing: () => "C9" }), mk(620, { creatureDrawing: () => "C8" })).creatureDrawing(c0, { id: 1, entry: "C2" }) === "C8"
     && rs(mk(620, { creatureDrawing: () => undefined }), mk(630, { creatureDrawing: () => "C9" })).creatureDrawing(c0, { id: 1, entry: "C2" }) === "C9" && throws(() => rs(mk(610, { creatureDrawing: () => 5 })).creatureDrawing(c0, { id: 1, entry: "C2" })) instanceof RuleError);
+  {
+    // avatarMarks (capability avatar-marks, rule 701.1): every rule's answers joined in rule order, repeats dropped, at most 3, and anything unusable reported, never thrown
+    const mcat = [{ id: "I1", kind: "item", name: "Flower", attrs: {} }, { id: "I2", kind: "item", name: "Pebble", attrs: {} }, { id: "I3", kind: "item", name: "Gold", attrs: {} }, { id: "I4", kind: "item", name: "Fur", attrs: {} }, { id: "C1", kind: "creature", name: "Blob", attrs: {} }];
+    const mctx = makeContext({ now: "t", settings: DEFAULT_SETTINGS, tiles: grid, catalog: mcat, rng: seededRng("p"), players: [{ ref: "a", x: 0, y: 0 }] });
+    const pl = mctx.players[0];
+    const ask = (...mods) => rs(...mods).avatarMarks(mctx, pl);
+    const none = ask();
+    const joined = ask(mk(630, { avatarMarks: () => ["I2", "I1"] }), mk(620, { avatarMarks: () => ["I1"] }));
+    const capped = ask(mk(620, { avatarMarks: () => ["I1", "I2", "I3", "I4"] }));
+    const silent = ask(mk(620, { avatarMarks: () => undefined }), mk(630, { avatarMarks: () => null }));
+    const threw = ask(mk(620, { avatarMarks: () => { throw new Error("boom"); } }), mk(630, { avatarMarks: () => ["I1"] }));
+    const notList = ask(mk(620, { avatarMarks: () => "I1" }), mk(630, { avatarMarks: () => ["I2"] }));
+    const notItem = ask(mk(620, { avatarMarks: () => ["C1", "I9", "I1"] }));
+    check("avatarMarks: no module = no marks and no problems; every rule's answers are joined in rule order with repeats dropped; undefined and null say nothing",
+      J(none) === J({ marks: [], problems: [] }) && J(joined.marks) === J(["I1", "I2"]) && joined.problems.length === 0 && J(silent) === J({ marks: [], problems: [] }), J([none, joined, silent]));
+    check("avatarMarks: at most 3 are kept, the first ones in rule order", J(capped.marks) === J(["I1", "I2", "I3"]), J(capped));
+    check("avatarMarks: a rule that throws, or answers something that is not a list, is reported with its rule number and the other rules still count; a name that is not an item of the catalog is dropped alone",
+      J(threw.marks) === J(["I1"]) && threw.problems.length === 1 && threw.problems[0].rule === 620 && /boom/.test(threw.problems[0].message)
+      && J(notList.marks) === J(["I2"]) && notList.problems.length === 1 && notList.problems[0].rule === 620 && /list/.test(notList.problems[0].message)
+      && J(notItem.marks) === J(["I1"]) && notItem.problems.length === 2 && notItem.problems.every((x) => x.rule === 620), J([threw, notList, notItem]));
+    check("avatarMarks is a wired sequence hook and a module that defines it is accepted", HOOKS.avatarMarks.wired && HOOKS.avatarMarks.mode === "sequence" && rs(mk(630, { avatarMarks: () => [] })).implementers("avatarMarks").join() === "630");
+  }
   const players = [{ ref: "a", x: 0, y: 0 }, { ref: "b", x: 3, y: 3 }];
   const refuseA = mk(608, { biteAllowed: (c, cr, pl) => (pl.ref === "a" ? refuse("a is safe (608)") : null) });
   const cx = (mods) => makeCtx({ players, creatures: [{ id: 1, entry: "C2", x: 1, y: 1 }], catalog: cat, modules: mods });
