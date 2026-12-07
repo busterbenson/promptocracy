@@ -4,8 +4,8 @@
 
 /**
  * The game day each player joined (rule 512.4; capability `join-day`): the day that was being played when they joined, which is the day `ctx.day` holds in their onJoin; 0 = before day 1 (the
- * game was in setup). Derived from what already exists, no column of its own: the latest day that had started by `joined_at` (the same comparison rule 104.2 makes for who may vote). A join
- * during the midnight lock belongs to the day that just ended, as `games.day` still says at that moment. null when the player row carries no join time (the turn guard's light context). @rule 102.3
+ * game was in setup). Derived from what already exists, no column of its own: the latest day that had started by `joined_at` (the same comparison rule 104.2 makes for who may vote). Joins are refused once a day has ended (the midnight lock), so a join always
+ * falls inside the day being played. null when the player row carries no join time (the turn guard's light context). @rule 102.3
  */
 export const joinedDayOf = (joinedAt, days) => {
   if (!joinedAt) return null;
