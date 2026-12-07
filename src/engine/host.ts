@@ -670,7 +670,7 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
     for (const t of e.tiles) {
       // A tile entry must be one of the catalog's tile entries (rule 701.1): the rule picked it from ctx.catalog, so a mismatch is the rule's bug.
       if (t.entry != null && !tileEntries.has(t.entry)) throw new RuleError(0, "afterAction", new Error(`chart names ${t.entry}, which is not a tile entry of the catalog`));
-      stmts.push(chartTile(env, game.id, t.x, t.y, t.z, now, t.entry ?? null));
+      stmts.push(chartTile(env, game.id, t.x, t.y, t.z, now, t.entry ?? null, t.hills ?? null));
     }
   }
   return stmts;
@@ -1070,6 +1070,8 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   const resting = new Map<number, boolean>(ctx.creatures.map((c: any) => [c.id, c.resting]));
   const board = createBoard({
     n, tiles, catalog: ctx.catalog, nextId, structures: ctx.structures, granted, maxHearts: heartsStart(game), spells: book.spells,
+    // A rule may refuse a creature's step (526.1, capability `step-guard`): asked with the board as the earlier rules left it (602.6).
+    stepGuard: rules.implementers("stepAllowed").length ? (c: any, to: any, snap: any) => { const sctx = makeContext({ ...base, ...snap }); const cr = sctx.creatures.find((k: any) => k.id === c.id); return cr ? rules.stepAllowed(sctx, cr, to) : null; } : null,
     players: ctx.players.map((p: any) => ({ ...p })),
     creatures: rows.map((c) => ({ id: c.id, entry: c.entry_id, x: c.x, y: c.y, z: c.z, hearts: c.hearts, restsNight: c.rests_night, resting: !!resting.get(c.id), items: ctx.creatures.find((k: any) => k.id === c.id)?.items ?? {} })),
   });
@@ -1176,7 +1178,9 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
       ev("piece_moved", `${pn(op.player)} was moved to ${tileOf(op.x, op.y, op.z)}${op.reason ? ` (${op.reason})` : ""}.`, "moved", { to: { x: op.x, y: op.y, z: op.z }, reason: op.reason }, op.player);
     } else if (op.op === "step_refused") {
       // One History line per blocked creature: the steps it skips after the block say nothing new.
-      if (!op.why.startsWith("an earlier step")) ev("step_refused", `${entryName(op.entry)} stayed where it was: ${tileOf(op.x, op.y, op.z)} was taken.`, "step_refused", { creature: op.id, entry: op.entry, to: { x: op.x, y: op.y, z: op.z } }, null);
+      // A step a rule refused (526.1) says the rule's own reason; a taken tile says so.
+      if (op.refused) ev("step_refused", `${entryName(op.entry)} stayed where it was: ${String(op.why).replace(/\.?$/, ".")}`, "step_refused", { creature: op.id, entry: op.entry, to: { x: op.x, y: op.y, z: op.z }, rule: op.rule ?? null, why: op.why }, null);
+      else if (!op.why.startsWith("an earlier step")) ev("step_refused", `${entryName(op.entry)} stayed where it was: ${tileOf(op.x, op.y, op.z)} was taken.`, "step_refused", { creature: op.id, entry: op.entry, to: { x: op.x, y: op.y, z: op.z } }, null);
     } else if (op.op === "move_refused") {
       ev("move_refused", `${pn(op.player)} could not be moved to ${tileOf(op.x, op.y, op.z)}: ${op.why}.`, "move_refused", { to: { x: op.x, y: op.y, z: op.z }, why: op.why }, names.has(op.player) ? op.player : null);
     } else if (op.op === "rest") {

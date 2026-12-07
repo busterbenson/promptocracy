@@ -80,6 +80,8 @@ export const ACTION_KINDS = Object.freeze(["move", "propose", "vote", "end_turn"
 // The statuses a refusal may carry (what the routes answer with). 400 is the default.
 export const REFUSAL_STATUSES = Object.freeze([400, 403, 409, 500]);
 export const MAX_CHART_TILES = 500;
+/** The most hills a tile can be charted with (capability `tile-hills`). @rule 501 */
+export const MAX_HILLS = 20;
 
 // A module that threw. The routes answer 500 and log which rule and hook it was.
 export class RuleError extends Error {
@@ -118,7 +120,7 @@ const tileKey = (x, y, z) => `${x},${y},${z}`;
 /** @rule 501 */
 export function makeTiles(rows) {
   const map = new Map();
-  for (const t of rows) map.set(tileKey(t.x, t.y, t.z ?? 0), Object.freeze({ x: t.x, y: t.y, z: t.z ?? 0, entry: t.entry ?? null }));
+  for (const t of rows) map.set(tileKey(t.x, t.y, t.z ?? 0), Object.freeze({ x: t.x, y: t.y, z: t.z ?? 0, entry: t.entry ?? null, hills: Number.isInteger(t.hills) ? t.hills : null }));
   return Object.freeze({
     /** @rule 501 */
     has: (x, y, z = 0) => map.has(tileKey(x, y, z)),
@@ -205,7 +207,7 @@ export function makeContext(o) {
 
 // ---- effects ------------------------------------------------------------------
 // A closed union. The engine validates every effect a module returns and applies it in the action's own batch.
-//   chart  {type:"chart", tiles:[{x,y,z,entry?}]}     chart tiles; a tile may name a tile entry of the catalog (701.1), kept only when the tile is newly charted (a no-op for charted ones)
+//   chart  {type:"chart", tiles:[{x,y,z,entry?,hills?}]}     chart tiles; a tile may name a tile entry of the catalog (701.1) and how many hills it has (a whole number 0 to 20, read back as ctx.tiles.get(x,y,z).hills; null = not recorded), both kept only when the tile is newly charted (a no-op for charted ones)
 //   grant  {type:"grant", player, entry, count, once?}  (a catalog item to a player: after an action, when they join (onJoin) or at night; with once: "<id>" each player gets it at most once ever, rule 704.1)
 //   points {type:"points", player, delta, reason}      (applied once points arrive)
 //   log    {type:"log", template, args}                (night only: the template is a History line, written as the rule wrote it; Rickshaw 516.2)
@@ -266,6 +268,7 @@ export function validateEffect(e) {
       for (const t of e.tiles) {
         if (!t || !validCoord(t.x, t.y, t.z ?? 0)) return "chart has a tile with bad coordinates";
         if (t.entry !== undefined && !isStr(t.entry, 40)) return "chart has a tile whose entry is not a short string";
+        if (t.hills !== undefined && !(isInt(t.hills) && t.hills >= 0 && t.hills <= MAX_HILLS)) return `chart has a tile whose hills is not a whole number from 0 to ${MAX_HILLS}`;
       }
       return null;
     case "grant":
@@ -308,7 +311,7 @@ export function validateEffects(list) {
 // The effect constructors modules use (re-exported by api.js).
 export const effects = Object.freeze({
   /** @rule 504.1 */
-  chart: (tiles) => ({ type: "chart", tiles: tiles.map((t) => ({ x: t.x, y: t.y, z: t.z ?? 0, ...(typeof t.entry === "string" ? { entry: t.entry } : {}) })) }),
+  chart: (tiles) => ({ type: "chart", tiles: tiles.map((t) => ({ x: t.x, y: t.y, z: t.z ?? 0, ...(typeof t.entry === "string" ? { entry: t.entry } : {}), ...(t.hills !== undefined && t.hills !== null ? { hills: t.hills } : {}) })) }),
   /** @rule 704.1 */
   grant: (player, entry, count = 1, opts = {}) => ({ type: "grant", player, entry, count, ...(opts.once === undefined ? {} : { once: opts.once }) }),
   /** @rule 401 */
