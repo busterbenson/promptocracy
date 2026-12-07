@@ -29,6 +29,8 @@
 //                                                deploying. seq is the order the moderator applied them in (1..n, each
 //                                                once); the enactment follows it (107.2). builds (a game whose rules have 803.2): one
 //                                                outcome per Building ticket, src/lib/builds.js readBuilds; none for a ticket that isn't.
+//                                                tag (optional): day-n, or day-n.K for a night's second round (the builds of what the
+//                                                night's payments paid after the points, src/lib/day.ts payAfterPoints); day-n when absent.
 //   POST /<slug>/api/moderator/catalog-art  {entry: {id, name, kind, madeBy, attrs}, force?}: draws ONE catalog entry that has no drawing (rule 701.6), awaited; answers {id, key, prompt, look, verdict, reason, existing}
 //   POST /<slug>/api/moderator/catalog-art-classify  {entry: {id, name, kind, madeBy, attrs}}: the size class (tiny..huge) of an entry that is ALREADY drawn (a text-model call, nothing drawn, nothing stored); answers {id, scale}
 //   GET  /<slug>/api/moderator/catalog-art/<id>  the stored picture of a drawn catalog entry (bytes), to look at it before it is committed
@@ -108,6 +110,11 @@ export const pending = async (ctx: Ctx) => {
     const lines = (await env.DB.prepare(`SELECT day, text FROM events WHERE game_id = ? AND kind IN ('rule_skipped', 'board_failed') AND day IN (${processed.map(() => "?").join(", ")}) ORDER BY id`)
       .bind(game.id, ...processed.map((d) => d.n)).all()).results as any[];
     for (const d of processed) d.board_problems = lines.filter((l) => l.day === d.n).map((l) => l.text);
+    // The tickets each night built and put live (Done that night, rule 803.3): a night can have two rounds (the builds of what its payments paid after the
+    // points), so a night that ended timed out may still have put its first round's builds live. The moderator's reconcile never reverts those.
+    const done = (await env.DB.prepare(`SELECT number, build_night FROM tickets WHERE game_id = ? AND state = 'Done' AND build_night IN (${processed.map(() => "?").join(", ")}) ORDER BY number`)
+      .bind(game.id, ...processed.map((d) => d.n)).all()).results as any[];
+    for (const d of processed) d.built = done.filter((t) => t.build_night === d.n).map((t) => t.number);
   }
   // The night in progress, whatever it holds (a quiet night has no job): its status and the error its last tick kept, so the supervisor (moderator/supervisor.mjs) sees
   // a board that is failing while it is still being retried, not the morning after.
@@ -150,6 +157,9 @@ export const claim = async (ctx: Ctx) => {
   const body = await readJson(ctx.request);
   if (!Number.isInteger(n) || n < 1) return json({ error: "Bad day." }, 400);
   if (!body || typeof body.sha !== "string" || !SHA.test(body.sha) || !Array.isArray(body.outcomes)) return json({ error: "Send {sha, outcomes}." }, 400);
+  // The tag the deploy builds from (rule 107.8): day-n, or a revision of it (day-n.K) when the night's first round already took day-n.
+  const tag = body.tag === undefined ? `day-${n}` : body.tag;
+  if (typeof tag !== "string" || !new RegExp(`^day-${n}(\\.[1-9]\\d{0,3})?$`).test(tag)) return json({ error: `The tag must be day-${n} or day-${n}.K.` }, 400);
   const nowMs = await clockNow(env);
   const day: any = await env.DB.prepare("SELECT * FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
   if (!day) return json({ error: "No such day." }, 404);
@@ -198,7 +208,7 @@ export const claim = async (ctx: Ctx) => {
   // with another sha writes nothing.
   const mine = " AND EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND status = 'deploying' AND commit_sha = ?)";
   const stmts: any[] = [
-    env.DB.prepare("UPDATE days SET status = 'deploying', commit_sha = ?, tag = ? WHERE game_id = ? AND n = ? AND status = 'processing' AND deadline_at > ?").bind(body.sha, `day-${n}`, game.id, n, now),
+    env.DB.prepare("UPDATE days SET status = 'deploying', commit_sha = ?, tag = ? WHERE game_id = ? AND n = ? AND status = 'processing' AND deadline_at > ?").bind(body.sha, tag, game.id, n, now),
   ];
   for (const o of body.outcomes) {
     const q = byNum.get(o.number);

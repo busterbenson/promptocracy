@@ -12,7 +12,7 @@ import { checkTree } from "../scripts/bundle-games.mjs";
 import { makersOf, ownAttrProblems } from "../src/lib/catalog.js";
 import { actionVerdict, nightStateFor, simActions, simNight, stateFromModerator, stateFromPages } from "./night-sim.mjs";
 import { BOARD_KEYS, LIGHT_KEYS, NIGHT_KEYS } from "./sim-contexts.mjs";
-import { waitsFor, deployFix, dryRun, deathOf, firstErrorLine, launcherCheck, repeatedDeath, RESTART_CAP } from "./supervisor.mjs";
+import { waitsFor, deployFix, dryRun, deathOf, firstErrorLine, launcherCheck, repeatedDeath, RESTART_CAP, settleItems } from "./supervisor.mjs";
 import { PLATFORM_BUDGET_MIN, appliedGuard, buildLogError, fixPlatform, platformDiffProblem, platformPathProblem, platformStep, rollupState, workerBuilds } from "./night-platform.mjs";
 import { PRE_CLAIM_MIN_LEFT_MS, DEPLOY_TRIES, flagsFor, msAtLocal, boardFix, catalogProblem, detect, fixLoop, inertFlags, localTime, mayChange, nightItems, preClaimWith, publish, readState, reportText, simGuard, status, tick, tickGaps, verify } from "./supervisor.mjs";
 import * as SUP from "./supervisor.mjs";
@@ -986,6 +986,15 @@ await run("the night simulation's context has the keys of the Worker's night con
   check("night keys: a key left out of NIGHT_KEYS, or one the Worker does not have, is noticed", !same(NIGHT_KEYS.slice(1)) && !same(NIGHT_KEYS.filter((k) => k !== "visits")) && !same([...NIGHT_KEYS, "extra"]));
   const child = readFileSync(join(ROOT, "moderator", "night-sim-child.mjs"), "utf8");
   check("night keys: night-sim-child.mjs builds every context it hands a night rule through pick(NIGHT_KEYS), and nowhere else", /pick\(NIGHT_KEYS, o\)/.test(child) && (child.match(/makeContext\(/g) ?? []).length === 1 && (child.match(/\bnight\(\{/g) ?? []).length === 4);
+});
+
+await run("a night with two rounds that timed out in its second (src/lib/day.ts payAfterPoints): the report keeps what went live", async () => {
+  const items = () => [{ id: "P3", applied: true, commit: "a" }, { id: "W1", applied: true, commit: "b", rules: [805] }, { id: "W2", applied: true, commit: "c", rules: [806] }];
+  const one = settleItems(items(), [], "timed_out", [1]);
+  check("two rounds: W1 (Done in round 1, listed as built) stays applied with its rules; W2 (round 2, never live) is not applied; P3 (enacted) stays applied",
+    one[0].applied && one[1].applied && JSON.stringify(one[1].rules) === "[805]" && !one[2].applied && /timed out/.test(one[2].reason) && !one[2].rules, JSON.stringify(one));
+  const none = settleItems(items(), [], "timed_out");
+  check("two rounds: with no built list (an older site), every ticket of a timed-out night is not applied, as before", none[0].applied && !none[1].applied && !none[2].applied, JSON.stringify(none));
 });
 
 console.log(`\nsupervisor: ${pass} passed, ${fail} failed`);

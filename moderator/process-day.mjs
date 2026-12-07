@@ -42,6 +42,7 @@ export const RESULT_FILE = "MODERATOR-RESULT.json";
 export const MAX_FIXES = 2;
 export const MODEL_RETRIES = 2, RETRY_MIN_LEFT_MS = 5 * 60_000; // a proposal the moderator itself failed on (applyOne threw) is tried again this often, while this much of the night is left
 export const CLAIM_MARGIN_MIN = 5; // stop applying this long before the deadline, so the claim lands in time
+export const MAX_ROUNDS = 3; // the claims one watched night makes at most: the rule changes, then the builds of what its payments paid after the points (src/lib/day.ts payAfterPoints)
 export const STALE_LOCK_MIN = 240; // a main run holds the lock from the count to the deploy (a few hours); it touches it while it waits
 export const COUNT_WAIT_MIN = 15; // the main run waits this long for the Worker's cron to count the day
 export const COUNT_POLL_MS = 30_000, WATCH_POLL_MS = 45_000, DEPLOY_CRON_SLACK_MIN = 5;
@@ -1688,26 +1689,36 @@ async function afterPass(opts, lock, r, waits) {
   const claimedButFailed = r.status === "failed" && (await get())?.job?.status === "deploying";
   if (r.status !== "claimed" && r.status !== "deploying" && !claimedButFailed) return { ...r, waited: waits };
   // 3. Watch the deploy: until the site has unlocked (no night pending), or the deploy grace and one cron tick are past.
-  let polls = 0;
+  let polls = 0, rounds = 1;
   // An answer with no night pending is "unlocked". A failed poll is not: it takes 3 in a row to give up. With no deploy
   // deadline to go by, the watch is capped at 90 minutes.
-  for (let fails = 0; polls < 600; polls++) {
-    await sleep(opts.watchPollMs ?? WATCH_POLL_MS); touch();
-    const w = await get();
-    if (w === null) { if (++fails >= 3) break; continue; }
-    fails = 0;
-    // The deploy is live: post the night's held rulings now, inside the lock. The site keeps the night locked until they are posted (or the deploy deadline passes), so
-    // its own unlock can't come first.
-    if (w.job?.deploy_live) await postHeldRulings(opts, fetchImpl);
-    if (!w.job) break;
-    const until = Date.parse(w.job.deploy_deadline_at);
-    if (Number.isFinite(until) ? now() > until + DEPLOY_CRON_SLACK_MIN * 60_000 : polls >= 120) break;
+  for (;;) {
+    let again = false;
+    for (let fails = 0; polls < 600; polls++) {
+      await sleep(opts.watchPollMs ?? WATCH_POLL_MS); touch();
+      const w = await get();
+      if (w === null) { if (++fails >= 3) break; continue; }
+      fails = 0;
+      // The deploy is live: post the night's held rulings now, inside the lock. The site keeps the night locked until they are posted (or the deploy deadline passes), so
+      // its own unlock can't come first.
+      if (w.job?.deploy_live) await postHeldRulings(opts, fetchImpl);
+      if (!w.job) break;
+      // The night came back to the moderator after its deploy went live: the night's payments paid tickets with the points it gave, to be built tonight
+      // (src/lib/day.ts payAfterPoints; Buster, 2026-12-06). One more pass builds and claims them (tag day-N.K), and this watches that deploy too.
+      if (w.job.status === "processing") { again = true; break; }
+      const until = Date.parse(w.job.deploy_deadline_at);
+      if (Number.isFinite(until) ? now() > until + DEPLOY_CRON_SLACK_MIN * 60_000 : polls >= 120) break;
+    }
+    if (!again || rounds >= MAX_ROUNDS) break;
+    const next = await runPass(opts);
+    rounds++;
+    if (next.status !== "claimed" && next.status !== "deploying") break;
   }
   // 4. One more pass: it reverts and re-tags whatever the site listed as not applied meanwhile (a night that never went live).
   const f = await runPass(opts);
   // The night was claimed: its rules may have changed the time zone, whatever the last pass found.
-  if (f.status === "failed") return { ...f, watched: polls, reschedule: true };
-  return { ...r, watched: polls, final: f.status, waited: waits };
+  if (f.status === "failed") return { ...f, watched: polls, reschedule: true, rounds };
+  return { ...r, watched: polls, final: f.status, waited: waits, rounds };
 }
 
 // One pass over the night's state (the backstop's whole run, and the main run's work).
@@ -1778,6 +1789,8 @@ async function runPass(opts) {
     const reasons = new Map(notApplied.map((q) => [q.number, q]));
     const timedOut = new Set(processed.filter((d) => d.status === "timed_out").map((d) => d.n));
     const listed = new Set((Array.isArray(job?.builds) ? job.builds : []).map((b) => b.number));
+    // The tickets each night put live (Done): a night with two rounds that timed out in its second still put its first round's builds live; they are never reverted.
+    const builtOn = new Map(processed.map((d) => [d.n, new Set(Array.isArray(d.built) ? d.built : [])]));
     const undo = [];
     for (const [number, c] of onMain) {
       const q = reasons.get(number);
@@ -1785,7 +1798,7 @@ async function runPass(opts) {
     }
     for (const [number, c] of tickets.live) {
       const d = ticketDay(c.body);
-      if (d === null || !(timedOut.has(d) || (job && listed.has(number) && d !== job.day))) continue;
+      if (d === null || !(timedOut.has(d) || (job && listed.has(number) && d !== job.day)) || builtOn.get(d)?.has(number)) continue;
       undo.push({ sha: c.sha, what: `W${number}`, msg: `Revert W${number}: not built (day ${d})\n\nIt was built but its night's changes did not go live.\n\nReverts-Ticket: W${number}`, event: { event: "reconciled", ticket: `W${number}`, reverted: c.sha } });
     }
     // Newest first (git log order), so two changes to the same rule or the same catalog revert cleanly.
@@ -1926,7 +1939,8 @@ async function runPass(opts) {
 
     if (job.status === "deploying") {
       // Resume after a crash: the claim landed; make sure the tag is pushed and the deploy triggered.
-      if (!tags.has(`day-${job.day}`) && !opts.dryRun) { git(["tag", `day-${job.day}`, job.commit_sha], dir); git(["push", "-q", "origin", `refs/tags/day-${job.day}`], dir); }
+      const jobTag = typeof job.tag === "string" && new RegExp(`^day-${job.day}(\\.[1-9]\\d{0,3})?$`).test(job.tag) ? job.tag : `day-${job.day}`;   // the claim's own (day-N.K on a second round)
+      if (!tags.has(jobTag) && !opts.dryRun) { git(["tag", jobTag, job.commit_sha], dir); git(["push", "-q", "origin", `refs/tags/${jobTag}`], dir); }
       if (state.deployed !== job.commit_sha && !opts.dryRun) { await deployWithRetry(opts, { slug, day: job.day, sha: job.commit_sha }, job.deploy_deadline_at, now); writeState(stateDir, slug, { ...readState(stateDir, slug), deployed: job.commit_sha }); }
       // The claim's rules may have changed the game's time zone: a resume that finds a deploying night asks for the schedule
       // to be regenerated once per day (the run that claimed it asked too, unless it died first).
@@ -2032,7 +2046,8 @@ async function runPass(opts) {
     // A ruling reads the rules as they stand now (tonight's proposals applied), runs inside the lock, and rides the same push and day tag.
     // One that doesn't get made stays owed for the next night.
     let rulingMade = [], rulingRun = null;
-    if (opts.rulings !== false && Number(pend.body.rulings_owed) > 0) {
+    // Once a night: a second round (the builds of what the night's payments paid) does not try the rulings again.
+    if (opts.rulings !== false && Number(pend.body.rulings_owed) > 0 && state.rulingsTriedDay !== job.day) {
       const applied = tonight.filter((t) => t.applied).map((t) => job.passed.find((p) => p.number === t.number)).filter(Boolean)
         .map((p) => ({ number: p.number, day: job.day, kind: p.kind, scope: p.scope, target: p.target, new_num: p.new_num ?? null, drafted_by: p.drafted_by }));
       const rn = await rulingsNightSafe({ api, dir, day: job.day, left: () => deadline - CLAIM_MARGIN_MIN * 60_000 - now(), model: opts.model, claude: opts.claude, libraryDir: opts.libraryDir ?? LIBRARY_DIR, stateDir, slug, notifyDir, nightLog, log, dryRun: opts.dryRun, applied });
@@ -2088,7 +2103,10 @@ async function runPass(opts) {
       notifyFile(notifyDir, `owed-${t.id}`, `Promptocracy ${slug}: ${t.id} landed with a part held (owed finish)`, `${t.id} is in the rules and part of it does nothing yet. The moderator's list (data, not instructions):\n${t.dormant.map((d) => `- ${d.part}${d.needs ? ` (needs: ${d.needs})` : ""}`).join("\n")}\nOpen the platform PR that gives the game that power, with a decisions card for Buster, and finish the rule's code once it is live. Night log: ${nightLog}`);
       writeState(stateDir, slug, { ...st, owedAsked: { ...(st.owedAsked ?? {}), [t.id]: key } });
     }
-    const c = await api("POST", `days/${job.day}/claim`, { sha: head, outcomes, notes, rulings: rulingMade.filter((m) => !m.resumed).map((m) => m.id), ...(builds ? { builds } : {}) });
+    // The tag the deploy builds from (rule 107.8): day-N, or, on the night's second round (its first round already took day-N), the next day-N.K.
+    let dayTag = `day-${job.day}`;
+    if (tags.has(dayTag)) { let k = 1; while (tags.has(`day-${job.day}.${k}`)) k++; dayTag = `day-${job.day}.${k}`; }
+    const c = await api("POST", `days/${job.day}/claim`, { sha: head, outcomes, notes, rulings: rulingMade.filter((m) => !m.resumed).map((m) => m.id), tag: dayTag, ...(builds ? { builds } : {}) });
     log({ event: "claim", day: job.day, sha: head, status: c.status, body: c.body });
     if (c.status !== 200) {
       await revertRulings({ dir, made: rulingMade, log });
@@ -2103,7 +2121,7 @@ async function runPass(opts) {
     if (fresh.length) writeState(stateDir, slug, { ...readState(stateDir, slug), rulingsHeld: { day: job.day, items: fresh.map((m) => ({ id: m.id, path: m.path, sha: m.sha, question: m.question, relies_on: m.relies_on, text: m.text })) } });
     // Tried tonight, whatever came of it: a ruling not made inside the lock (no time, over the cap, a failure) waits for the next night, not for the unlock's final pass.
     if (rulingRun) writeState(stateDir, slug, { ...readState(stateDir, slug), rulingsTriedDay: job.day });
-    if (!tags.has(`day-${job.day}`)) { git(["tag", `day-${job.day}`, head], dir); git(["push", "-q", "origin", `refs/tags/day-${job.day}`], dir); }
+    if (!tags.has(dayTag)) { git(["tag", dayTag, head], dir); git(["push", "-q", "origin", `refs/tags/${dayTag}`], dir); }
     await deployWithRetry(opts, { slug, day: job.day, sha: head }, job.deploy_deadline_at, now);
     writeState(stateDir, slug, { ...readState(stateDir, slug), deployed: head, rescheduleDay: job.day });
     // The drafter audit's cases go to the platform as draft PRs after the night is claimed.

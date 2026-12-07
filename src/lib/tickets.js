@@ -305,7 +305,8 @@ function payStatements(db, where, binds, game, text, day, now) {
  *            the price comes out of the requester, once (rule 801.4: paid points are spent, and no longer count toward
  *            winning, rule 402); the log says so
  *   passed, they can't                              the ticket goes Ready: nothing is paid, it has no place in the queue, and the
- *            log, the day's log and the requester's notification say why (rule 801.4); readyStatements pays it on a later night
+ *            log, the day's log and the requester's notification say why (rule 801.4); the night's payments (readyStatements) pay it after the
+ *            night's points when they can, tonight or on a later night
  *   failed   the ticket goes Refused with the count's sentence
  * @rule 801.4, 803.1
  */
@@ -347,23 +348,29 @@ export function countTicketStatements(db, game, q, result, day, now) {
   ];
 }
 
-/** The ids of the Ready tickets that are not on hold, oldest pass first (the order they are paid in), read just before the count's batch. A ticket on hold is not paid and does not join the queue (rule 801.9). @rule 801.4, 801.9, 803.1 */
-export async function readyIds(db, gameId) {
-  const rows = await db.prepare(`SELECT t.id FROM tickets t LEFT JOIN proposals q ON q.id = t.proposal_id WHERE t.game_id = ? AND t.state = 'Ready' AND t.held_at IS NULL ORDER BY t.decided_at, q.number`).bind(gameId).all();
+/**
+ * The ids of the Ready tickets that are not on hold, in the order they are paid in (Buster, 2026-12-06: "new before old is fine"): the ones that passed
+ * on night n's ballot first (they could not pay at the count), in P-number order, then the others, oldest pass first. Read just before the night's
+ * payments (payAfterPoints in src/lib/day.ts). A ticket on hold is not paid and does not join the queue (rule 801.9).
+ * @rule 801.4, 801.9, 803.1
+ */
+export async function readyIds(db, gameId, n = null) {
+  const rows = await db.prepare(`SELECT t.id FROM tickets t LEFT JOIN proposals q ON q.id = t.proposal_id WHERE t.game_id = ? AND t.state = 'Ready' AND t.held_at IS NULL
+    ORDER BY CASE WHEN q.day_ballot IS NOT NULL AND q.day_ballot = ? THEN 0 ELSE 1 END, t.decided_at, q.number`).bind(gameId, n).all();
   return rows.results.map((r) => r.id);
 }
 
 /**
- * What the count writes for the tickets that were Ready (rules 801.4, 803.1), in the order given (oldest pass first), after the
- * night's new approvals so they queue behind them. One at a time, each guarded by Ready and by the requester's points at that
- * moment (so the one before it has already paid): a ticket whose requester can now pay the whole price pays it once and goes
- * Approved with the next place in the queue; any other stays Ready, untouched. A ticket that is no longer Ready, or that was put on hold
- * after the ids were read (rule 801.9), changes nothing.
+ * What the night's payments write for the tickets that are Ready (rules 801.4, 803.1), in the order given (readyIds), after the night's points
+ * (payAfterPoints in src/lib/day.ts). One at a time, each guarded by Ready and by the requester's points at that moment (so the one before it
+ * has already paid): a ticket whose requester can now pay the whole price pays it once and goes Approved with the next place in the queue; any
+ * other stays Ready, untouched. A ticket that is no longer Ready, or that was put on hold after the ids were read (rule 801.9), changes nothing.
+ * `guard` {sql, binds} is the caller's own condition on the approval (the night still before its board).
  * @rule 801.4, 801.9, 803.1
  */
-export function readyStatements(db, game, ids, day, now, notices = new Map()) {
+export function readyStatements(db, game, ids, day, now, notices = new Map(), guard = { sql: "", binds: [] }) {
   return ids.flatMap((id) => [
-    db.prepare(`UPDATE tickets SET state = 'Approved', approved_at = ?, updated_at = ?, paid = COALESCE(paid, price), queue_pos = ${NEXT_PLACE} WHERE id = ? AND state = 'Ready' AND held_at IS NULL AND ${CAN_PAY}`).bind(now, now, id),
+    db.prepare(`UPDATE tickets SET state = 'Approved', approved_at = ?, updated_at = ?, paid = COALESCE(paid, price), queue_pos = ${NEXT_PLACE} WHERE id = ? AND state = 'Ready' AND held_at IS NULL AND ${CAN_PAY}${guard.sql}`).bind(now, now, id, ...guard.binds),
     ...payStatements(db, "id = ?", [id], game, `'Approved: ' || (SELECT display_name FROM players WHERE game_id = t.game_id AND id = t.player_id) || CASE WHEN t.paid_at = '${now}' THEN ' paid ' || ${pts("t.paid")} || '. ' ELSE '. ' END || 'Place ' || t.queue_pos || ' in the queue.'`, day, now),
     // Every player is told, once: the id is the ticket and the player, and it lands only if THIS run approved the ticket.
     ...(notices.has(id) ? [db.prepare(

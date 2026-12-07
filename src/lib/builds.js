@@ -20,6 +20,14 @@ export const NO_TIME = "no time left";
 /** Why a ticket wasn't built when the night's changes did not go live in time (rules 107.6, 803.4). @rule 107.6, 803.4 */
 export const LATE_REASON = `the night's changes did not go live by ${DEPLOY_CLOCK}`;
 export const LIMITS = { reason: 400, note: 200, made: 24 };
+/**
+ * A night's second round (the builds of what its payments paid after the points, payAfterPoints in src/lib/day.ts) starts only with at least this many
+ * minutes left before the 3:00 am deadline (rule 107.6): the moderator stops claiming 5 minutes before it (CLAIM_MARGIN_MIN in moderator/process-day.mjs) and a
+ * build needs the rest (a build that needs longer is no_time, retried the next night, not a failure: 803.4). With less, what was paid stays Approved and goes
+ * Building at the next count.
+ * @rule 107.6, 803.2
+ */
+export const SECOND_ROUND_MIN = 15;
 const SHA = /^[0-9a-f]{40}$/;
 const MADE = /^(?:[ICTSF][1-9]\d{0,3}|\d{3}(?:\.\d{1,3})?)$/;
 
@@ -102,18 +110,19 @@ export function readBuilds(list, rows, n) {
 export const OWES_SQL = "t.state = 'Building' AND (t.build_night IS NULL OR t.build_night < ? OR t.build_claim IS NOT NULL)";
 
 /**
- * At the count, after the payments: every Approved ticket goes Building, tonight its first night (rule 803.2), with its failures reset (a
- * reopened ticket is built afresh), and History and its log say so. Guarded by the day still locked (the count's own batch), so a second run
- * moves nothing; the lines are written once per ticket and night.
+ * After a payment: every Approved ticket goes Building, tonight its first night (rule 803.2), with its failures reset (a reopened ticket is built
+ * afresh), and History and its log say so. `when` is the night's own guard on the days row: at the count, the day still locked (the count's own
+ * batch); at the night's payments after the points (payAfterPoints in src/lib/day.ts), the night not yet past its board. So a second run moves
+ * nothing; the lines are written once per ticket and night.
  * @rule 803.2
  */
-export function startStatements(db, game, day, now) {
+export function startStatements(db, game, day, now, when = "status = 'locked'") {
   const moved = "t.game_id = ? AND t.state = 'Building' AND t.build_start_day = ? AND t.updated_at = ?";
   const line = "'W' || t.number || ' is being built.'";
   return [
     db.prepare(
       `UPDATE tickets SET state = 'Building', build_start_day = ?, build_fails = 0, build_note = NULL, build_night = NULL, build_claim = NULL, updated_at = ?
-       WHERE game_id = ? AND state = 'Approved' AND EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND status = 'locked')`,
+       WHERE game_id = ? AND state = 'Approved' AND EXISTS (SELECT 1 FROM days WHERE game_id = ? AND n = ? AND ${when})`,
     ).bind(day, now, game.id, game.id, day),
     db.prepare(
       `INSERT INTO ticket_log (ticket_id, day, kind, text, at) SELECT t.id, ?, 'building', ${line}, ? FROM tickets t
@@ -151,13 +160,14 @@ export async function owedCount(db, gameId, n) {
 }
 
 /**
- * What GET pending lists for the night (rule 803.2): every Building ticket in queue order, with the ticket as it was voted on (its proposal's
+ * What GET pending lists for the night (rule 803.2): every Building ticket that still owes night n's outcome (a night's second round, after the
+ * payments, lists only the tickets paid in it: the first round's already have tonight's outcome, and readBuilds refuses another), in queue order, with the ticket as it was voted on (its proposal's
  * snapshot, without the requester's id), the drawings the requester kept for each entry it makes and the one they picked (the catalog's art
  * shape: {saved: [{key, prompt}], default}), its failures so far, its last note, and tonight's claimed outcome once there is one.
  * @rule 801.2, 803.2, 803.3
  */
 export async function pendingBuilds(db, game, n) {
-  const rows = await buildingRows(db, game.id);
+  const rows = (await buildingRows(db, game.id)).filter((r) => !(r.build_night >= n) || (r.build_night === n && !!r.build_claim));
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const snaps = new Map(), art = new Map();
