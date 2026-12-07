@@ -30,8 +30,10 @@ import eraEnded from "./era-ended.js";
 import privateCard from "./private-card.js";
 import visits from "./visits.js";
 import newsletter from "./newsletter.js";
+import tileHills from "./tile-hills.js";
+import stepGuard from "./step-guard.js";
 
-export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, creatureStrike, playerStrike, itemUse, itemGrants, notes, heal, today, eraEnded, firstFinder, itemNames, itemSpells, itemPass, privateCard, visits, newsletter]);
+export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, creatureStrike, playerStrike, itemUse, itemGrants, notes, heal, today, eraEnded, firstFinder, itemNames, itemSpells, itemPass, privateCard, visits, newsletter, tileHills, stepGuard]);
 
 /** @rule 101 */
 const merge = (pick) => Object.assign({}, ...CAPABILITIES.map(pick));

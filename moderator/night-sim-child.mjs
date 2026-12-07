@@ -65,6 +65,7 @@ try {
       // n is the night being simulated, the same number the context carries: nightBoardStatements gives both the day that is ending (the game's day moves on only
       // when the next day opens), so a death or a spell of this night is dated as the real night dates it.
       const board = bn.createBoard({ n: day, tiles, catalog, nextId, structures: state.structures, granted: state.granted ?? [], maxHearts: settings["hearts.start"] ?? 3, spells: state.spells ?? [],
+        stepGuard: rules.implementers("stepAllowed").length ? (c, to, snap) => { const sctx = night({ ...base, ...snap }); const cr = sctx.creatures.find((k) => k.id === c.id); return cr ? rules.stepAllowed(sctx, cr, to) : null; } : null,
         players: players(), creatures: state.creatures.map((c) => ({ restsNight: null, ...c })) });
       const seen = new Map(), wrote = new Map();   // per rule: the effects it returned, and how many records the board wrote for them (ops)
       let current = null;
