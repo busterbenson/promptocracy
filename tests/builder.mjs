@@ -270,12 +270,19 @@ try {
     d1(state, `INSERT INTO proposals (id, game_id, number, player_id, day_proposed, day_ballot, kind, scope, target, words, title, draft_head, before_text, after_text, drafted_by, base_sha, mark, status, needed, electorate, created_at, confirmed_at)
       VALUES ('cat-r1', '${o.gid}', 900, '${o.id.Ana}', 2, 3, 'amend', 'rule', '401', 'w', 'Change 401', 'Change 401', 'b', 'a', 'model', 's', 'majority', 'on_ballot', 2, 3, 'x', 'x')`);
     d1(state, names.map((n) => `INSERT INTO votes (game_id, proposal_id, player_id, day, vote, cast_at, updated_at) VALUES ('${o.gid}', 'cat-r1', '${o.id[n]}', 3, 'yes', 'x', 'x')`).join("; "));
+    // Ana's waiting W3 (5): she has 0 at the count; her rule change gives her 10 when it goes live
+    d1(state, `UPDATE players SET score = 0 WHERE id = '${o.id.Ana}'`);
+    C.seed(3, "Ana", "Ready", { price: 5, cols: { decided_at: "2026-11-02T00:00:00.000Z" } });
     const cd2 = await C.midnight();
     const job = (await C.mod("GET", "pending")).data.job;
     check("with a rule change: processing, the job lists it, and has no builds; the paid tickets stay Approved", cd2.status === "processing" && J(job?.passed?.map((p) => p.number)) === "[900]" && !("builds" in (job ?? {})) && C.tk(1).state === "Approved" && C.tk(2).state === "Approved", J([cd2, job]));
     const withBuild = await C.mod("POST", "days/3/claim", { sha: SHA("9"), outcomes: [{ number: 900, seq: 1, applied: true, commit: SHA("9") }], builds: [{ ticket: "W2", outcome: "built", commit: SHA("9") }] });
     const plain = await C.mod("POST", "days/3/claim", { sha: SHA("9"), outcomes: [{ number: 900, seq: 1, applied: true, commit: SHA("9") }] });
     check("a claim naming a build is refused (400); the same claim without it is taken as before", withBuild.status === 400 && plain.status === 200 && C.day(3).status === "deploying", J([withBuild, plain]));
+    check("(W3 waits through the count: Ana has 0)", C.tk(3).state === "Ready" && C.tk(3).paid_at === null, J(C.tk(3)));
+    dev("bundle_sha:catalogued", SHA("9"));
+    await cron();
+    check("live: Ana's +10 pays W3 the same night, and with no 803.2 it stays Approved (in the queue); the night ends with no second round", C.tk(3).state === "Approved" && C.tk(3).paid === 5 && C.tk(3).queue_pos > 0 && C.day(3).status === "done" && C.game().day === 4, J([C.tk(3), C.day(3)]));
   }
 } catch (e) {
   fail++; console.log("  FAIL  harness:", e?.stack || e);
