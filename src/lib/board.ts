@@ -8,8 +8,8 @@ import { Env, nowIso } from "./util";
 
 // The statement that charts one tile: a row (blank, or a catalog tile entry), inserted only if absent.
 /** @rule 501, 701.1 */
-export function chartTile(env: Env, gameId: string, x: number, y: number, z = 0, now = nowIso(), entry: string | null = null) {
-  return env.DB.prepare("INSERT OR IGNORE INTO tiles (game_id, x, y, z, charted_at, entry_id) VALUES (?, ?, ?, ?, ?, ?)").bind(gameId, x, y, z, now, entry);
+export function chartTile(env: Env, gameId: string, x: number, y: number, z = 0, now = nowIso(), entry: string | null = null, hills: number | null = null) {
+  return env.DB.prepare("INSERT OR IGNORE INTO tiles (game_id, x, y, z, charted_at, entry_id, hills) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(gameId, x, y, z, now, entry, hills);
 }
 
 const BATCH = 80; // statements per D1 batch
@@ -30,10 +30,10 @@ export async function ensureTiles(env: Env, game: { id: string; settings: string
   await chartAll(env, game.id, islandCoords(width, height));
 }
 
-export type TileRow = { x: number; y: number; z: number; entry: string | null };
+export type TileRow = { x: number; y: number; z: number; entry: string | null; hills: number | null };
 
 /** @rule 501, 701.1 */
 export async function loadTiles(env: Env, gameId: string): Promise<TileRow[]> {
-  const r = await env.DB.prepare("SELECT x, y, z, entry_id AS entry FROM tiles WHERE game_id = ? ORDER BY z, x, y").bind(gameId).all();
+  const r = await env.DB.prepare("SELECT x, y, z, entry_id AS entry, hills FROM tiles WHERE game_id = ? ORDER BY z, x, y").bind(gameId).all();
   return r.results as TileRow[];
 }

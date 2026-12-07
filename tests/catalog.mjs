@@ -174,6 +174,24 @@ fixed("a rule that reads attr() with a key no rule defines fails the build", (d)
   put(d, "rules/602.ts", `import { attr, defineRule } from "promptocracy/engine";\nexport default defineRule({ rule: 602,\n  /** @rule 602.1 */\n  actionAllowed(ctx, actor) {\n    return attr(actor, "speed") ? null : null;\n  },\n});\n`);
   put(d, "game.json", J({ engine: 1, modules: [107, 202, 504, 505, 602] }));
 }, /catalog claims failed[^]*attr\(\.\.\., "speed"\) reads an attribute no rule defines/);
+// P75 (night 13, 2026-12-07): rule 524's code read a structure's size with attr(), no rule defined size (704 only requires it), and an untagged helper sat in the same
+// file. The checks ran one after the other and named one at a time, so two fix attempts alternated between them and the proposal was never applied.
+const SIZE_RULES = "\n## 500. The board\n\n### 531 Structures [m]\n**531.1** Structures appear.\n\n## 700. Making things\n\n### 704 What each kind needs [m]\n**704.1** A structure needs a size in tiles.\n";
+const sizeReader = (extra = "", tagged = true) => `import { attr, defineRule } from "promptocracy/engine";\n${extra}${tagged ? "/** @rule 531.1 */\n" : ""}const footprint = (entry) => attr(entry, "size");\nexport default defineRule({ rule: 531,\n  /** @rule 531.1 */\n  night(ctx) {\n    return ctx.catalog.map((e) => footprint(e)).length ? [] : [];\n  },\n});\n`;
+const putSizeGame = (d, mod) => { put(d, "RULES.md", readFileSync(pjoin(FIX, "RULES.md"), "utf8") + SIZE_RULES); put(d, "rules/531.ts", mod); put(d, "rules/704.ts", readFileSync(pjoin(ROOT, "templates/rules/704.ts"), "utf8")); put(d, "game.json", J({ engine: 1, modules: [107, 202, 504, 505, 531, 704] })); };
+fixed("a rule that reads a structure's size with no rule defining it is refused with the line that defines it, typed as rule 704 requires it", (d) => putSizeGame(d, sizeReader()),
+  /catalog claims failed[^]*attr\(\.\.\., "size"\) reads an attribute no rule defines \(703\.1\)[^]*export const attributes = \[\{ key: "size", type: "size", kinds: \["structure"\]/);
+fixed("a rule with an untagged helper AND a read of an undefined attribute is refused for both at once, so a fix cannot repair one and break the other", (d) => putSizeGame(d, sizeReader("", false)),
+  /rule claims failed:[^]*footprint has no @rule tag[^]*catalog claims failed:[^]*attr\(\.\.\., "size"\) reads an attribute no rule defines/);
+fixed("an undefined key read at many places is explained once, so the refusal stays short enough for a fix attempt to read whole", (d) => putSizeGame(d, sizeReader("const again = (e) => attr(e, \"size\");\nconst third = (e) => attr(e, \"size\");\n")),
+  /^(?![^]*export const attributes[^]*export const attributes)[^]*reads an attribute no rule defines[^]*reads an attribute no rule defines[^]*reads an attribute no rule defines/);
+fixed("the line that defines a key comes with its LAST read, the end of the refusal, which is what a fix attempt and a one-line reason read", (d) => putSizeGame(d, sizeReader("/** @rule 531.1 */\nconst again = (e) => attr(e, \"size\");\n/** @rule 531.1 */\nconst third = (e) => attr(e, \"size\");\n")),
+  /size"\) reads an attribute no rule defines \(703\.1\)\n[^]*size"\) reads an attribute no rule defines \(703\.1\)\n[^]*size"\) reads an attribute no rule defines \(703\.1\); no rule defines it yet/);
+check("the rule that defines size, with its helper tagged, bundles: the same code passes once it does what the refusal says", (() => {
+  const out = pjoin(work, "out-size");
+  const e = bundle({ BUNDLE_OUT: out, GAMES_SOURCE: tree((d) => putSizeGame(d, sizeReader('export const attributes = [{ key: "size", type: "size", kinds: ["structure"], meaning: "How many tiles a structure covers." }];\n'))) });
+  return e === null;
+})(), "defining size passes");
 fixed("a module whose attributes cannot be plain data (a circular one) fails the build with that reason", (d) => {
   put(d, "RULES.md", readFileSync(pjoin(FIX, "RULES.md"), "utf8") + "\n## 600. Hearts\n\n### 602 Speed [m]\n**602.1** x\n");
   put(d, "rules/602.ts", `import { defineRule } from "promptocracy/engine";\nconst loop: any = { key: "speed", type: "number", kinds: ["creature"] };\nloop.self2 = loop;\nexport const attributes = [loop];\nexport default defineRule({ rule: 602 });\n`);
