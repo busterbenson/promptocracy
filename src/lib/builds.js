@@ -23,7 +23,8 @@ export const LIMITS = { reason: 400, note: 200, made: 24 };
 /**
  * A night's second round (the builds of what its payments paid after the points, payAfterPoints in src/lib/day.ts) starts only with at least this many
  * minutes left before the 3:00 am deadline (rule 107.6): the moderator stops claiming 5 minutes before it (CLAIM_MARGIN_MIN in moderator/process-day.mjs) and a
- * build needs the rest. With less, what was paid stays Approved and goes Building at the next count, so no ticket is reported "not built" without a try.
+ * build needs the rest (a build that needs longer is no_time, retried the next night, not a failure: 803.4). With less, what was paid stays Approved and goes
+ * Building at the next count.
  * @rule 107.6, 803.2
  */
 export const SECOND_ROUND_MIN = 15;
