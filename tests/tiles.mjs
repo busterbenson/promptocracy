@@ -43,6 +43,7 @@ function world() {
   db.exec("PRAGMA foreign_keys = OFF; CREATE TABLE games (id TEXT PRIMARY KEY);");
   db.exec(readFileSync(pjoin(ROOT, "migrations/0002_island_board.sql"), "utf8").match(/CREATE TABLE tiles \([\s\S]*?\n\);/)[0]);   // the real tiles table
   db.exec(readFileSync(pjoin(ROOT, "migrations/0026_tile_entries.sql"), "utf8"));
+  db.exec(readFileSync(pjoin(ROOT, "migrations/0041_tile_hills.sql"), "utf8"));   // tiles.hills (W23): the chart insert names the column
   const stmt = (sql, a = []) => ({ sql, a, run: () => db.prepare(sql).run(...a), all: async () => ({ results: db.prepare(sql).all(...a) }), first: async () => db.prepare(sql).get(...a) });
   const env = { DB: { prepare: (sql) => ({ bind: (...a) => stmt(sql, a), ...stmt(sql) }), batch: async (list) => { for (const s of list) s.run(); } } };
   const tiles = () => db.prepare("SELECT x, y, z, entry_id FROM tiles ORDER BY x, y, z").all().map((t) => ({ ...t }));
