@@ -23,6 +23,7 @@ import { grantStatements } from "../lib/items";
 import { effectLabel, itemLabel, loadSpellbook } from "../lib/spellbook";
 import { eatStatements, hurtStatements } from "../lib/creature-items";
 import { parseLabel, tileLabel } from "../lib/geometry.js";
+import { joinedDayOf } from "./capabilities/join-day.js";
 import { APPLIED_EFFECTS, NO_RULE_GIVES, RuleError, assembleRules, makeContext, makeTiles, rngFor } from "./hooks.js";
 
 export { RuleError, NO_RULE_GIVES };
@@ -59,15 +60,21 @@ export function rulesFor(game: { slug: string }) {
   return r;
 }
 
-type PlayerRow = { id: string; color: string; score: number; x: number; y: number; z: number; hearts?: number; dead_day?: number | null; ghost_day?: number | null };
+type PlayerRow = { id: string; color: string; score: number; x: number; y: number; z: number; hearts?: number; dead_day?: number | null; ghost_day?: number | null; joined_at?: string | null };
+type DayStarts = { n: number; starts_at: string }[]; // the game's days, oldest first (rule 512.4; capability `join-day`)
 type Held = Record<string, Record<string, number>>; // player id -> entry id -> how many (rule 704.1)
 type Acquired = Record<string, Record<string, number[]>>; // player id -> entry id -> the day each held unit was acquired, oldest first (rule 704.1; capability `item-use`)
 export { NO_RULE_USES };
 /** A player's state (rule 603.1): living, dead, or a Ghost (603.3). @rule 603.1, 603.3 */
 export const stateOf = (p: { dead_day?: number | null; ghost_day?: number | null }): "living" | "dead" | "ghost" => (p.dead_day == null ? "living" : p.ghost_day != null ? "ghost" : "dead");
 /** @rule 102, 603.1 */
-const playersOf = (rows: PlayerRow[], held: Held = {}, acquired: Acquired = {}) => rows.map((p) => ({ ref: p.id, color: p.color, score: p.score, x: p.x, y: p.y, z: p.z, hearts: p.hearts ?? 3, state: stateOf(p), deadDay: p.dead_day ?? null, items: held[p.id] ?? {}, acquired: acquired[p.id] ?? {} }));
-const PLAYER_COLS = "id, color, score, x, y, z, hearts, dead_day, ghost_day";
+const playersOf = (rows: PlayerRow[], held: Held = {}, acquired: Acquired = {}, days?: DayStarts) => rows.map((p) => ({ ref: p.id, color: p.color, score: p.score, x: p.x, y: p.y, z: p.z, hearts: p.hearts ?? 3, state: stateOf(p), deadDay: p.dead_day ?? null, items: held[p.id] ?? {}, acquired: acquired[p.id] ?? {}, joinedDay: days ? joinedDayOf(p.joined_at, days) : null }));
+const PLAYER_COLS = "id, color, score, x, y, z, hearts, dead_day, ghost_day, joined_at";
+
+/** The game's days with their start times, oldest first (capability `join-day`). @rule 102.3 */
+export async function loadDayStarts(env: Env, gameId: string): Promise<DayStarts> {
+  return (await env.DB.prepare("SELECT n, starts_at FROM days WHERE game_id = ? ORDER BY n").bind(gameId).all()).results as DayStarts;
+}
 
 /** The items each player holds (rule 704.1). @rule 704.1 */
 export async function loadHeld(env: Env, gameId: string): Promise<Held> {
@@ -256,8 +263,9 @@ export async function boardContext(env: Env, game: any, today?: Today) {
     usesVisits(game) ? loadVisits(env, game.id) : Promise.resolve([]),
   ]);
   const acquired = await loadAcquired(env, game.id, held);
+  const dayStarts = await loadDayStarts(env, game.id);
   return makeContext({
-    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, acquired), leftToday, today: daily, visits, ...book,
+    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, acquired, dayStarts), leftToday, today: daily, visits, ...book,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: rngOf(env, game, "board"), biteRules: biteRulesOf(game),
   });
@@ -702,7 +710,7 @@ export async function chooseSpawn(env: Env, game: any) {
 async function nightContext(env: Env, game: any, nowMs: number) {
   const pieces = await env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all();
   const held = await loadHeld(env, game.id);
-  return makeContext({ day: game.day || null, now: nowIso(nowMs), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, await loadAcquired(env, game.id, held)),
+  return makeContext({ day: game.day || null, now: nowIso(nowMs), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, await loadAcquired(env, game.id, held), await loadDayStarts(env, game.id)),
     creatures: creaturesOf(await loadCreatures(env, game.id), game.day || null, await loadCreatureHeld(env, game.id)), structures: structuresOf(await loadStructures(env, game.id)),
     catalog: await catalogWithRequesters(env, game), biteRules: biteRulesOf(game) });
 }
