@@ -54,6 +54,7 @@ with sync_playwright() as p:
     page.evaluate("""() => { const r = document.querySelector('.panelcard .pc-rules'); r.innerHTML = '<span class="pc-l">Moon rules</span>' + Array.from({length: 20}, (_, i) => `<button type="button" class="rpill">${200 + i}</button>`).join(''); }""")
     cb2 = card.bounding_box()
     check("with 20 moon rules the card is at most 40 percent of the board's height and does not push the page sideways", cb2["height"] <= bw["height"] * 0.4 and page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"{cb2} {bw}")
+    check("the 20 pills scroll sideways inside the card (the row scrolls, the card stays at most 260 px wide)", page.evaluate("(() => { const r = document.querySelector('.panelcard .pc-rules'); return r.scrollWidth > r.clientWidth; })()") and cb2["width"] <= 261, f"{cb2}")
     shot(page, "day-info-card-20-rules")
     page.reload(wait_until="domcontentloaded"); page.wait_for_selector("#panel-card .panelcard"); page.wait_for_timeout(500)
 
