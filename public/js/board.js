@@ -15,7 +15,7 @@
 //   b.recenter(meKey)         back to the whole island, or onto the viewer's piece
 import { insideOf, occupantsOf } from "/js/inside.js";
 import { drawOrder } from "/js/depth.js";
-import { HW, HH, DEPTH, ensureDefs, pieceSVG, creatureSVG, creatureArtSVG, structureArtSVG, structureArt, structureMarkerSVG, structureMarker, creatureZ, creatureArtTop, cutBoardArt } from "/js/pieces.js";
+import { HW, HH, DEPTH, ensureDefs, pieceSVG, pieceMarksSVG, creatureSVG, creatureArtSVG, structureArtSVG, structureArt, structureMarkerSVG, structureMarker, creatureZ, creatureArtTop, cutBoardArt } from "/js/pieces.js";
 
 export const LONG_PRESS_MS = 500;
 const f1 = (n) => n.toFixed(1);
@@ -124,7 +124,7 @@ export function sceneSVG(board, { sel = null, me = null, id = "b", showFog = tru
       s += `<g class="structure-art" data-structure="${o.id}" transform="translate(${f1(at[0])},${f1(at[1])})">${structureArtSVG(o) || structureMarkerSVG(o)}</g>`;
     } else if (p) {
       const at = P(p.at.x + .5, p.at.y + .5);
-      s += `<g class="piece" data-piece="${esc(p.color.key)}" transform="translate(${f1(at[0])},${f1(at[1])})">${pieceSVG({ shape: p.shape, color: p.color, mirrored: !!p.mirrored, state: p.state, part: "art" })}</g>`;
+      s += `<g class="piece" data-piece="${esc(p.color.key)}" transform="translate(${f1(at[0])},${f1(at[1])})">${pieceSVG({ shape: p.shape, color: p.color, mirrored: !!p.mirrored, state: p.state, part: "art" })}${pieceMarksSVG(p)}</g>`;
     } else {
       const at = P(c.at.x + .5, c.at.y + .5);
       const art = creatureArtSVG(c, { part: "art" }) || creatureSVG(c, { part: "art" }) || `<circle cy="-13" r="11" class="cring"/><text y="-8.5" text-anchor="middle" class="cletter">${esc(String(c.entry || c.kind || "C").charAt(0))}</text>`;

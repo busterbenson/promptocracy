@@ -162,6 +162,7 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 .smark-letter{font-family:var(--font-display);font-weight:var(--display-weight);fill:var(--ink-muted)}
 .cring{fill:var(--land);stroke:#b3261e;stroke-width:2.2}
 .cletter{font-size:12px;font-weight:700;fill:var(--ink)}
+.mark-ring{fill:var(--land);stroke:var(--ink-muted);stroke-width:1}.mark-letter{font-weight:700;fill:var(--ink)}
 .czz{font-size:10px;font-weight:700;fill:var(--ink-muted)}
 .hts{display:inline-flex;gap:2px;vertical-align:-1px}
 .ht{width:10px;height:9px;fill:var(--accent)}
