@@ -387,7 +387,7 @@ check("hookClaimProblems: every hook the LOADED module has must be a tagged func
 }
 
 console.log("how rules share a hook");
-check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","strikeCreature":"veto","strikePlayer":"veto","structureAction":"veto","structureVerbs":"sequence","useItem":"veto","onJoin":"sequence","postNote":"veto","nameItem":"veto","writeSpell":"veto"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
+check("every wired hook declares one combine mode: veto (can-I), sequence (effects), decide (one handler)", J(Object.fromEntries(Object.entries(HOOKS).filter(([, h]) => h.wired).map(([k, h]) => [k, h.mode]))) === '{"actionAllowed":"veto","afterAction":"sequence","spawnTile":"decide","applyOrder":"decide","onEnacted":"sequence","dayEnd":"sequence","championChange":"veto","giveHeart":"veto","giveItem":"veto","actionType":"sequence","applyAction":"sequence","night":"sequence","ending":"decide","placement":"decide","creatureDrawing":"decide","biteAllowed":"veto","giveCreature":"veto","strikeCreature":"veto","strikePlayer":"veto","structureAction":"veto","structureVerbs":"sequence","useItem":"veto","onJoin":"sequence","postNote":"veto","nameItem":"veto","writeSpell":"veto","stepAllowed":"veto","sitePanels":"sequence","moonCondition":"sequence","avatarMarks":"sequence"}' && Object.values(HOOKS).every((h) => ["veto", "sequence", "decide"].includes(h.mode)));
 check("championChange (402.4): a game with no module for it has no Champion's change (a refusal); with one it is allowed; any module may refuse, with its rule named; a bad answer is a RuleError", (() => {
   const none = assembleRules([one, order]).championChange(ctx, A);
   const yes = assembleRules([one, order, m(402, { championChange: () => null })]).championChange(ctx, A);
@@ -733,6 +733,28 @@ console.log("built entries are placed, structures, a creature's drawing, protect
   check("creatureDrawing (decide, optional): undefined = its own; the lowest rule number that answers wins; a non-string answer is a RuleError",
     rs().creatureDrawing(c0, { id: 1, entry: "C2" }) === undefined && rs(mk(630, { creatureDrawing: () => "C9" }), mk(620, { creatureDrawing: () => "C8" })).creatureDrawing(c0, { id: 1, entry: "C2" }) === "C8"
     && rs(mk(620, { creatureDrawing: () => undefined }), mk(630, { creatureDrawing: () => "C9" })).creatureDrawing(c0, { id: 1, entry: "C2" }) === "C9" && throws(() => rs(mk(610, { creatureDrawing: () => 5 })).creatureDrawing(c0, { id: 1, entry: "C2" })) instanceof RuleError);
+  {
+    // avatarMarks (capability avatar-marks, rule 701.1): every rule's answers joined in rule order, repeats dropped, at most 3, and anything unusable reported, never thrown
+    const mcat = [{ id: "I1", kind: "item", name: "Flower", attrs: {} }, { id: "I2", kind: "item", name: "Pebble", attrs: {} }, { id: "I3", kind: "item", name: "Gold", attrs: {} }, { id: "I4", kind: "item", name: "Fur", attrs: {} }, { id: "C1", kind: "creature", name: "Blob", attrs: {} }];
+    const mctx = makeContext({ now: "t", settings: DEFAULT_SETTINGS, tiles: grid, catalog: mcat, rng: seededRng("p"), players: [{ ref: "a", x: 0, y: 0 }] });
+    const pl = mctx.players[0];
+    const ask = (...mods) => rs(...mods).avatarMarks(mctx, pl);
+    const none = ask();
+    const joined = ask(mk(630, { avatarMarks: () => ["I2", "I1"] }), mk(620, { avatarMarks: () => ["I1"] }));
+    const capped = ask(mk(620, { avatarMarks: () => ["I1", "I2", "I3", "I4"] }));
+    const silent = ask(mk(620, { avatarMarks: () => undefined }), mk(630, { avatarMarks: () => null }));
+    const threw = ask(mk(620, { avatarMarks: () => { throw new Error("boom"); } }), mk(630, { avatarMarks: () => ["I1"] }));
+    const notList = ask(mk(620, { avatarMarks: () => "I1" }), mk(630, { avatarMarks: () => ["I2"] }));
+    const notItem = ask(mk(620, { avatarMarks: () => ["C1", "I9", "I1"] }));
+    check("avatarMarks: no module = no marks and no problems; every rule's answers are joined in rule order with repeats dropped; undefined and null say nothing",
+      J(none) === J({ marks: [], problems: [] }) && J(joined.marks) === J(["I1", "I2"]) && joined.problems.length === 0 && J(silent) === J({ marks: [], problems: [] }), J([none, joined, silent]));
+    check("avatarMarks: at most 3 are kept, the first ones in rule order", J(capped.marks) === J(["I1", "I2", "I3"]), J(capped));
+    check("avatarMarks: a rule that throws, or answers something that is not a list, is reported with its rule number and the other rules still count; a name that is not an item of the catalog is dropped alone",
+      J(threw.marks) === J(["I1"]) && threw.problems.length === 1 && threw.problems[0].rule === 620 && /boom/.test(threw.problems[0].message)
+      && J(notList.marks) === J(["I2"]) && notList.problems.length === 1 && notList.problems[0].rule === 620 && /list/.test(notList.problems[0].message)
+      && J(notItem.marks) === J(["I1"]) && notItem.problems.length === 2 && notItem.problems.every((x) => x.rule === 620), J([threw, notList, notItem]));
+    check("avatarMarks is a wired sequence hook and a module that defines it is accepted", HOOKS.avatarMarks.wired && HOOKS.avatarMarks.mode === "sequence" && rs(mk(630, { avatarMarks: () => [] })).implementers("avatarMarks").join() === "630");
+  }
   const players = [{ ref: "a", x: 0, y: 0 }, { ref: "b", x: 3, y: 3 }];
   const refuseA = mk(608, { biteAllowed: (c, cr, pl) => (pl.ref === "a" ? refuse("a is safe (608)") : null) });
   const cx = (mods) => makeCtx({ players, creatures: [{ id: 1, entry: "C2", x: 1, y: 1 }], catalog: cat, modules: mods });
@@ -1106,6 +1128,39 @@ console.log("heal, today (rules 601.1, 601.4, 609.2; capabilities heal, today)")
   for (const f of ["RULES.md", "settings.json"]) cpSync(pjoin(ROOT, "tests/fixtures/games/granted", f), pjoin(none, f));
   const g0 = await loadGame(pathToFileURL(pjoin(none, "rules/x.test.ts")).href);
   check("loadGame returns the game's catalog.json entries (and [] for a game with none)", Array.isArray(g.catalog) && g.catalog.length > 0 && g.catalog.every((e) => typeof e.id === "string") && Array.isArray(g0.catalog) && g0.catalog.length === 0 && g.rulesMd.length > 0);
+}
+
+{
+  // Site panels (rule 702.1; capability site-panels): a rule turns on a panel of the site, guarded; the Era record (capability era); the rules that make the moon a condition.
+  const mk = (rule, hooks) => defineRule({ rule, ...hooks });
+  const rs = (...mods) => assembleRules([one, order, ...mods]);
+  const feat = [{ id: "F1", kind: "feature", name: "Day Info Card", madeBy: "W22", attrs: {} }, { id: "I1", kind: "item", name: "Flower", attrs: {} }];
+  const ctx = (o = {}) => makeContext({ now: "t", settings: DEFAULT_SETTINGS, catalog: feat, day: 5, tiles: makeTiles([]), rng: seededRng("p"), ...o });
+  const card = (o = {}) => ({ panel: "day-info-card", entry: "F1", emoji: "🌕", era: 2, day: 5, rules: [712], ...o });
+  const ask = (mods, c = ctx()) => rs(...mods).sitePanels(c, { ref: "a" });
+  check("sitePanels: no module answers an empty list; a rule's panel comes back cleaned, with the number of the rule that turned it on; a field the panel does not have is dropped",
+    ask([]).panels.length === 0 && J(ask([mk(711, { sitePanels: () => [{ ...card(), secret: "x" }] })]).panels) === J([{ panel: "day-info-card", entry: "F1", emoji: "🌕", era: 2, day: 5, rules: [712], rule: 711 }]));
+  check("sitePanels: one panel of a kind, the lowest rule number's; undefined and null say nothing",
+    J(ask([mk(720, { sitePanels: () => [card({ emoji: "🌑" })] }), mk(711, { sitePanels: () => [card()] }), mk(730, { sitePanels: () => undefined }), mk(740, { sitePanels: () => null })]).panels.map((p) => [p.rule, p.emoji])) === J([[711, "🌕"]]));
+  const refused = (hook) => { const r = ask([mk(711, { sitePanels: hook })]); return r.panels.length === 0 && r.problems.length === 1 && r.problems[0].rule === 711 ? r.problems[0].message : null; };
+  check("sitePanels: a panel the site can't draw, an entry that is not a feature, an entry not in the catalog, a bad emoji, Era, day or rule list is refused with the rule's number and never thrown",
+    /has no panel called/.test(refused(() => [{ panel: "sparkles", entry: "F1" }])) && /not a feature/.test(refused(() => [card({ entry: "I1" })])) && /not a feature/.test(refused(() => [card({ entry: "F9" })]))
+    && /emoji/.test(refused(() => [card({ emoji: "" })])) && /emoji/.test(refused(() => [card({ emoji: "123456789" })])) && /Era number/.test(refused(() => [card({ era: 0 })])) && /day number/.test(refused(() => [card({ day: -1 })]))
+    && /rule numbers/.test(refused(() => [card({ rules: [5] })])) && /rule numbers/.test(refused(() => [card({ rules: Array.from({ length: 21 }, (_, i) => 100 + i) })])) && /must be an object/.test(refused(() => ["x"])));
+  check("sitePanels: a handler that throws, or answers something that is not a list, is a problem naming its rule; the other rules' panels still come",
+    (() => { const r = ask([mk(711, { sitePanels: () => { throw new Error("boom"); } }), mk(712, { sitePanels: () => ({}) }), mk(713, { sitePanels: () => [card()] })]);
+      return r.panels.length === 1 && r.panels[0].rule === 713 && r.problems.map((x) => x.rule).join() === "711,712" && /boom/.test(r.problems[0].message) && /list of panels/.test(r.problems[1].message); })());
+  check("sitePanels: a panel with a throwing getter costs only itself; the same rule's other panel and every other rule's panels still come (a list with a hole is a problem too)",
+    (() => { const bad = card(); Object.defineProperty(bad, "panel", { get() { throw new Error("getter"); } }); const r = ask([mk(711, { sitePanels: () => [bad, card()] }), mk(712, { sitePanels: () => [{ panel: "day-info-card", entry: "F1", emoji: "x", era: null, day: null }] })]);
+      return r.panels.length === 1 && r.panels[0].rule === 711 && r.problems.length === 1 && /getter/.test(r.problems[0].message) && ask([mk(711, { sitePanels: () => [, card()] })]).problems.length === 1; })());
+  check("moonRules: the rules that answer moonCondition, in rule order, true or false; undefined and null are not moon rules; a rule that throws or answers a non-boolean is a problem and left out",
+    (() => { const r = rs(mk(740, { moonCondition: () => true }), mk(720, { moonCondition: () => false }), mk(730, { moonCondition: () => undefined }), mk(750, { moonCondition: () => { throw new Error("no moon"); } }), mk(760, { moonCondition: () => "yes" })).moonRules(ctx());
+      return J(r.rules) === J([{ rule: 720, active: false }, { rule: 740, active: true }]) && r.problems.map((x) => x.rule).join() === "750,760"; })());
+  check("sitePanels hands the hook {moonRules} (frozen, with who is active) so a rule can list the rules active because of the moon",
+    (() => { let seen; ask([mk(711, { moonCondition: () => true }), mk(712, { moonCondition: () => false }), mk(713, { sitePanels: (c, v, info) => { seen = [v, info, Object.isFrozen(info.moonRules)]; return []; } })]); return J(seen[0]) === J({ ref: "a" }) && J(seen[1]) === J({ moonRules: [{ rule: 711, active: true }, { rule: 712, active: false }] }) && seen[2]; })());
+  check("both hooks are wired and each module's other handlers are untouched", HOOKS.sitePanels.wired && HOOKS.moonCondition.wired && HOOKS.sitePanels.mode === "sequence");
+  check("ctx.era is the Era in play, frozen, null when none; a missing field reads as null", J(ctx().era) === "null" && J(ctx({ era: { era: 2, name: "Dawn", champion: "a", startedDay: 3 } }).era) === J({ era: 2, name: "Dawn", champion: "a", startedDay: 3 })
+    && J(ctx({ era: { era: 1 } }).era) === J({ era: 1, name: null, champion: null, startedDay: null }) && Object.isFrozen(ctx({ era: { era: 1 } }).era));
 }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

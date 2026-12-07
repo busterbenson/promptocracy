@@ -1,0 +1,13 @@
+[
+ {
+  "id": "I2",
+  "name": "Flower",
+  "kind": "item",
+  "attrs": {
+   "acquired": "708"
+  },
+  "flavor": {},
+  "madeBy": "W4",
+  "day": 0
+ }
+]

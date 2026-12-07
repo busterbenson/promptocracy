@@ -48,7 +48,7 @@ try {
   const clone = (p) => ({ ...p, items: { ...(p.items ?? {}) } });
   /** The board context, as boardContext makes it; `o` changes the players, the creatures, the day's record or the turn for one trial. */
   const boardCtx = (o = {}) => hooks.makeContext(pick(BOARD_KEYS, { day, now, settings, players: (o.players ?? state.players).map(clone), leftToday: o.leftToday ?? left0, today: o.today ?? today0,
-    visits: state.visits ?? [], firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {}, spells: state.spells ?? [], creatures: o.creatures ?? state.creatures, structures: state.structures, catalog, tiles, turn: o.turn ?? turn0,
+    era: state.era ?? null, visits: state.visits ?? [], firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {}, spells: state.spells ?? [], creatures: o.creatures ?? state.creatures, structures: state.structures, catalog, tiles, turn: o.turn ?? turn0,
     rng: hooks.seededRng("actions"), biteRules: modules }));
   /** The light context, as lightContext makes it: no board, and only the acting player. */
   const lightCtx = (me, turn = turn0) => hooks.makeContext(pick(LIGHT_KEYS, { day, now, settings, turn, players: me ? [clone(me)] : [], catalog }));
