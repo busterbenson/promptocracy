@@ -624,6 +624,8 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   // the same batch makes, less what an earlier effect in the list took, so two eats of one Flower, or a hurt past 0, are refused rather than dropped.
   const ate = new Map<string, number>(), hearts = new Map<number, number | null>(), removedNow = new Set<number>(), healed = new Map<string, number>(), hurtNow = new Map<string, number>();
   const creatureCatalog = catalogOf(game);
+  // The tiles this action's chart effects name: where each one's statement sits in `stmts` and the chart that decides it so far (the later rule's, see the chart branch below).
+  const charted = new Map<string, { at: number; t: any }>();
   for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
     if (e.type === "eat" || e.type === "hurt") {
@@ -711,9 +713,15 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
     for (const t of e.tiles) {
       // A tile entry must be one of the catalog's tile entries (rule 701.1): the rule picked it from ctx.catalog, so a mismatch is the rule's bug.
       if (t.entry != null && !tileEntries.has(t.entry)) throw new RuleError(0, "afterAction", new Error(`chart names ${t.entry}, which is not a tile entry of the catalog`));
-      stmts.push(chartTile(env, game.id, t.x, t.y, t.z, now, t.entry ?? null, t.hills ?? null));
+      // Several rules may chart the same tile in ONE action (504.3 picks it, a later rule adjusts the pick, 522, 524): the effects arrive in rule order, and the LATER chart decides the tile, entry and hills, before anything is
+      // written. A chart that names neither (a bare "chart this tile") decides nothing and leaves the earlier pick. The statement stays where the tile was first charted; only what it writes changes.
+      // A tile charted before this action is never charted again either way: the insert itself ignores it (chartTile), which is why the merge happens here and the SQL is not a REPLACE.
+      const key = `${t.x},${t.y},${t.z ?? 0}`, seen = charted.get(key);
+      if (!seen) { charted.set(key, { at: stmts.length, t }); stmts.push(null); }
+      else if (t.entry != null || t.hills != null) seen.t = t;
     }
   }
+  for (const { at, t } of charted.values()) stmts[at] = chartTile(env, game.id, t.x, t.y, t.z, now, t.entry ?? null, t.hills ?? null);
   return stmts;
 }
 
