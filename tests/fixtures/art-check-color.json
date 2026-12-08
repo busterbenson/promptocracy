@@ -1,0 +1,408 @@
+{
+ "note": "The colour look (colorQuestion): Rickshaw W28's colour tiles T6-T21, 12-08. Wrong: the first pass, drawn from the name alone (Buff Grass was bright green). Right: the redraws with the colour told, as published. human: P = the entry's colour is the main colour of the whole surface, F = it is not. Words are the tile's name; the writer's art prompt is not stored.",
+ "model": "claude-haiku-5-5",
+ "recorded": "2026-12-08",
+ "runs": 3,
+ "rows": [
+  {
+   "id": "bad-first-buff",
+   "hash": "9497dafaadc8",
+   "entry": "T21",
+   "kind": "tile",
+   "words": "Buff Grass",
+   "color": "buff",
+   "human": "F",
+   "note": "Buff Grass, first pass 12-08 (drawn from the name alone, 200 px crop of the contact sheet): bright green lawn, no buff anywhere",
+   "question_sha256": "97bf39e6acdc5d328aa421b14d1e0c35ab7ab6ee4a2454f7c1614d021e142649",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The ground is green grass throughout, not buff; buff is not the main colour anywhere in the square."
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is green grass throughout, not buff; buff is not the main colour anywhere in the square."
+    },
+    {
+     "answer": "no",
+     "reason": "The image shows green grass across the whole square, not a buff or tan main colour."
+    }
+   ]
+  },
+  {
+   "id": "bad-first-orchid",
+   "hash": "130931dae6f9",
+   "entry": "T12",
+   "kind": "tile",
+   "words": "Orchid Grass",
+   "color": "orchid",
+   "human": "F",
+   "note": "Orchid Grass, first pass 12-08 (drawn from the name alone, 200 px crop of the contact sheet): grey-green ground, one purple tuft and a few specks",
+   "question_sha256": "397988359748746f53024d74f799e31161e134c3d9bbad97b10668f5b9777c4a",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The ground is mostly grey-green with tan and brown blotches and scattered specks; orchid appears onl"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is mainly grey-green with tan blotches and scattered green and white specks; orchid appea"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is mainly grey-green with tan and brown blotches and scattered specks; orchid appears onl"
+    }
+   ]
+  },
+  {
+   "id": "bad-first-vermilion",
+   "hash": "9262d74fd07b",
+   "entry": "T13",
+   "kind": "tile",
+   "words": "Vermilion Grass",
+   "color": "vermilion",
+   "human": "F",
+   "note": "Vermilion Grass, first pass 12-08 (drawn from the name alone, 200 px crop of the contact sheet): tan ground, one red tuft",
+   "question_sha256": "59b32783bb11faf5a69b5eb1dfc48154b129d7e2b94cd74ee5c62f758271bd1a",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The ground is tan/brown with dark brown dots; vermilion appears only in the central grass tuft, so v"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is tan/brown with dark brown dots; vermilion appears only in the grass tuft in the center"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is tan/brown with dark brown dots; vermilion appears only in the small grass tuft in the "
+    }
+   ]
+  },
+  {
+   "id": "bad-first-sky",
+   "hash": "238cfcdb33df",
+   "entry": "T9",
+   "kind": "tile",
+   "words": "Sky Grass",
+   "color": "sky",
+   "human": "F",
+   "note": "Sky Grass, first pass 12-08 (drawn from the name alone, 200 px crop of the contact sheet): sage-green ground, no sky blue",
+   "question_sha256": "d4dd87aca56c509f1fd5618e07bc3aa9e41554b3a369e7933ea103605a219a65",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The ground is a muted green with scattered dark and light specks, not sky-coloured all over; the sky"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is a muted sage green with scattered dark and light specks and a spiky green plant, not a"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is a muted sage green with scattered small specks and a spiky green plant, not sky-colore"
+    }
+   ]
+  },
+  {
+   "id": "bad-first-chalk",
+   "hash": "6e9fdc3a0023",
+   "entry": "T19",
+   "kind": "tile",
+   "words": "Chalk Grass",
+   "color": "chalk",
+   "human": "F",
+   "note": "Chalk Grass, first pass 12-08 (drawn from the name alone, 200 px crop of the contact sheet): sage-green ground with pastel sprinkles, not chalk white",
+   "question_sha256": "f356ab45bd70acea80dc77fd7a930a7f0abcbc9248337cf33cf0b83455a851fb",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The ground is green, with only small scattered chalk-like colored dashes on top; chalk is not the ma"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is green, with only scattered thin pastel dashes of chalk-like colour on top, so chalk is"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is a green base color with scattered small pastel dashes on top; the green is not chalk, "
+    }
+   ]
+  },
+  {
+   "id": "bad-first-onyx",
+   "hash": "076b819bc01c",
+   "entry": "T18",
+   "kind": "tile",
+   "words": "Onyx Grass",
+   "color": "onyx",
+   "human": "F",
+   "note": "Onyx Grass, first pass 12-08 (drawn from the name alone, 200 px crop of the contact sheet): mid grey ground with lime pebbles, not black",
+   "question_sha256": "ecbf221d935bf19172f5004fae42aa4ee664d50cc5ba87c3466064b91cd8f231",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The ground is a mid-gray with black tufts and green dots on it, so it is not clearly onyx all over t"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is a medium grey with black tufts and green dots, so onyx is not clearly the main colour "
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is mid-grey with scattered black tufts and green dots, so onyx is not clearly the main co"
+    }
+   ]
+  },
+  {
+   "id": "good-first-apricot",
+   "hash": "850e06daf0f7",
+   "entry": "T14",
+   "kind": "tile",
+   "words": "Apricot Grass",
+   "color": "apricot",
+   "human": "P",
+   "note": "Apricot Grass, first pass 12-08 (200 px crop of the contact sheet): peach-orange ground, apricot all over (it failed the other look for specks, not the colour)",
+   "question_sha256": "f941a031f496e8efdddcf20180e009bd58c3a8b908d40593f6a3c6135903dc18",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "the apricot ground is clear, but scattered dark brown dashes and white specks are not apricot or sha"
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-first-umber",
+   "hash": "322b31febe30",
+   "entry": "T20",
+   "kind": "tile",
+   "words": "Umber Grass",
+   "color": "umber",
+   "human": "P",
+   "note": "Umber Grass, first pass 12-08 (200 px crop of the contact sheet): brown ground, umber all over; the one tuft on it failed the other look, not the colour",
+   "question_sha256": "a9c899b009a1c292543245910ff1877da5266dc380c68a6dab4f4c04fc0c45d3",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "The ground is a uniform brown, but it is a light tan-brown with many white specks and pebbles scatte"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is a lighter tan-brown with white and dark specks, closer to tan or sienna than umber, so"
+    },
+    {
+     "answer": "no",
+     "reason": "The ground is a lighter tan-beige brown with white pebbles and dark specks, so it isn't clearly umbe"
+    }
+   ]
+  },
+  {
+   "id": "good-final-buff",
+   "hash": "8004d12feeb0",
+   "entry": "T21",
+   "kind": "tile",
+   "words": "Buff Grass",
+   "color": "buff",
+   "human": "P",
+   "note": "Buff Grass as published 12-08, drawn with the colour told (1024 px): tan with cream specks",
+   "question_sha256": "97bf39e6acdc5d328aa421b14d1e0c35ab7ab6ee4a2454f7c1614d021e142649",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-final-orchid",
+   "hash": "25fc3f091d14",
+   "entry": "T12",
+   "kind": "tile",
+   "words": "Orchid Grass",
+   "color": "orchid",
+   "human": "P",
+   "note": "Orchid Grass as published 12-08, drawn with the colour told (1024 px): orchid purple blades",
+   "question_sha256": "397988359748746f53024d74f799e31161e134c3d9bbad97b10668f5b9777c4a",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-final-vermilion",
+   "hash": "25accfebaa54",
+   "entry": "T13",
+   "kind": "tile",
+   "words": "Vermilion Grass",
+   "color": "vermilion",
+   "human": "P",
+   "note": "Vermilion Grass as published 12-08, drawn with the colour told (1024 px): vermilion red blades",
+   "question_sha256": "59b32783bb11faf5a69b5eb1dfc48154b129d7e2b94cd74ee5c62f758271bd1a",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-final-umber",
+   "hash": "445cf11c2bc2",
+   "entry": "T20",
+   "kind": "tile",
+   "words": "Umber Grass",
+   "color": "umber",
+   "human": "P",
+   "note": "Umber Grass as published 12-08, drawn with the colour told (1024 px): dark umber brown",
+   "question_sha256": "a9c899b009a1c292543245910ff1877da5266dc380c68a6dab4f4c04fc0c45d3",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "no",
+     "reason": "Umber strands cover the whole square, but the near-black gaps between them show a dark underlayer th"
+    }
+   ]
+  },
+  {
+   "id": "good-final-onyx",
+   "hash": "4facf6d47f95",
+   "entry": "T18",
+   "kind": "tile",
+   "words": "Onyx Grass",
+   "color": "onyx",
+   "human": "P",
+   "note": "Onyx Grass as published 12-08, drawn with the colour told (1024 px): near-black",
+   "question_sha256": "ecbf221d935bf19172f5004fae42aa4ee664d50cc5ba87c3466064b91cd8f231",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-final-chalk",
+   "hash": "e89cbc481795",
+   "entry": "T19",
+   "kind": "tile",
+   "words": "Chalk Grass",
+   "color": "chalk",
+   "human": "P",
+   "note": "Chalk Grass as published 12-08, drawn with the colour told (1024 px): white-grey blades",
+   "question_sha256": "f356ab45bd70acea80dc77fd7a930a7f0abcbc9248337cf33cf0b83455a851fb",
+   "checks": [
+    {
+     "answer": "no",
+     "reason": "Dark grey background shows through many gaps between the pale blades, so not every part of the surfa"
+    },
+    {
+     "answer": "no",
+     "reason": "The blades are pale chalky white-grey, but the dark grey background shows through in many gaps, so t"
+    },
+    {
+     "answer": "no",
+     "reason": "Dark grey background shows through between the blades across much of the square, so the ground is no"
+    }
+   ]
+  },
+  {
+   "id": "good-final-marigold",
+   "hash": "1fda4ef34d19",
+   "entry": "T15",
+   "kind": "tile",
+   "words": "Marigold Grass",
+   "color": "marigold",
+   "human": "P",
+   "note": "Marigold Grass as published 12-08, drawn with the colour told (1024 px): marigold orange",
+   "question_sha256": "e8190a6f668e576a7fa736bd03f69be06b44e657e2e712059c3e85e0068720f5",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  },
+  {
+   "id": "good-final-cobalt",
+   "hash": "caf9d7cf8fed",
+   "entry": "T10",
+   "kind": "tile",
+   "words": "Cobalt Grass",
+   "color": "cobalt",
+   "human": "P",
+   "note": "Cobalt Grass as published 12-08, drawn with the colour told (1024 px): cobalt blue",
+   "question_sha256": "f43da6e92c48b5e906af35805c042bc559481bb15ad643715be8eb7edfbf18b1",
+   "checks": [
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    },
+    {
+     "answer": "yes",
+     "reason": ""
+    }
+   ]
+  }
+ ]
+}

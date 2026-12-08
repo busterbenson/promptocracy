@@ -1,18 +1,22 @@
 #!/usr/bin/env node
-// Records the placement look (src/lib/art.js placementQuestion) against known drawings, the way tests/fixtures/art-check-face.json was recorded: each saved
-// drawing is shown to CHECK_MODEL N times with the question's words, the answers are stored with the question's SHA-256, and tests/art.mjs replays them
-// (no model call) so a wording change breaks the hash until the answers are re-recorded.
-//   node scripts/record-art-placement.mjs ROWS.json OUT.json [--runs 3]
-// ROWS.json: {note, rows: [{id, kind, words, file, human: "P"|"F", note, runs?}]}; `file` is the picture (the bytes the board would be given, e.g. fetched from
-// the game's public art route), `human` what a person looking says (P: alone on the page, F: it brings a base, surface or backdrop). Costs one vision call per
+// Records a drawing look (the placement look, src/lib/art.js placementQuestion, or the colour look, colorQuestion) against known drawings, the way
+// tests/fixtures/art-check-face.json was recorded: each saved drawing is shown to CHECK_MODEL N times with the question's words, the answers are stored
+// with the question's SHA-256, and tests/art.mjs (placement) or tests/art-color.mjs (colour) replays them (no model call) so a wording change breaks the
+// hash until the answers are re-recorded.
+//   node scripts/record-art-placement.mjs ROWS.json OUT.json [--runs 3] [--look placement|color]
+// ROWS.json: {note, rows: [{id, kind, words, file, human: "P"|"F", note, runs?, color?}]}; `file` is the picture (the bytes the board would be given, e.g. fetched
+// from the game's public art route), `human` what a person looking says (placement, P: alone on the page, F: it brings a base, surface or backdrop; color, P: the
+// entry's colour is the main colour of the whole surface or thing, F: it is not, and `color` is the entry's flavor colour). Costs one vision call per
 // run per row (about $0.003 each); the key is PROMPTOCRACY_MODEL_API_KEY (never printed). Nothing is drawn.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { CHECK_MODEL, CHECK_SCHEMA, placementQuestion, readVerdict } from "../src/lib/art.js";
+import { CHECK_MODEL, CHECK_SCHEMA, colorQuestion, placementQuestion, readVerdict } from "../src/lib/art.js";
 
 const [rowsPath, outPath] = process.argv.slice(2), ri = process.argv.indexOf("--runs"), runs = ri >= 0 ? Number(process.argv[ri + 1]) : 3;
+const li = process.argv.indexOf("--look"), lookName = li >= 0 ? process.argv[li + 1] : "placement";
+const questionOf = { placement: (r) => placementQuestion(r.kind, r.words), color: (r) => colorQuestion(r.kind, r.words, r.color) }[lookName];
 const key = process.env.PROMPTOCRACY_MODEL_API_KEY || process.env.MODEL_API_KEY;
-if (!rowsPath || !outPath || !key || !(runs >= 1 && runs <= 5)) { console.error("usage: PROMPTOCRACY_MODEL_API_KEY=... record-art-placement.mjs ROWS.json OUT.json [--runs 3]"); process.exit(2); }
+if (!rowsPath || !outPath || !key || !(runs >= 1 && runs <= 5) || !questionOf) { console.error("usage: PROMPTOCRACY_MODEL_API_KEY=... record-art-placement.mjs ROWS.json OUT.json [--runs 3] [--look placement|color]"); process.exit(2); }
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const input = JSON.parse(readFileSync(rowsPath, "utf8"));
 const system = "You look at one picture and answer one question about it. You are strict: you answer yes only when it is clearly so.";   // art-check.ts's, word for word
@@ -28,7 +32,7 @@ async function look(bytes, question) {
 const rows = [];
 let calls = 0;
 await Promise.all(input.rows.map(async (r) => {
-  const q = placementQuestion(r.kind, r.words), bytes = readFileSync(r.file);
+  const q = questionOf(r), bytes = readFileSync(r.file);
   const checks = [];
   for (let i = 0; i < (r.runs ?? runs); i++) { const c = await look(bytes, q); calls++; checks.push({ answer: c.answer, reason: c.answer === "yes" ? "" : c.reason }); }
   const { file: _f, runs: _r, ...rest } = r;

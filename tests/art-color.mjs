@@ -3,7 +3,7 @@
 // The pure prompt builders only; nothing is drawn and no model is called. Run: node tests/art-color.mjs
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { colorOf, colorQuestion, checkQuestion, describeAsk, kindBlock, placementQuestion, stylePrompt, KIND_BLOCKS } from "../src/lib/art.js";
+import { colorOf, colorQuestion, checkQuestion, describeAsk, kindBlock, placementQuestion, readVerdict, stylePrompt, KIND_BLOCKS } from "../src/lib/art.js";
 import { readEntry, writeAsk } from "../src/lib/catalog-art.js";
 import { entryToSend } from "../moderator/catalog-art.mjs";
 
@@ -47,6 +47,22 @@ check("the colour question asks that the named colour is the main colour of the 
 check("every kind is asked it; the thing's own words are quoted, one line, capped", ["creature", "structure", "item", "feature", "tile", null].every((k) => typeof colorQuestion(k, "a\n\nb", "red") === "string" && !colorQuestion(k, "a\n\nb", "red").includes("\n")));
 check("a non-tile is asked about the thing itself", /the thing itself/.test(colorQuestion("item", "a cloak", "red")));
 check("placementQuestion is untouched by the colour", placementQuestion("item", "x") === placementQuestion("item", "x") && !/colou?r/.test(placementQuestion("item", "x")));
+
+console.log("the colour look against real drawings (recorded answers, no model call; 12-08)");
+{
+  // tests/fixtures/art-check-color.json: CHECK_MODEL's answers to colorQuestion on Rickshaw W28's colour tiles (T6-T21), 3 looks each, 48 vision calls. The wrong ones are the
+  // first pass, drawn from the name alone; the right ones are the redraws with the colour told, as published. Re-record with
+  // `node scripts/record-art-placement.mjs ROWS.json OUT.json --look color` when the question changes (the pictures are not in the repo; see the fixture's note).
+  const CL = JSON.parse(readFileSync(new URL("./fixtures/art-check-color.json", import.meta.url), "utf8")).rows, v = (c) => readVerdict(J(c)).verdict;
+  const looks = (rs) => rs.flatMap((r) => r.checks), passes = (rs) => looks(rs).filter((c) => v(c) === "pass").length;
+  const bad = CL.filter((r) => r.human === "F"), good = CL.filter((r) => r.human === "P" && /^good-final-/.test(r.id)), edge = CL.filter((r) => r.human === "P" && /^good-first-/.test(r.id));
+  check("the recorded answers were given to the question as it is now: each row's hash matches colorQuestion(kind, words, color) (re-record them with scripts/record-art-placement.mjs --look color when the question changes)", CL.length === 16 && CL.every((r) => r.question_sha256 === sha(colorQuestion(r.kind, r.words, r.color))));
+  check("a recorded 'no' keeps its reason and a recorded 'yes' has none, so the answers read like the live ones", CL.every((r) => r.checks.length === 3 && r.checks.every((c) => (c.answer === "yes") === (c.reason === ""))));
+  check("it fails the wrong-colour drawings (Buff Grass drawn bright green, Orchid and Vermilion as a grey-green or tan ground with one coloured tuft, Sky and Chalk as a sage-green ground, Onyx as grey with lime pebbles): all 6 drawings, 18 of 18 looks fail, each with a reason", bad.length === 6 && looks(bad).length === 18 && bad.every((r) => r.checks.every((c) => v(c) === "fail" && c.reason)) && ["buff", "orchid", "vermilion"].every((c) => bad.some((r) => r.color === c)));
+  check("it passes the right-colour drawings (the redraws with the colour told: Buff, Orchid, Vermilion, Umber, Onyx, Marigold, Cobalt): 7 of 8 drawings pass all or 2 of 3 looks (20 of 24 looks)", good.length === 8 && looks(good).length === 24 && passes(good) === 20 && good.filter((r) => r.checks.filter((c) => v(c) === "pass").length >= 2).length === 7);
+  check("its false fails are recorded, not tuned: the white Chalk Grass failed 3 of 3 looks (dark grey gaps between the pale blades, 'not every part'), the dark Umber Grass 1 of 3; the look is strict, as the question says. A fail is kept and reported, never redrawn by itself", good.find((r) => r.color === "chalk").checks.every((c) => v(c) === "fail") && good.find((r) => r.color === "umber").checks.filter((c) => v(c) === "fail").length === 1);
+  check("a right ground that carries specks, pebbles or one tuft is read strictly too: the two first-pass drawings a person called the right colour (Apricot, Umber) pass 2 of 6 looks; recorded so a later change has to beat it", edge.length === 2 && looks(edge).length === 6 && passes(edge) === 2);
+}
 
 console.log("the colour's edges");
 check("a colour is capped at 30 characters on both sides, and the characters that could break a prompt are stripped", colorOf("a".repeat(80)).length === 30 && entryToSend({ id: "T1", name: "x", kind: "tile", flavor: { color: "b".repeat(80) } }).color.length === 30 && colorOf('red" } {ignore}') === "red ignore" && colorOf('red" } <b>') === "red b" && colorQuestion("tile", "x", 'red" } <b>').includes("which is red b."));
