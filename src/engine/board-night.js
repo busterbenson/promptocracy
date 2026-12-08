@@ -6,10 +6,11 @@
 // time and each plans from the board the earlier ones left (602.6), so they should not collide; the skip stays as the backstop, so a collision
 // that does slip through must not hold the whole night open.
 import { attr } from "./api.js";
-import { makeContext } from "./hooks.js";
+import { makeContext, makeTiles } from "./hooks.js";
 import { placeOp, removeOp } from "./capabilities/structures.js";
 import { healGain } from "./capabilities/heal.js";
 import { passOp } from "./capabilities/item-pass.js";
+import { retileOp } from "./capabilities/retile.js";
 import { copyAcquired, gainedOn, takeOp } from "./capabilities/item-use.js";
 import { castOp } from "./capabilities/item-spells.js";
 
@@ -54,6 +55,7 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
   const S = structures.map((x) => ({ ...x, id: x.id ?? --tmpId }));
   const ops = [], died = [], rose = [];
   const blocked = new Set(); // creatures with a refused step tonight
+  const T = new Map();   // the tiles a rule gave another entry tonight (capability retile): "x,y,z" -> entry id
   let id = nextId;
   /** @rule 602.2 */
   const occupied = (x, y, z) => [...P.values()].some(here(x, y, z)) || C.some((c) => !c.gone && here(x, y, z)(c));
@@ -62,12 +64,13 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
   // Everything `apply` changes, so a list the board refuses partway can be undone: `apply` is all or nothing, and a night rule that is skipped (src/engine/hooks.js) leaves
   // no half of its effects on the board.
   /** @rule 602.6 */
-  const save = () => ({ P: [...P.entries()].map(([k, p]) => [k, { ...p, items: { ...p.items }, acquired: copyAcquired(p.acquired) }]), C: C.map((c) => ({ ...c })), SP: SP.map((x) => ({ ...x })), S: S.map((x) => ({ ...x })),
+  const save = () => ({ P: [...P.entries()].map(([k, p]) => [k, { ...p, items: { ...p.items }, acquired: copyAcquired(p.acquired) }]), C: C.map((c) => ({ ...c })), SP: SP.map((x) => ({ ...x })), S: S.map((x) => ({ ...x })), T: [...T],
     ops: [...ops], died: [...died], rose: [...rose], blocked: [...blocked], once: [...once], id, tmpId });
   /** @rule 602.6 */
   const restore = (k) => {
     P.clear(); for (const [ref, p] of k.P) P.set(ref, p);
     C.splice(0, C.length, ...k.C); SP.splice(0, SP.length, ...k.SP); S.splice(0, S.length, ...k.S);
+    T.clear(); for (const [key, v] of k.T) T.set(key, v);
     ops.splice(0, ops.length, ...k.ops); died.splice(0, died.length, ...k.died); rose.splice(0, rose.length, ...k.rose);
     blocked.clear(); for (const b of k.blocked) blocked.add(b);
     once.clear(); for (const o of k.once) once.add(o);
@@ -172,6 +175,13 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
           ops.push(o);
           break;
         }
+        case "retile": {
+          // A rule gives a charted tile another catalog entry (capability retile): the board remembers it, so the NEXT night rule's ctx.tiles shows it (602.6), and the host writes tiles.entry_id.
+          const key = `${e.tile.x},${e.tile.y},${e.tile.z ?? 0}`;
+          const o = retileOp({ ...e, tile: { x: e.tile.x, y: e.tile.y, z: e.tile.z ?? 0 } }, catalog, tiles, T.has(key) ? T.get(key) : (tiles.get(e.tile.x, e.tile.y, e.tile.z ?? 0)?.entry ?? null));
+          if (o) { T.set(key, o.entry); ops.push(o); }
+          break;
+        }
         case "step": {
           const c = live(e.creature);
           if (!c) throw new Error(`step: no creature ${e.creature} on the board`);
@@ -259,6 +269,8 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
         structures: S.map((o) => ({ ...o })),
         nextCreatureId: id,
         spells: SP.map((x) => ({ ...x })),
+        // A tile a rule gave another entry tonight (capability retile) shows it to the next rule; hills and every other tile stay as charted.
+        ...(T.size ? { tiles: makeTiles(tiles.list().map((t) => T.has(`${t.x},${t.y},${t.z}`) ? { ...t, entry: T.get(`${t.x},${t.y},${t.z}`) } : t)) } : {}),
       };
     },
   };
