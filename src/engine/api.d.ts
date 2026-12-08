@@ -217,6 +217,8 @@ export type Hooks = {
   /** Every night, after the night's proposals and actions are applied (rule 602, 603). `applied` = the P-numbers applied tonight (empty on a quiet night).
    *  appear, step, move (a player's piece), bite, rest and rise effects, applied in order. */
   night?(ctx: Ctx, info: { applied: number[] }): Effect[];
+  /** The night hook, run in a second pass (capability night-after; rule 602.6): every rule's `night` runs first, lowest rule number first, then every rule's `nightAfter`, lowest rule number first, each on the board the one before it left (so after the bites a higher-numbered rule made). Same ctx, same info, same effects as `night`; a rule may have both. */
+  nightAfter?(ctx: Ctx, info: { applied: number[] }): Effect[];
   /** Where a creature or structure that was just built goes (rule 701.5): a tile (a structure's lowest x and y), null (it is not placed) or undefined (no say). The lowest rule number that answers wins;
    *  when none does the engine places it at random on an unoccupied charted tile. Asked once, the night it is built. */
   placement?(ctx: Ctx, entry: CatalogEntry): Tile | null | undefined;

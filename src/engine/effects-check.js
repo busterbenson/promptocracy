@@ -22,6 +22,7 @@ const TAKES = {
   onEnacted: NIGHT_HOOK_EFFECTS.onEnacted,
   dayEnd: NIGHT_HOOK_EFFECTS.dayEnd,
   night: NIGHT_HOOK_EFFECTS.night,
+  nightAfter: NIGHT_HOOK_EFFECTS.nightAfter,
   applyAction: NIGHT_HOOK_EFFECTS.applyAction,
   ending: NIGHT_HOOK_EFFECTS.ending,
 };
@@ -104,6 +105,8 @@ export function checkModuleEffects(modules, opts = {}) {
       run("dayEnd", board, [ctx, Object.freeze({ before: { p1: 0, p2: 0, p3: 0 }, given: [], enacted: [1] })]);
       run("night", board, [ctx, Object.freeze({ applied: [] })]);
       run("night", board, [ctx, Object.freeze({ applied: [1] })]);
+      run("nightAfter", board, [ctx, Object.freeze({ applied: [] })]);
+      run("nightAfter", board, [ctx, Object.freeze({ applied: [1] })]);
       run("ending", board, [ctx, Object.freeze({ died: ["p3"] })], { one: true });
       if (typeof m.actionType === "function" && typeof m.applyAction === "function") {
         let d = null;
