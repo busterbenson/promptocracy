@@ -1014,6 +1014,10 @@ console.log("built entries are placed, structures, a creature's drawing, protect
     && validateEffect({ type: "eat", creature: 1 }) !== null && validateEffect({ type: "eat", creature: "1", entry: "I1" }) !== null && validateEffect({ type: "eat", creature: 1, entry: "" }) !== null
     && validateEffect({ type: "hurt", creature: 1, hearts: 0 }) !== null && validateEffect({ type: "hurt", creature: 1, hearts: 100 }) !== null && validateEffect({ type: "hurt", creature: 1, hearts: 1.5 }) !== null && validateEffect({ type: "hurt", hearts: 1 }) !== null
     && APPLIED_EFFECTS.includes("eat") && APPLIED_EFFECTS.includes("hurt") && !NIGHT_EFFECTS.includes("eat") && !NIGHT_EFFECTS.includes("hurt") && APPLIED_EFFECTS.includes("grant") && APPLIED_EFFECTS.includes("chart"));
+  check("hurt is returned after a move as after a strike or a give (any action kind); the engine's list of applied effects has it, and it is still no night effect", (() => {
+    const after = assembleRules([one, order, m(707, { afterAction: (c, a, act) => (act.kind === "move" ? [effects.hurt(1, 1)] : []) })]).afterAction(world(), A, { kind: "move", to: { x: 1, y: 1, z: 0 } });
+    return J(after) === J([effects.hurt(1, 1)]) && APPLIED_EFFECTS.includes("hurt") && !NIGHT_EFFECTS.includes("hurt");
+  })());
   check("a night rule that returns hurt (or eat) is refused: 'can't be used at night'; afterAction may return them", (() => {
     const night = throws(() => assembleRules([one, order, m(707, { night: () => [effects.hurt(1, 1)] })]).night(world(), { applied: [] }));
     const nightEat = throws(() => assembleRules([one, order, m(707, { night: () => [effects.eat(1, "I1")] })]).night(world(), { applied: [] }));

@@ -337,6 +337,9 @@ that a move onto it would chart (rule 504.1) is already charted.
 ### 713 The Inventory Bar [m]
 **713.1** A signed-in player sees the Inventory Bar below the board, showing the items they hold in a sideways scrolling row they can reorder by dragging; clicking a usable item lets them pick an action, then a target, and only targets the item can be used on can be picked. The bar is there while the Inventory Bar (W20) is in the catalog.
 
+### 714 Flanking by a move [m]
+**714.1** A living player whose move completes a flank takes the last heart of a hostile creature at once: two living players on opposite sides in a straight line through it, each next to it, and the mover one of them. A creature with more than 1 heart is not touched.
+
 ## 900. Actions
 
 ### 901 Grant points [m]

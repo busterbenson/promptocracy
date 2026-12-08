@@ -7,7 +7,7 @@ const isInt = (n) => Number.isSafeInteger(n);
 
 export default {
   name: "creature-items",
-  sentence: "A player can give a creature an item they hold (the giveCreature hook, asked like giveItem: undefined for an item the rule is not about, null to allow, a refusal; the site moves it and the creature holds it, read back as ctx.creatures[i].items[id]); after a give, a rule's afterAction gets {kind: \"give_creature\", creature, entry} and can make that creature (only the one given the item, and only after a give) eat an item it holds (effects.eat) or lose hearts (effects.hurt: at 0 it dies and leaves the board) (601.3, 603.2, 704.1).",
+  sentence: "A player can give a creature an item they hold (the giveCreature hook, asked like giveItem: undefined for an item the rule is not about, null to allow, a refusal; the site moves it and the creature holds it, read back as ctx.creatures[i].items[id]); after a give, a rule's afterAction gets {kind: \"give_creature\", creature, entry} and can make that creature (only the one given the item, and only after a give) eat an item it holds (effects.eat); effects.hurt makes a creature lose hearts after ANY action (a give, a strike, a move, a use ...), any creature on the board, not only the one the action names: at 0 it dies and leaves the board, a hurt of a creature that is not on the board is refused, and a hurt that would land on a changed board (the creature lost hearts or left since the rules read it) rolls the action back as a 409 (601.3, 603.2, 704.1).",
   storage: { migration: "0030_creature_items.sql", table: "creature_items" },
   hooks: { giveCreature: { mode: "veto", wired: true } },
   effects: {

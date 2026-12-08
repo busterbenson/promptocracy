@@ -122,7 +122,7 @@ export type Effect =
   | { type: "champion"; player: string; reason: string }
   /** afterAction after a give_creature only, and only for the creature that was given the item (capability creature-items): the creature's count of the item `entry` goes down by 1 (rule 704.1). It must hold one, counting a give in the same action; otherwise the effect is refused. */
   | { type: "eat"; creature: number; entry: string }
-  /** afterAction after a give_creature or a strike only, and only for the creature that was given the item or struck (capability creature-items): the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts (601.2) loses none. */
+  /** afterAction after ANY action (a give, a strike, a move, a use ...), for any creature on the board, not only the one the action names (capability creature-items; Buster, 2026-12-08: a move that completes a flank kills a 1-heart creature): the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts (601.2) loses none. A creature that is not on the board is refused; if the creature lost hearts or left the board since the rules read it, the action is rolled back (a 409), so a hurt never lands on a changed board. */
   | { type: "hurt"; creature: number; hearts: number }
   /** afterAction after a strike_player only (capability player-strike; rules 601.2, 603.1): the struck player (and no other) loses `hearts` (1 to 20), never below 0; at 0 they are dead (603.1). A player who is not living loses nothing. History says "<name> lost 1 heart and has 2 left." (and "<name> died."). */
   | { type: "hurtPlayer"; player: string; hearts: number }
@@ -184,7 +184,7 @@ export type Hooks = {
   giveCreature?(ctx: Ctx, giver: Actor, creature: number, entry: string): Refusal | null | undefined;
   /** Whether `striker` may strike the creature `creature` (its id) (rules 601.2, 601.3; capability creature-strike). `refuse(...)` refuses, `null` allows, `undefined` says nothing (the rule is not about this creature);
    *  a strike needs one rule that answers null and none that refuses, so a game with no such rule refuses every strike (default deny). A strike costs no move and is a public History line; afterAction is then called
-   *  with { kind: "strike", creature } and can return hurt(creature, n) for the struck creature only. The engine checks that the creature is on the board; whether the striker is living, next to it, hostile, or on its
+   *  with { kind: "strike", creature } and can return hurt(creature, n) for the struck creature (hurt is allowed after any action, for any creature on the board). The engine checks that the creature is on the board; whether the striker is living, next to it, hostile, or on its
    *  last heart is the rules' to ask. Every module's actionAllowed is asked first, with { kind: "strike", creature }. */
   strikeCreature?(ctx: Ctx, striker: Actor, creature: number): Refusal | null | undefined;
   /** Whether `user` may use up one of the catalog item `entry` (rule 704.1; capability item-use). Answered as giveItem is: `refuse(...)` refuses, `null` allows, `undefined` says nothing (the rule is not about that item);
@@ -269,7 +269,7 @@ export const effects: {
   newsletter(entry: string): Effect;
   /** afterAction after a give_creature only, for the creature given the item: the creature eats one of the item `entry` it holds (rule 704.1; capability creature-items). Refused when it holds none, counting a give in the same action. */
   eat(creature: number, entry: string): Effect;
-  /** afterAction after a give_creature or a strike only, for the creature given the item or struck: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */
+  /** afterAction after ANY action, for any creature on the board: the creature loses `hearts` hearts (1 to 99), never below 0; at 0 it dies and leaves the board (rules 601.3, 603.2). A creature with no hearts loses none (601.2). */
   hurt(creature: number, hearts: number): Effect;
   hurtPlayer(player: string, hearts?: number): Effect;
   step(creature: number, to: { x: number; y: number; z?: number }): Effect;
