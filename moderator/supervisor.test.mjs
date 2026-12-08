@@ -301,7 +301,7 @@ await run("the dry run, the moderator's restart, verify, carry and the morning r
   st = readState(o);
   const v = st.nights[3].verify;
   check("tick: after the day closes each item of the night is verified", v?.items.length === 2 && v.items.find((i) => i.id === "P51").applied && v.items.find((i) => i.id === "P51").rules[0]?.rule === 710 && /^yes/.test(v.items.find((i) => i.id === "P51").rules[0].fires), JSON.stringify(v).slice(0, 900));
-  check("tick: a proposal the night had no time for, and one the moderator itself failed on, are carried (the carry route, with its History line); one the night refused, and an earlier night's, are not", s.posts.filter((p) => p.path === "carry").length === 1 && s.posts.some((p) => p.path === "carry" && p.body.apply === true && String(p.body.numbers) === "52,53") && st.nights[3].carried.join() === "P52,P53", JSON.stringify(s.posts));
+  check("tick: a proposal the night had no time for, and one the moderator itself failed on, are carried (the carry route, with its History line); one the night refused (P54: its own reason) is carried too (Buster, 2026-12-08: a refusal is a bug, never an outcome); an earlier night's is not", s.posts.filter((p) => p.path === "carry").length === 1 && s.posts.some((p) => p.path === "carry" && p.body.apply === true && String(p.body.numbers) === "52,53,54") && st.nights[3].carried.join() === "P52,P53,P54", JSON.stringify(s.posts));
   check("tick: no report is written at night (a notification file is a text within 30 minutes)", !st.nights[3].report && !existsSync(o.notifyDir), JSON.stringify(t4));
   clock = at("06:05");
   await tick(o);
@@ -427,7 +427,7 @@ await run("Codex round 3: the Worker's own deadline reason is carried, a rule is
   pend = { ...pend, not_applied: [{ number: 60, day: 3, reason: DEADLINE_REASON }, { number: 61, day: 3, reason: "it contradicts rule 101.1, which cannot be changed." }] };
   clock = at("03:15");
   await tick(o);
-  check("carry: a proposal the Worker's deadline left (its own reason) is carried; one the night refused is not", s.posts.length === 1 && s.posts[0].path === "carry" && String(s.posts[0].body.numbers) === "60" && readState(o).nights[3].carried?.join() === "P60", JSON.stringify({ posts: s.posts, n: readState(o).nights[3] }));
+  check("carry: a proposal the Worker's deadline left (its own reason) is carried, and so is one the night refused (P61)", s.posts.length === 1 && s.posts[0].path === "carry" && String(s.posts[0].body.numbers) === "60,61" && readState(o).nights[3].carried?.join() === "P60,P61", JSON.stringify({ posts: s.posts, n: readState(o).nights[3] }));
   // At the report hour an empty list is final.
   const g2 = scratch("p2-carry-empty");
   const s2 = site(() => ({ game: { day: 4 }, job: null, processed: [{ n: 3, status: "done" }], not_applied: [] }));
@@ -1004,6 +1004,33 @@ await run("a night with two rounds that timed out in its second (src/lib/day.ts 
     one[0].applied && one[1].applied && JSON.stringify(one[1].rules) === "[805]" && !one[2].applied && /timed out/.test(one[2].reason) && !one[2].rules, JSON.stringify(one));
   const none = settleItems(items(), [], "timed_out");
   check("two rounds: with no built list (an older site), every ticket of a timed-out night is not applied, as before", none[0].applied && !none[1].applied && !none[2].applied, JSON.stringify(none));
+});
+
+await run("a refused passed proposal is a bug: carried whatever the reason, and the report says what the second go did (Buster, 2026-12-08)", async () => {
+  // 1. The carry takes every passed proposal still not applied, with any reason; CARRY_REASONS (the filter that left a refusal for Chalant to read) is gone.
+  const g = scratch("refusal-carry");
+  const reasons = ["it no longer makes sense (rule 107.3)", "its change went outside the rule it changes (rules/rulebook.test.ts changed beyond the lines for the rules this proposal changes)", "its code and tests couldn't be made to pass after 2 fixes", "it conflicts with rule 107, which prevails over it (rule 108.4)", "its change touched files the moderator may not change (src/x.js)"];
+  const pend = { game: { day: 4 }, job: null, processed: [{ n: 3, status: "done" }], not_applied: reasons.map((reason, i) => ({ number: 81 + i, day: 3, reason })).concat([{ number: 70, day: 2, reason: "it no longer makes sense (rule 107.3)" }]) };
+  const s = site(() => pend);
+  const o = base(g, { fetchImpl: s.fetchImpl, carry: true, now: () => at("04:30") });
+  mkdirSync(o.stateDir, { recursive: true });
+  writeFileSync(join(o.stateDir, `${SLUG}.supervisor.json`), JSON.stringify({ nights: { 3: { started: new Date(at("00:00")).toISOString() } } }));
+  await tick(o);
+  check("refusal carry: every refusal of the night's ballot is carried, whatever its reason; an earlier ballot's that the night did not try is not", s.posts.length === 1 && s.posts[0].path === "carry" && String(s.posts[0].body.numbers) === "81,82,83,84,85" && readState(o).nights[3].carried?.join() === "P81,P82,P83,P84,P85", JSON.stringify(s.posts));
+  check("refusal carry: the filter is gone (no CARRY_REASONS export to drift from the Worker's wording)", SUP.CARRY_REASONS === undefined);
+
+  // 2. nightItems reads the night's refusal_retry lines; the last one per proposal wins.
+  const lf = join(TMP, "refusal-night.jsonl"), L = (e) => JSON.stringify({ at: "2026-12-04T08:10:00.000Z", ...e }) + "\n";
+  writeFileSync(lf, L({ event: "not_applied", number: 81, reason: "R1" }) + L({ event: "refusal_retry", number: 81, reason: "R1", landed: true, tries: 1 }) + L({ event: "applied", number: 81, commit: "abcdef1234567" })
+    + L({ event: "not_applied", number: 82, reason: "R2" }) + L({ event: "not_applied", number: 82, reason: "R2b" }) + L({ event: "refusal_retry", number: 82, reason: "R2", landed: false, tries: 1, now_reason: "R2b" }));
+  const nl = nightItems(lf, "2026-12-04T00:00:00.000Z");
+  check("refusal report: nightItems lists each refusal the night retried, landed or not, with the item the log ends on", nl.refusals.length === 2 && nl.refusals[0].id === "P81" && nl.refusals[0].landed === true && nl.refusals[1].id === "P82" && nl.refusals[1].landed === false && nl.refusals[1].now_reason === "R2b" && nl.items.find((i) => i.id === "P81").applied === true && nl.items.find((i) => i.id === "P82").applied === false, JSON.stringify(nl));
+
+  // 3. The report: a refusal the second go fixed is under Caught overnight (what was refused, that it landed), never under NOT applied; one that survived says carried and told at once.
+  const rep = reportText("g", 14, { closed: "the day closed", carried: ["P82"], refusals: nl.refusals, verify: { live: true, items: [{ id: "P81", applied: true, commit: "abcdef1234567", rules: [] }, { id: "P82", applied: false, reason: "R2b", rules: [] }] } });
+  check("refusal report: the landed refusal is in Caught overnight with its refusal and how it landed, and is not listed NOT applied", /## Caught overnight\n- the night's apply: P81 was refused \(R1\); the night tried it again with that as the problem and it landed \(abcdef123\)/.test(rep) && !/P81: NOT applied/.test(rep) && /- P81: applied/.test(rep) && !/Nothing failed/.test(rep), rep);
+  check("refusal report: the refusal that survived is in Caught overnight as carried, with Chalant told when it happened", /P82 was refused \(R2\) and the second go did not land it: carried to tonight; Chalant was told when it happened/.test(rep) && /- P82: NOT applied \(R2b\)\. Carried to tonight/.test(rep), rep);
+  check("refusal report: a report with neither says nothing failed", /Nothing failed/.test(reportText("g", 14, { closed: "the day closed", refusals: [], verify: { live: true, items: [{ id: "P81", applied: true, rules: [] }] } })));
 });
 
 console.log(`\nsupervisor: ${pass} passed, ${fail} failed`);

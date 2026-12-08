@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
-import { ALLOWED, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, runModel, MODEL_RETRIES, CONFLICT_ATTEMPTS, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
+import { ALLOWED, REFUSAL_RETRIES, refusalNote, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, runModel, MODEL_RETRIES, CONFLICT_ATTEMPTS, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
 import { checkRulebook, interpretedTags } from "../src/engine/rulesmd.js";
 import { applyClasses, catalogArtPass, classifyPass, entryToSend, lackingArt, lackingScale, promptOf, reportOf } from "./catalog-art.mjs";
 import { MAX_OPERATOR_NOTE } from "../src/lib/catalog-art.js";
@@ -240,8 +240,8 @@ console.log("moderator runner");
 {
   const t = await night({ scenario: { apply: { 3: { action: "points", to: 15, breakTest: true }, 5: { action: "win", to: 50 } } }, state: { job: job([P(3, "401"), P(5, "402.2")]) } });
   const o3 = t.claims[0]?.outcomes.find((o) => o.number === 3), o5 = t.claims[0]?.outcomes.find((o) => o.number === 5);
-  check("tests fail twice: P3 is tried once, fixed twice, and tried once more at the last rung (4 calls), then not applied with a reason and the suggestion", t.claude.calls().filter((c) => c.number === 3 && !c.audit).length === 4 && o3 && !o3.applied && /couldn't be made to pass after 2 fixes/.test(o3.reason) && /splitting it into smaller proposals or simplifying it/.test(o3.reason), J(o3));
-  check("tests fail twice: the fixes were told what failed", t.claude.calls().filter((c) => c.number === 3 && c.fix).length === 2);
+  check("tests fail twice: P3 is tried once, fixed twice, and tried once more at the last rung (4 calls), then not applied with a reason and the suggestion", t.claude.calls().filter((c) => c.number === 3 && !c.audit && !c.refusalRetry).length === 4 && o3 && !o3.applied && /couldn't be made to pass after 2 fixes/.test(o3.reason) && /splitting it into smaller proposals or simplifying it/.test(o3.reason), J(o3));
+  check("tests fail twice: the fixes were told what failed", t.claude.calls().filter((c) => c.number === 3 && c.fix && !c.refusalRetry).length === 2);
   check("tests fail twice: the other proposal still applies (whole or nothing per proposal), and P3 left nothing on main", o5?.applied && J(log(t.repo.bare).slice(0, 2)) === J(["P5: Change 402.2 (day 1, 4-1)", "day 0"]) && /gets 10 points/.test(g(["show", "main:RULES.md"], t.repo.bare)));
 }
 {
@@ -277,7 +277,7 @@ console.log("moderator runner");
 {
   const t = await night({ scenario: { apply: { 4: { action: "spill" } } }, state: { job: job([P(4, "401")]) }, opts: { audit: false } });
   const o = t.claims[0]?.outcomes[0];
-  check("scope: a change to 401 that also edits rule 402's text and code is not applied, and says where it went", o && !o.applied && /went outside the rule it changes \(RULES\.md rule 402 changed; rules\/402\.ts belongs to rule 402/.test(o.reason) && t.claude.calls().filter((c) => !c.audit).length === 4, J(o));
+  check("scope: a change to 401 that also edits rule 402's text and code is not applied, and says where it went", o && !o.applied && /went outside the rule it changes \(RULES\.md rule 402 changed; rules\/402\.ts belongs to rule 402/.test(o.reason) && t.claude.calls().filter((c) => !c.audit && !c.refusalRetry).length === 4, J(o));
   const t2 = await night({ scenario: { apply: { 4: { action: "spill", weaken: true } } }, state: { job: job([P(4, "401")]) }, opts: { audit: false } });
   const o2 = t2.claims[0]?.outcomes[0];
   check("scope: a change that weakens another rule's tests (rules/505.test.ts) is not applied", o2 && !o2.applied && /rules\/505\.test\.ts belongs to rule 505/.test(o2.reason), J(o2));
@@ -1554,7 +1554,7 @@ section("M2: every passed item lands (rule 107.10): the landing ladder, the last
   // a model that never lands it: the last rung also fails the checks, so the item still goes back with the reason (the no-fix outcome)
   const t = await night({ scenario: { apply: { 3: { action: "nonsense" } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
   const o = t.claims[0]?.outcomes.find((x) => x.number === 3);
-  check("M2 ladder: when even the last rung sends it back, it goes back with the model's reason (2 calls, no endless loop)", o && !o.applied && /no longer makes sense/.test(o.reason) && t.claude.calls().filter((c) => c.number === 3 && !c.audit).length === 2, J({ o }));
+  check("M2 ladder: when even the last rung sends it back, it goes back with the model's reason (2 calls, then the refusal's one second go of 2 more: no endless loop)", o && !o.applied && /no longer makes sense/.test(o.reason) && t.claude.calls().filter((c) => c.number === 3 && !c.audit && !c.refusalRetry).length === 2 && t.claude.calls().filter((c) => c.number === 3 && !c.audit).length === 4, J({ o }));
 }
 {
   // A build: a stale prompt's needs_engine lands dormant on the last rung (one commit, the owed notification); the ticket is built, not waiting.
@@ -1604,10 +1604,10 @@ section("a passed proposal the other rule prevails over is interpreted, not retu
 {
   // the retry still conflicts: not applied after CONFLICT_ATTEMPTS (2) attempts, and not a third
   const t = await night({ scenario: { apply: { 8: { action: "win", to: 50, conflict: { rule: 107, why: "x" } } } }, state: { job: job([P(8, "402.2")]) }, opts: { audit: false } });
-  const o = t.claims[0]?.outcomes[0], calls = t.claude.calls().filter((c) => c.number === 8 && !c.audit);
+  const o = t.claims[0]?.outcomes[0], calls = t.claude.calls().filter((c) => c.number === 8 && !c.audit && !c.refusalRetry);
   check("conflict retry: when the retry still conflicts, the item is not applied after 2 attempts, with the 108.4 reason", !!o && !o.applied && /conflicts with rule 107, which prevails over it \(rule 108\.4\)/.test(o.reason) && calls.length === 2 && calls[1]?.conflictRetry === true && CONFLICT_ATTEMPTS === 2, J({ o, n: calls.length }));
   check("conflict retry: the main is left as it was (nothing of the thrown-away attempts is committed)", log(t.repo.bare)[0] === "day 0", log(t.repo.bare).slice(0, 2).join(" | "));
-  check("conflict retry: the night log has one not_applied for it, after the retry", nightLines(t, "not_applied").length === 1 && nightLines(t, "conflict_retry").length === 1);
+  check("conflict retry: the night log has one not_applied for each go at it (the first, and the refusal's second), each after its own conflict retry", nightLines(t, "not_applied").length === 2 && nightLines(t, "conflict_retry").length === 2 && nightLines(t, "refusal_retry").length === 1);
 }
 {
   // a not_applied for another reason (the game's own tests fail) is not retried by this path: the ordinary fixes and the last rung handle it
@@ -1615,7 +1615,68 @@ section("a passed proposal the other rule prevails over is interpreted, not retu
   const o = t.claims[0]?.outcomes.find((x) => x.number === 3), calls = t.claude.calls().filter((c) => c.number === 3 && !c.audit);
   check("conflict retry: a failure that is not a conflict (the tests fail) never gets the conflict section", !!o && !o.applied && calls.length >= 2 && calls.every((c) => !c.conflictRetry) && nightLines(t, "conflict_retry").length === 0, J({ o, n: calls.length }));
   const tm = await night({ scenario: { apply: { 3: { action: "nonsense" } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
-  check("conflict retry: a model that sends it back for its own reason is asked once more as before, not with the conflict section", tm.claude.calls().filter((c) => c.number === 3 && !c.audit).length === 2 && tm.claude.calls().every((c) => !c.conflictRetry));
+  check("conflict retry: a model that sends it back for its own reason is asked once more as before, not with the conflict section", tm.claude.calls().filter((c) => c.number === 3 && !c.audit && !c.refusalRetry).length === 2 && tm.claude.calls().every((c) => !c.conflictRetry));
+}
+});
+
+section("a passed proposal the night refuses is a bug: retried the same night, told at once (Buster, 2026-12-08)", async () => {
+// "A refusal should be fixed. In general we don't want any refusals. They should all be accepted. So treat a refusal as a bug that should be fixed immediately."
+// The first go at a proposal is applyOne's whole ladder (MAX_FIXES fixes, then the last rung). When that ends in not applied, the night makes ONE more go at it,
+// after the other proposals, with the refusal itself as the problem (REFUSAL_RETRIES). A refusal that survives is carried (supervisor.test.mjs) and written to the
+// notifications folder at once, not at 06:00.
+console.log("refusal is a bug");
+const first = (t, num) => t.claude.calls().filter((c) => c.number === num && !c.audit && !c.refusalRetry);
+const again = (t, num) => t.claude.calls().filter((c) => c.number === num && !c.audit && c.refusalRetry);
+const told = (t) => t.notes.filter((f) => /refus/.test(f));
+const P81_REASON = "its change went outside the rule it changes (rules/rulebook.test.ts changed beyond the lines for the rules this proposal changes)";
+{
+  // P81's shape (Rickshaw night 14): a post-apply check (the scope check) refuses every attempt; the second go, told why, lands it.
+  const t = await night({ scenario: { apply: { 81: { action: "spill", refusalRetry: { action: "points", to: 15 } } } }, state: { job: job([P(81, "401")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes.find((x) => x.number === 81), ev = nightLines(t, "refusal_retry");
+  check("refusal: a passed proposal the scope check refused is tried again the same night and lands", !!o?.applied && /gets 15 points/.test(g(["show", "main:RULES.md"], t.repo.bare)) && first(t, 81).length >= 3 && again(t, 81).length === 1, J({ o, first: first(t, 81).length, again: again(t, 81).length }));
+  const body = again(t, 81)[0]?.refusalPrompt ?? "";
+  check("refusal: the second go carries the refusal's reason as the problem and says a refusal is a bug (interpret, don't return)", /went outside the rule it changes/.test(body) && /P81 passed/.test(body) && /interpret/i.test(body) && /not an outcome/.test(body), body.slice(-1500));
+  check("refusal: the night log says what was refused and that it landed; no notification is written", ev.length === 1 && ev[0].number === 81 && ev[0].landed === true && /went outside/.test(ev[0].reason) && !told(t).length && nightLines(t, "applied").some((e) => e.number === 81), J([ev, t.notes]));
+  check("refusal: the claim's outcome for it is applied, not the first go's not_applied", t.claims[0]?.outcomes.filter((x) => x.number === 81).length === 1 && o?.applied === true && !o.reason, J(t.claims[0]?.outcomes));
+  const note = refusalNote({ number: 81, reason: P81_REASON, full_reason: P81_REASON });
+  check("refusal: the prompt section for P81's own refusal text names the reason, the number and the heading the scenario keys on", note.startsWith("## A refusal is a bug: fix it, don't return it") && note.includes(P81_REASON) && note.includes("P81"), note);
+}
+{
+  // The model writes not_applied (an outcome it may not choose): asked again with the refusal, it lands.
+  const t = await night({ scenario: { apply: { 3: { action: "nonsense", refusalRetry: { action: "points", to: 15 } } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes.find((x) => x.number === 3), ev = nightLines(t, "refusal_retry");
+  check("refusal: a model that writes not_applied is asked again and the proposal lands on the second go", !!o?.applied && first(t, 3).length === 2 && again(t, 3).length === 1, J({ o, first: first(t, 3).length, again: again(t, 3).length }));
+  check("refusal: the retry is logged with the model's own reason, landed, and nothing is told", ev.length === 1 && ev[0].landed === true && /no longer makes sense/.test(ev[0].reason) && !told(t).length, J([ev, t.notes]));
+}
+{
+  // A refusal that survives the second go: still not applied, one notification NOW, the other proposals unharmed.
+  const t = await night({ scenario: { apply: { 3: { action: "nonsense" }, 5: { action: "win", to: 50 } } }, state: { job: job([P(3, "401"), P(5, "402.2")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes ?? [], ev = nightLines(t, "refusal_retry");
+  check("refusal: a refusal that survives the second go is still not applied (the supervisor carries it), and the other proposal lands", o.find((x) => x.number === 3)?.applied === false && o.find((x) => x.number === 5)?.applied === true && first(t, 3).length === 2 && again(t, 3).length === 2, J({ o, first: first(t, 3).length, again: again(t, 3).length }));
+  const text = told(t).length ? readFileSync(join(t.notifyDir, told(t)[0]), "utf8") : "";
+  check("refusal: a notification file is written at once, naming the proposal, the refusal and that it was retried", told(t).length === 1 && /P3\b/.test(text) && /no longer makes sense/.test(text) && /retr/i.test(text) && /carried/i.test(text) && /fix the build/i.test(text), text || J(t.notes));
+  check("refusal: the night log says it survived", ev.length === 1 && ev[0].number === 3 && ev[0].landed === false && ev[0].tries === REFUSAL_RETRIES && REFUSAL_RETRIES === 1, J(ev));
+  check("refusal: a refusal that survived leaves nothing of the thrown-away attempts on main", !log(t.repo.bare).some((x) => /^P3:/.test(x)), log(t.repo.bare).slice(0, 3).join(" | "));
+}
+{
+  // Codex P1 on #267: P3 is refused first, P5 lands, then P3 lands on the second go. The commits are P5 then P3, so the claim's seq (which the Worker's
+  // enactStatements orders rule revisions by, apply_seq) must say P5 = 1, P3 = 2, not the slot order P3 = 1, P5 = 2.
+  const t = await night({ scenario: { apply: { 3: { action: "nonsense", refusalRetry: { action: "points", to: 15 } }, 5: { action: "win", to: 50 } } }, state: { job: job([P(3, "401"), P(5, "402.2")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes ?? [], by = (n) => o.find((x) => x.number === n);
+  const commits = g(["log", "--format=%H %s", "main"], t.repo.bare).trim().split("\n").reverse();
+  const order = (n) => commits.findIndex((c) => c.startsWith(by(n)?.commit) && new RegExp(`^\\S+ P${n}:`).test(c));
+  check("refusal order: P3 refused then landed after P5: the claim's seq follows the commits (P5 = 1, P3 = 2)", by(3)?.applied && by(5)?.applied && order(5) >= 0 && order(5) < order(3) && by(5).seq === 1 && by(3).seq === 2, J({ o, commits }));
+  check("refusal order: every outcome has its own seq (no two the same)", new Set(o.map((x) => x.seq)).size === o.length, J(o));
+}
+{
+  // No time for a second go (under RETRY_MIN_LEFT_MS before the claim's margin): not tried again, but still told.
+  const t = await night({ scenario: { apply: { 3: { action: "nonsense", refusalRetry: { action: "points", to: 15 } } } }, state: { job: job([P(3, "401")], { deadline_at: new Date(Date.now() + 8 * 60_000).toISOString() }) }, opts: { audit: false } });
+  check("refusal: with under five minutes left before the claim's margin there is no second go, and Chalant is told at once", again(t, 3).length === 0 && t.claims[0]?.outcomes[0]?.applied === false && told(t).length === 1 && /no time/i.test(readFileSync(join(t.notifyDir, told(t)[0]), "utf8")), J([again(t, 3).length, t.notes]));
+}
+{
+  // The moderator's own failure (applyOne threw, MODEL_RETRIES used up) is not the proposal's refusal: it is not given a second ladder here, but it is told and carried like the rest.
+  const t = await night({ scenario: { apply: { 3: { action: "points", to: 15, failFirst: 99 } } }, state: { job: job([P(3, "401")]) }, opts: { audit: false } });
+  check("refusal: a model that never runs is not given the refusal ladder (it already had MODEL_RETRIES), and is told", again(t, 3).length === 0 && t.claims[0]?.outcomes[0]?.applied === false && told(t).length === 1, J([again(t, 3).length, t.notes]));
 }
 });
 

@@ -15,8 +15,9 @@ const audit = /drafter audit/.test(prompt);
 const fix = /Your last attempt failed the checks/.test(prompt);
 const lastRung = /This is the last attempt, and nothing that passed is sent back/.test(prompt);
 const conflictRetry = /## The other rule prevails: interpret, don't return/.test(prompt);
+const refusalRetry = /## A refusal is a bug: fix it, don't return it/.test(prompt);
 const args = process.argv.slice(2);
-appendFileSync(join(here, "fake-claude.calls.jsonl"), JSON.stringify({ conflictRetry, retryPrompt: conflictRetry ? prompt : null, ticket: data.ticket ?? null, build: /# Build one commission/.test(prompt), buildPrompt: data.ticket ? prompt : null, criteria: prompt.includes("CAN THE GAME CARRY IT OUT") && prompt.includes("ENGINE FACTS"), number: data.number, escalation: data.escalation ?? null, rulingPrompt: data.escalation !== undefined ? prompt : null, auditPrompt: audit ? prompt : null, audit, fix, redraft_onto: data.redraft_onto ?? null, effort: args[args.indexOf("--effort") + 1], restricted: args.includes("--restricted"), addDir: args.includes("--add-dir") ? args[args.indexOf("--add-dir") + 1] : null, libraryIndex: args.includes("--add-dir") && existsSync(join(args[args.indexOf("--add-dir") + 1], "index.md")), tools: args[args.indexOf("--tools") + 1], env: Object.keys(process.env).sort() }) + "\n");
+appendFileSync(join(here, "fake-claude.calls.jsonl"), JSON.stringify({ refusalRetry, refusalPrompt: refusalRetry ? prompt : null, conflictRetry, retryPrompt: conflictRetry ? prompt : null, ticket: data.ticket ?? null, build: /# Build one commission/.test(prompt), buildPrompt: data.ticket ? prompt : null, criteria: prompt.includes("CAN THE GAME CARRY IT OUT") && prompt.includes("ENGINE FACTS"), number: data.number, escalation: data.escalation ?? null, rulingPrompt: data.escalation !== undefined ? prompt : null, auditPrompt: audit ? prompt : null, audit, fix, redraft_onto: data.redraft_onto ?? null, effort: args[args.indexOf("--effort") + 1], restricted: args.includes("--restricted"), addDir: args.includes("--add-dir") ? args[args.indexOf("--add-dir") + 1] : null, libraryIndex: args.includes("--add-dir") && existsSync(join(args[args.indexOf("--add-dir") + 1], "index.md")), tools: args[args.indexOf("--tools") + 1], env: Object.keys(process.env).sort() }) + "\n");
 
 if (audit) {
   const a = scenario.audit?.[data.number] ?? { material: false, reading: "as drafted", gap: "" };
@@ -25,7 +26,8 @@ if (audit) {
 }
 const step0 = data.ticket ? scenario.build?.[data.ticket] : scenario.apply?.[data.number];
 const step1 = lastRung && step0?.last ? { ...step0, ...step0.last } : step0;   // `last`: what the model does when told it is the last attempt (the dormant rung)
-const step = conflictRetry && step1?.conflictRetry ? { ...step1, ...step1.conflictRetry } : step1;   // `conflictRetry`: what it does on the attempt that follows a conflict the other rule won (rule 108.4)
+const step2 = conflictRetry && step1?.conflictRetry ? { ...step1, ...step1.conflictRetry } : step1;
+const step = refusalRetry && step2?.refusalRetry ? { ...step2, ...step2.refusalRetry } : step2;   // `refusalRetry`: what it does in the night's second go at a proposal the first go refused (Buster, 2026-12-08)   // `conflictRetry`: what it does on the attempt that follows a conflict the other rule won (rule 108.4)
 // `failFirst: N` on a proposal's step: its first N calls die before doing anything (the CLI could not run: a usage limit, a crash), for the night's retry.
 if (step?.failFirst && !data.ticket) {
   const mine = readFileSync(join(here, "fake-claude.calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => c.number === data.number && !c.audit && !c.ticket).length;
