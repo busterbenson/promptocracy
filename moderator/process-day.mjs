@@ -2142,8 +2142,13 @@ async function runPass(opts) {
     // The rule history (rules-history.json): regenerated from the log, in a commit of its own, before the claim names the head and the day tag lands on it.
     const historyCommit = opts.dryRun ? null : commitRuleHistory(dir, { day: job.day, log });
     const head = git(["rev-parse", "HEAD"], dir).trim();
-    // seq: the order they were applied and committed in (tonight's order), which the enactment follows (rule 107.2).
-    const outcomes = tonight.map((t, i) => (t.applied ? { number: t.number, seq: i + 1, applied: true, commit: t.commit, ...(t.renumbered ? t.renumbered : {}) } : { number: t.number, seq: i + 1, applied: false, reason: reasonFor(t.reason, t.fixes), ...(t.fixes?.length ? { fixes: t.fixes } : {}) }));
+    // seq: the order the commits landed on main in, which the enactment follows (rule 107.2). Not the array slot: a proposal refused first and landed on the second go
+    // sits in its first slot but committed after the ones that landed in between. Applied outcomes take 1..k by their commit's place in HEAD's history; the ones
+    // not applied follow, in tonight's order, so every outcome has its own seq.
+    const landedAt = new Map();
+    for (const [at, sha] of (git(["rev-list", "--reverse", "HEAD"], dir, { allowFail: true }) ?? "").split("\n").filter(Boolean).entries()) landedAt.set(sha, at);
+    const landedSeq = new Map(tonight.map((t, i) => [t, i]).filter(([t]) => t.applied).sort(([a, i], [b, j]) => (landedAt.get(a.commit) ?? Infinity) - (landedAt.get(b.commit) ?? Infinity) || i - j).map(([t], k) => [t, k + 1]));
+    const outcomes = tonight.map((t, i) => (t.applied ? { number: t.number, seq: landedSeq.get(t), applied: true, commit: t.commit, ...(t.renumbered ? t.renumbered : {}) } : { number: t.number, seq: landedSeq.size + tonight.slice(0, i).filter((x) => !x.applied).length + 1, applied: false, reason: reasonFor(t.reason, t.fixes), ...(t.fixes?.length ? { fixes: t.fixes } : {}) }));
     // The builds' outcomes (rule 803.2), only for a job that lists builds (a game whose rules have 803.2).
     const builds = Array.isArray(job.builds) ? built.map(buildOutcome) : null;
     if (opts.dryRun) return { status: "dry-run", outcomes, head, ...(builds ? { builds } : {}) };

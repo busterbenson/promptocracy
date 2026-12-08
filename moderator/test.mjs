@@ -1659,6 +1659,16 @@ const P81_REASON = "its change went outside the rule it changes (rules/rulebook.
   check("refusal: a refusal that survived leaves nothing of the thrown-away attempts on main", !log(t.repo.bare).some((x) => /^P3:/.test(x)), log(t.repo.bare).slice(0, 3).join(" | "));
 }
 {
+  // Codex P1 on #267: P3 is refused first, P5 lands, then P3 lands on the second go. The commits are P5 then P3, so the claim's seq (which the Worker's
+  // enactStatements orders rule revisions by, apply_seq) must say P5 = 1, P3 = 2, not the slot order P3 = 1, P5 = 2.
+  const t = await night({ scenario: { apply: { 3: { action: "nonsense", refusalRetry: { action: "points", to: 15 } }, 5: { action: "win", to: 50 } } }, state: { job: job([P(3, "401"), P(5, "402.2")]) }, opts: { audit: false } });
+  const o = t.claims[0]?.outcomes ?? [], by = (n) => o.find((x) => x.number === n);
+  const commits = g(["log", "--format=%H %s", "main"], t.repo.bare).trim().split("\n").reverse();
+  const order = (n) => commits.findIndex((c) => c.startsWith(by(n)?.commit) && new RegExp(`^\\S+ P${n}:`).test(c));
+  check("refusal order: P3 refused then landed after P5: the claim's seq follows the commits (P5 = 1, P3 = 2)", by(3)?.applied && by(5)?.applied && order(5) >= 0 && order(5) < order(3) && by(5).seq === 1 && by(3).seq === 2, J({ o, commits }));
+  check("refusal order: every outcome has its own seq (no two the same)", new Set(o.map((x) => x.seq)).size === o.length, J(o));
+}
+{
   // No time for a second go (under RETRY_MIN_LEFT_MS before the claim's margin): not tried again, but still told.
   const t = await night({ scenario: { apply: { 3: { action: "nonsense", refusalRetry: { action: "points", to: 15 } } } }, state: { job: job([P(3, "401")], { deadline_at: new Date(Date.now() + 8 * 60_000).toISOString() }) }, opts: { audit: false } });
   check("refusal: with under five minutes left before the claim's margin there is no second go, and Chalant is told at once", again(t, 3).length === 0 && t.claims[0]?.outcomes[0]?.applied === false && told(t).length === 1 && /no time/i.test(readFileSync(join(t.notifyDir, told(t)[0]), "utf8")), J([again(t, 3).length, t.notes]));
