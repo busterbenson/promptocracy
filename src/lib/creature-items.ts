@@ -24,7 +24,7 @@ export function eatStatements(env: Env, game: { id: string; day?: number | null 
 
 /**
  * Statements for a hurt that takes a creature from `from` hearts to `left` (never below 0): its hearts are written, and at 0 it leaves the board (`gone_day` = the game's day, rules 601.3,
- * 603.2). History says "Blob lost 1 heart and has 2 left." and, at 0, "Blob died." @rule 601.3, 603.2
+ * 603.2). `guardFrom` (the hearts the rules saw) makes the hurt guard itself, for an action whose batch does not guard the creature (see below). History says "Blob lost 1 heart and has 2 left." and, at 0, "Blob died." @rule 601.3, 603.2
  */
 export function hurtStatements(env: Env, game: { id: string; day?: number | null }, creature: { id: number; name: string }, lost: number, left: number, o: { now?: string; guardFrom?: number } = {}) {
   const now = o.now ?? nowIso(), day = game.day || null, phase = day === null ? null : "day";

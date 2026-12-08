@@ -621,7 +621,7 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   const stmts: any[] = [];
   const tileEntries = new Set<string>(catalogOf(game).filter((e: any) => e.kind === "tile").map((e: any) => e.id));
   // What the action's own effects have already taken from a creature in this list (an eat) and its hearts after each hurt (rules 601.3, 704.1): the holdings and hearts the effects see are the ctx's plus the give
-  // the same batch makes, less what an earlier effect in the list took, so two eats of one Flower, or a hurt past 0, are refused rather than dropped.
+  // the same batch makes, less what an earlier effect in the list took, so two eats of one Flower are refused; a hurt of a creature an earlier hurt in the list already killed is skipped (no second "died" line).
   const ate = new Map<string, number>(), hearts = new Map<number, number | null>(), removedNow = new Set<number>(), healed = new Map<string, number>(), hurtNow = new Map<string, number>();
   const creatureCatalog = catalogOf(game);
   // The tiles this action's chart effects name: where each one's statement sits in `stmts` and the chart that decides it so far (the later rule's, see the chart branch below).
