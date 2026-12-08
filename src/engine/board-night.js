@@ -269,6 +269,8 @@ export function createBoard({ n, players, creatures, catalog, tiles, nextId, str
         structures: S.map((o) => ({ ...o })),
         nextCreatureId: id,
         spells: SP.map((x) => ({ ...x })),
+        // A tile a rule gave another entry tonight (capability retile) shows it to the next rule; hills and every other tile stay as charted.
+        ...(T.size ? { tiles: makeTiles(tiles.list().map((t) => T.has(`${t.x},${t.y},${t.z}`) ? { ...t, entry: T.get(`${t.x},${t.y},${t.z}`) } : t)) } : {}),
       };
     },
   };

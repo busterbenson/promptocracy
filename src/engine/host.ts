@@ -1255,6 +1255,10 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
       // One placed earlier this same night (`fresh`) has no row to mark, and no id of its own for the line's args.
       if (!op.fresh) stmts.push(env.DB.prepare(`UPDATE structures SET gone_day = ? WHERE game_id = ? AND id = ? AND gone_day IS NULL AND ${open}`).bind(n, game.id, op.structure, ...ob));
       ev("structure_removed", `${entryName(op.entry)} on ${tileOf(op.x, op.y, op.z)} is gone.`, "removed", op.fresh ? { entry: op.entry } : { entry: op.entry, structure: op.structure }, null);
+    } else if (op.op === "retile") {
+      // A rule gave a charted tile another catalog entry (capability retile): guarded UPDATE, so a retried night changes nothing twice; hills are not touched.
+      stmts.push(env.DB.prepare(`UPDATE tiles SET entry_id = ? WHERE game_id = ? AND x = ? AND y = ? AND z = ? AND ${open}`).bind(op.entry, game.id, op.x, op.y, op.z, ...ob));
+      ev("tile_retiled", `${tileOf(op.x, op.y, op.z)} became ${entryName(op.entry)}.`, "tileRetiled", { entry: op.entry, from: op.from }, null);
     } else if (op.op === "step") {
       stmts.push(env.DB.prepare(`UPDATE creatures SET x = ?, y = ?, z = ? WHERE game_id = ? AND id = ? AND ${open}`).bind(op.x, op.y, op.z, game.id, op.id, ...ob));
     } else if (op.op === "move") {

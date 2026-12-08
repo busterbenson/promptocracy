@@ -135,6 +135,8 @@ export type Effect =
   | { type: "step"; creature: number; to: Tile }
   /** night only: moves a living player's piece, or a Ghost's, to a charted tile with no piece or creature on it. Skipped, and logged in History, when the tile is uncharted or occupied or the player is dead (or unknown). Does not chart. */
   | { type: "move"; player: string; to: Tile; reason?: string }
+  /** night only: a tile that is already charted gets another catalog tile entry (capability retile). `tile` must be charted and `entry` a tile entry of the catalog, or the night refuses it; the same entry as now changes nothing. Later night rules see the new entry in ctx.tiles the same night; the tile's hills stay. */
+  | { type: "retile"; tile: Tile; entry: string }
   | { type: "bite"; target: { player: string } | { creature: number }; hearts: number }
   | { type: "rest"; creature: number }
   | { type: "rise"; player: string }
