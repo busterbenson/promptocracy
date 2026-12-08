@@ -193,6 +193,21 @@ export async function loadVisits(env: Env, gameId: string): Promise<{ player: st
   return out;
 }
 /**
+ * Where a player's piece stood just before the History line `beforeId`: the destination of their newest move line (own move, template 'walked'; a rule's move, template 'moved'; or an older
+ * sentence read back with parseLabel) with a smaller id. null when History has none (never moved: the start tile is not in History), so a caller never guesses. @rule 504.2
+ */
+export async function positionBefore(env: Env, gameId: string, playerId: string, beforeId: number): Promise<{ x: number; y: number; z: number } | null> {
+  const rows = (await env.DB.prepare("SELECT template, args, text FROM events WHERE game_id = ? AND kind = 'piece_moved' AND player_id = ? AND id < ? ORDER BY id DESC LIMIT 20").bind(gameId, playerId, beforeId).all()).results as any[];
+  for (const r of rows) {
+    let to: { x: number; y: number; z?: number } | null = null;
+    if (r.template === "walked" || r.template === "moved") { try { to = JSON.parse(r.args)?.to ?? null; } catch { to = null; } }
+    else if (r.template == null) { const m = /\) (?:was )?moved to ([^.]+)\.$/.exec(String(r.text ?? "")); to = m ? parseLabel(m[1]) : null; }
+    if (to && Number.isInteger(to.x) && Number.isInteger(to.y)) return { x: to.x, y: to.y, z: to.z ?? 0 };
+    return null;   // the newest move line could not be read: refuse rather than reach for an older one
+  }
+  return null;
+}
+/**
  * What every player did today, oldest first (capability `today`, ctx.today): gives of items to players (item_moves) and to creatures (creature_item_moves, with the creature's catalog entry,
  * kept in `creatures` after it leaves the board), the grants a rule made after an action (item_moves with no once-id and no rule), and the tiles pieces left (tile_departures). Gives to
  * players and to creatures are merged by time, then by id; and the strikes of the day, of players and of creatures (601.2), oldest first. Empty before day 1. @rule 504.2, 601.2, 704.1
@@ -259,7 +274,7 @@ export async function loadEra(env: Env, gameId: string) {
 
 // The full context for a move or a spawn: the settings, every piece and every charted tile.
 /** @rule 501 */
-export async function boardContext(env: Env, game: any, today?: Today) {
+export async function boardContext(env: Env, game: any, today?: Today, place?: { ref: string; x: number; y: number; z: number }) {
   const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily, book, visits, era] = await Promise.all([
     loadTiles(env, game.id),
     env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all(),
@@ -277,7 +292,7 @@ export async function boardContext(env: Env, game: any, today?: Today) {
   const acquired = await loadAcquired(env, game.id, held);
   const dayStarts = await loadDayStarts(env, game.id);
   return makeContext({
-    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, acquired, dayStarts), leftToday, today: daily, visits, era, ...book,
+    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(place ? (pieces.results as PlayerRow[]).map((r) => (r.id === place.ref ? { ...r, x: place.x, y: place.y, z: place.z } : r)) : (pieces.results as PlayerRow[]), held, acquired, dayStarts), leftToday, today: daily, visits, era, ...book,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: rngOf(env, game, "board"), biteRules: biteRulesOf(game),
   });
@@ -617,7 +632,7 @@ export function pointsStatements(env: Env, game: any, playerId: string, delta: n
 
 // Runs the game's afterAction hooks and turns the effects into D1 statements for the action's own batch.
 /** @rule 504, 701.1, 704.1 */
-export function afterActionStatements(env: Env, game: any, ctx: any, actor: { ref: string }, action: any, now = nowIso()) {
+export function afterActionStatements(env: Env, game: any, ctx: any, actor: { ref: string }, action: any, now = nowIso(), effectsOf?: any[]) {
   const stmts: any[] = [];
   const tileEntries = new Set<string>(catalogOf(game).filter((e: any) => e.kind === "tile").map((e: any) => e.id));
   // What the action's own effects have already taken from a creature in this list (an eat) and its hearts after each hurt (rules 601.3, 704.1): the holdings and hearts the effects see are the ctx's plus the give
@@ -626,7 +641,8 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   const creatureCatalog = catalogOf(game);
   // The tiles this action's chart effects name: where each one's statement sits in `stmts` and the chart that decides it so far (the later rule's, see the chart branch below).
   const charted = new Map<string, { at: number; t: any }>();
-  for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
+  // `effectsOf`: effects the caller already evaluated (a replay shows the operator the very list it then applies; a rule that draws from ctx.rng must not be asked twice)
+  for (const e of effectsOf ?? rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
     if (e.type === "eat" || e.type === "hurt") {
       // An eat is offered only after the give that put the item in the creature's mouth, and only for that creature: only the give's own batch guards a creature's holdings (src/routes/api-give-creature.ts).
