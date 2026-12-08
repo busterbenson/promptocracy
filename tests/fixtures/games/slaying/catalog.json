@@ -1,0 +1,66 @@
+[
+  {
+    "id": "C1",
+    "name": "Blob",
+    "kind": "creature",
+    "attrs": {
+      "temper": "hostile",
+      "hearts": 3
+    },
+    "flavor": {}
+  },
+  {
+    "id": "C2",
+    "name": "Moth",
+    "kind": "creature",
+    "attrs": {
+      "temper": "neutral",
+      "hearts": 2
+    },
+    "flavor": {}
+  },
+  {
+    "id": "I1",
+    "name": "Flower",
+    "kind": "item",
+    "attrs": {
+      "acquired": "706"
+    },
+    "flavor": {},
+    "madeBy": "W4",
+    "day": 0
+  },
+  {
+    "id": "I2",
+    "name": "Pebble",
+    "kind": "item",
+    "attrs": {
+      "acquired": "704"
+    },
+    "flavor": {},
+    "madeBy": "W5",
+    "day": 0
+  },
+ {
+  "id": "F1",
+  "name": "Day Info Card",
+  "kind": "feature",
+  "attrs": {},
+  "flavor": {
+   "position": "top left of the board, floating"
+  },
+  "madeBy": "W22",
+  "day": 0
+ },
+ {
+  "id": "F2",
+  "name": "Inventory Bar",
+  "kind": "feature",
+  "attrs": {},
+  "flavor": {
+   "look": "Minecraft-style hot bar"
+  },
+  "madeBy": "W20",
+  "day": 0
+ }
+]

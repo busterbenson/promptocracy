@@ -52,13 +52,13 @@ import { builderOn, clockNow, isLocked, deployDeadline, deployedSha, notAppliedS
 import { claimRows, claimStatements, pendingBuilds, readBuilds } from "../lib/builds.js";
 import { localDate } from "../lib/day-gate.js";
 import { notificationText } from "../lib/escalate.js";
-import { BOARD_OPEN, NEXT_NIGHT_SEQ, bundleFor, itemEntriesOf, landedEnactStatements, nightBoardStatements, nightState, orderPassed } from "../engine/host";
+import { BOARD_OPEN, NEXT_NIGHT_SEQ, RuleError, afterActionStatements, boardContext, bundleFor, loadGiven, rulesFor, itemEntriesOf, landedEnactStatements, nightBoardStatements, nightState, orderPassed } from "../engine/host";
 import { carriedLine, noticeProblem, nightPending } from "../lib/carry.js";
 import { LANDED_MAX, cleanNote, landedFromArgs, landedLine, landedProblem, mayLandIn } from "../lib/landed.js";
 import { noticeLink, outcomeNotice } from "../lib/history.js";
 import { parseBook, renumbered } from "../lib/proposals.js";
 import { grantStatements } from "../lib/items";
-import { Ctx, json, nowIso, readJson, sha256Hex } from "../lib/util";
+import { Ctx, json, nowIso, readJson, sha256Hex, who } from "../lib/util";
 
 const SHA = /^[0-9a-f]{40}$/;
 const MAX_REASON = 400, MAX_NOTE = 600, MAX_FIXES = 3, MAX_FIX = 200;
@@ -860,4 +860,123 @@ export const grantItems = async (ctx: Ctx) => {
     }
   }
   return json({ ok: true, granted, already });
+};
+
+// ---- replaying one logged action (rules 601.3, 603.2; Buster, 2026-12-08: "kill the blob for me") ------------------------------------------------------
+// A strike the rules of its day could not carry out (a strike could not take a creature's last heart, 605.1) was logged, spent the player's punch and changed nothing. When the rules change, the operator
+// applies that one action again under the rules as they stand now: the rules' afterAction runs for it as if the player did it now from where they stand (no actionAllowed: it was allowed when it was
+// taken), its effects land in one batch after one History line. The line is a moderator notice (never a `creature_struck`/`player_struck` line), so the day's strike count, which every once-a-day
+// limit reads (rule 601.2's ctx.today.strikes), is not touched: no new punch. The line also is the key: its args name the action, so a second apply finds it and is refused (409).
+/** The History lines a logged strike is: kind -> the action the rules' afterAction is asked about. @rule 601.3 */
+const STRIKE_KINDS: Record<string, string> = { creature_struck: "strike", player_struck: "strike_player" };
+const STRIKE_KINDS_SQL = "('creature_struck', 'player_struck')";
+const REPLAYED = "kind = 'moderator_notice' AND template = 'actionReplayed' AND json_extract(args, '$.action') = ?";
+
+/** What a replay of one logged action would do, or why it cannot. Reads only. @rule 601.3 */
+async function replayActionPlan(ctx: Ctx, raw: unknown) {
+  const { env } = ctx, game = ctx.data.game!;
+  const id = typeof raw === "string" && /^\d{1,9}$/.test(raw) ? Number(raw) : typeof raw === "number" && Number.isSafeInteger(raw) ? raw : NaN;
+  if (!Number.isInteger(id) || id < 1) return { status: 400, error: "Name the action: its History id, a whole number, 1 or more." };
+  const ev: any = await env.DB.prepare(`SELECT id, kind, args, day, created_at, player_id FROM events WHERE game_id = ? AND id = ? AND kind IN ${STRIKE_KINDS_SQL} AND player_id IS NOT NULL`).bind(game.id, id).first();
+  if (!ev) return { status: 404, error: "That History line is not a logged strike of this game." };
+  const args = JSON.parse(ev.args || "{}"), kind = STRIKE_KINDS[ev.kind];
+  const actor: any = await env.DB.prepare("SELECT id, display_name, color, dead_day FROM players WHERE game_id = ? AND id = ?").bind(game.id, ev.player_id).first();
+  const nowMs = await clockNow(env), seen = await newestEvent(env, game.id);
+  const replayed = !!(await env.DB.prepare(`SELECT 1 AS x FROM events WHERE game_id = ? AND ${REPLAYED}`).bind(game.id, id).first());
+  let targetName = "?", problem: string | null = null, effects: any[] = [], line: string | null = null;
+  const action: any = kind === "strike" ? { kind, creature: args.creature } : { kind, target: args.target };
+  if (kind === "strike") {
+    const c: any = await env.DB.prepare("SELECT entry_id, gone_day FROM creatures WHERE game_id = ? AND id = ?").bind(game.id, args.creature).first();
+    targetName = c ? ((bundleFor(game).bundle as any).catalog ?? []).find((e: any) => e.id === c.entry_id)?.name ?? c.entry_id : "a creature";
+    if (!c || c.gone_day !== null) problem = "The creature is no longer on the board.";
+  } else {
+    const t: any = await env.DB.prepare("SELECT display_name, dead_day FROM players WHERE game_id = ? AND id = ?").bind(game.id, args.target).first();
+    targetName = t?.display_name ?? "a player";
+    if (!t || t.dead_day != null) problem = "The player who was struck is not living.";
+  }
+  if (!actor || actor.dead_day != null) problem = "The player who struck is not living.";
+  const today: any = game.day ? await env.DB.prepare("SELECT status, ends_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, game.day).first() : null;
+  if (!problem && (game.status !== "playing" || game.phase !== "open" || !today || isLocked(game, today, nowMs))) problem = "The game is processing a night; apply after it opens.";
+  let statements: any[] = [];
+  if (replayed) problem = "This action was already replayed; it is applied once.";
+  else if (!problem) {
+    try {
+      const bctx = await boardContext(env, game, { moved: false, gave: false, given: await loadGiven(env, game.id, actor.id, game.day) });
+      const names = new Map<string, string>(bctx.players.map((p: any) => [p.ref, ""]));
+      for (const r of ((await env.DB.prepare("SELECT id, display_name FROM players WHERE game_id = ?").bind(game.id).all()).results ?? []) as any[]) names.set(r.id, r.display_name);
+      effects = rulesFor(game).afterAction(bctx, { ref: actor.id }, action).map((e: any) => ("player" in e ? { ...e, name: names.get(e.player) ?? e.player } : e));
+      statements = afterActionStatements(env, game, bctx, { ref: actor.id }, action, nowIso(nowMs));
+    } catch (e: any) {
+      if (e instanceof RuleError) return { status: 500, error: `A rule failed: ${e.message}` };
+      throw e;
+    }
+  }
+  const md = new Intl.DateTimeFormat("en-CA", { timeZone: timeZoneOf(game), month: "2-digit", day: "2-digit" }).format(nowMs);
+  if (!problem || replayed) line = `The moderator applied ${actor?.display_name ?? "a player"}'s ${kind === "strike" ? "strike at" : "strike of"} ${targetName} again under today's rules (moderator ruling, ${md}).`;
+  return { status: 200, id, ev, actor, kind, targetName, effects, statements, problem, replayed, line, seen, nowMs };
+}
+
+/** A player's recent logged strikes (newest first), and each one's id. @rule 601.3 */
+async function replayActionList(ctx: Ctx, name: string) {
+  const { env } = ctx, game = ctx.data.game!;
+  const p: any = await env.DB.prepare("SELECT id, display_name FROM players WHERE game_id = ? AND lower(display_name) = lower(?)").bind(game.id, name).first();
+  if (!p) return json({ error: `No player named ${name}.` }, 404);
+  const rows = ((await env.DB.prepare(
+    `SELECT e.id, e.kind, e.args, e.day, e.created_at, EXISTS (SELECT 1 FROM events r WHERE r.game_id = e.game_id AND r.${REPLAYED.replace(/\?/, "e.id")}) AS replayed
+     FROM events e WHERE e.game_id = ? AND e.player_id = ? AND e.kind IN ${STRIKE_KINDS_SQL} ORDER BY e.id DESC LIMIT 20`,
+  ).bind(game.id, p.id).all()).results ?? []) as any[];
+  const catalog = (bundleFor(game).bundle as any).catalog ?? [];
+  const actions = [];
+  for (const r of rows) {
+    const a = JSON.parse(r.args || "{}");
+    let target: string;
+    if (r.kind === "creature_struck") {
+      const c: any = await env.DB.prepare("SELECT entry_id FROM creatures WHERE game_id = ? AND id = ?").bind(game.id, a.creature).first();
+      target = catalog.find((e: any) => e.id === c?.entry_id)?.name ?? "a creature";
+    } else target = ((await env.DB.prepare("SELECT display_name FROM players WHERE game_id = ? AND id = ?").bind(game.id, a.target).first()) as any)?.display_name ?? "a player";
+    actions.push({ id: r.id, kind: STRIKE_KINDS[r.kind], by: p.display_name, target, day: r.day, at: r.created_at, already_replayed: !!r.replayed });
+  }
+  return json({ player: p.display_name, actions });
+}
+
+/** Reads only: `?list=<player>` finds the ids; `?action=<id>` says what replaying that action would do under today's rules. @rule 601.3 */
+export const replayActionDryRun = async (ctx: Ctx) => {
+  if (!(await authorized(ctx))) return unauthorized();
+  const q = new URL(ctx.request.url).searchParams;
+  if (q.get("list")) return replayActionList(ctx, q.get("list")!);
+  const plan: any = await replayActionPlan(ctx, q.get("action"));
+  if (plan.status !== 200) return json({ error: plan.error }, plan.status);
+  const { ev, actor, kind, targetName } = plan;
+  return json({
+    action: { id: plan.id, kind, by: actor?.display_name ?? null, by_id: ev.player_id, target: targetName, day: ev.day, at: ev.created_at },
+    acting: "The rules are asked as if the player acts now, from where they stand now, on today's board (not where they stood when it was logged).",
+    effects: plan.effects, statements: plan.statements.length, line: plan.line, already_replayed: plan.replayed, can_apply: !plan.problem, problem: plan.problem, seen_event: plan.seen,
+  });
+};
+
+/** Applies one logged action again, once: History first, then the rules' effects, in one batch; no new punch. 409 when already replayed, the creature is gone or the actor is not living. @rule 601.3 */
+export const replayAction = async (ctx: Ctx) => {
+  if (!(await authorized(ctx))) return unauthorized();
+  const { env } = ctx, game = ctx.data.game!;
+  const body = await readJson(ctx.request);
+  const plan: any = await replayActionPlan(ctx, body?.action);
+  if (plan.status !== 200) return json({ error: plan.error, applied: false }, plan.status);
+  if (plan.problem) return json({ error: plan.problem, applied: false }, 409);
+  // The batch is guarded like the board's replay: it rolls back (409) when any History line came after the one the operator saw, or the day is no longer open; and the line itself
+  // refuses when an equal replay line exists, so two racing applies write one.
+  const seen = Number.isInteger(body?.seen_event) && body.seen_event >= 0 ? Math.min(body.seen_event, plan.seen) : plan.seen, now = nowIso(plan.nowMs);
+  const line = env.DB.prepare(
+    `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id)
+     SELECT g.id, 'moderator_notice', CASE WHEN NOT EXISTS (SELECT 1 FROM events WHERE game_id = g.id AND ${REPLAYED}) THEN ? ELSE NULL END, ?, g.day, 'day', 'actionReplayed', json_object('action', ?, 'by', ?), NULL
+     FROM games g WHERE g.id = ?`,
+  ).bind(plan.id, plan.line, now, plan.id, plan.ev.player_id, game.id);
+  try { await env.DB.batch([unchanged(env, game.id, seen, now), line, ...plan.statements]); }
+  catch (e: any) {
+    const msg = String(e?.message || e) + String(e?.cause?.message || "");
+    if (SEEN_CHANGED.test(msg)) return json({ error: "The board changed while applying; read the plan again and retry.", applied: false }, 409);
+    if (/NOT NULL constraint failed/i.test(msg)) return json({ error: "This action was already replayed; it is applied once.", applied: false }, 409);
+    return json({ error: `The action was not applied: ${e?.message || e}`, applied: false }, 500);
+  }
+  const history = ((await env.DB.prepare("SELECT text FROM events WHERE game_id = ? AND id > ? ORDER BY id").bind(game.id, plan.seen).all()).results as any[]).map((h) => h.text);
+  return json({ applied: true, action: plan.id, effects: plan.effects, history });
 };
