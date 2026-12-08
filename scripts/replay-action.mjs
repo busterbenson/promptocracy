@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The operator's replay of ONE logged player action under the CURRENT rules (a moderator ruling). A strike that the rules of the day could not carry out (it was logged, the player's punch was spent, nothing
-// happened) is applied again, once, under today's rules: the Worker runs the rules' afterAction for it as if the player did it now from where they stand, writes one History line first, and spends no
+// happened) is applied again, once, under today's rules: the Worker runs the rules' afterAction for it with the player placed where they stood when they acted (their newest move line in History before the action; refused if none) and everyone else where they are now, writes one History line first, and spends no
 // new punch (the replay is not a strike line, so it is not counted for any once-a-day limit). The action is named by its History id; --list finds it. The database is the Worker's, so this calls its
 // moderator route `replay-action` (bearer token, as grant-items.mjs does); it never touches D1 itself. A second --apply on the same action is refused (409).
 //

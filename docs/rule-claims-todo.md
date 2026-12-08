@@ -390,9 +390,9 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-moderator.ts (3)
 
-- line 80: `unauthorized`
-- line 502: `unchanged`
-- line 723: `num`
+- line 81: `unauthorized`
+- line 503: `unchanged`
+- line 724: `num`
 
 ## src/routes/api-notes.ts (1)
 

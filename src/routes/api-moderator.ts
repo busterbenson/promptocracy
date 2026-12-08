@@ -51,8 +51,9 @@ import { PRICES } from "../lib/chat.js";
 import { builderOn, clockNow, isLocked, deployDeadline, deployedSha, notAppliedStatements, timeZoneOf } from "../lib/day";
 import { claimRows, claimStatements, pendingBuilds, readBuilds } from "../lib/builds.js";
 import { localDate } from "../lib/day-gate.js";
+import { tileLabel } from "../lib/geometry.js";
 import { notificationText } from "../lib/escalate.js";
-import { BOARD_OPEN, NEXT_NIGHT_SEQ, RuleError, afterActionStatements, boardContext, bundleFor, loadGiven, rulesFor, itemEntriesOf, landedEnactStatements, nightBoardStatements, nightState, orderPassed } from "../engine/host";
+import { BOARD_OPEN, NEXT_NIGHT_SEQ, RuleError, afterActionStatements, boardContext, bundleFor, loadGiven, positionBefore, rulesFor, itemEntriesOf, landedEnactStatements, nightBoardStatements, nightState, orderPassed } from "../engine/host";
 import { carriedLine, noticeProblem, nightPending } from "../lib/carry.js";
 import { LANDED_MAX, cleanNote, landedFromArgs, landedLine, landedProblem, mayLandIn } from "../lib/landed.js";
 import { noticeLink, outcomeNotice } from "../lib/history.js";
@@ -872,6 +873,9 @@ const STRIKE_KINDS: Record<string, string> = { creature_struck: "strike", player
 const STRIKE_KINDS_SQL = "('creature_struck', 'player_struck')";
 const REPLAYED = "kind = 'moderator_notice' AND template = 'actionReplayed' AND json_extract(args, '$.action') = ?";
 
+/** The actor's place when they acted cannot be read from History. @rule 504.2 */
+class NoPosition extends Error {}
+
 /** What a replay of one logged action would do, or why it cannot. Reads only. @rule 601.3 */
 async function replayActionPlan(ctx: Ctx, raw: unknown) {
   const { env } = ctx, game = ctx.data.game!;
@@ -898,23 +902,27 @@ async function replayActionPlan(ctx: Ctx, raw: unknown) {
   if (!actor || actor.dead_day != null) problem = "The player who struck is not living.";
   const today: any = game.day ? await env.DB.prepare("SELECT status, ends_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, game.day).first() : null;
   if (!problem && (game.status !== "playing" || game.phase !== "open" || !today || isLocked(game, today, nowMs))) problem = "The game is processing a night; apply after it opens.";
-  let statements: any[] = [];
+  let statements: any[] = [], placed: { x: number; y: number; z: number } | null = null;
   if (replayed) problem = "This action was already replayed; it is applied once.";
   else if (!problem) {
     try {
-      const bctx = await boardContext(env, game, { moved: false, gave: false, given: await loadGiven(env, game.id, actor.id, game.day) });
+      // The actor is placed where they stood when they acted (their newest move line before the action's own line); everyone else is where they are now. Never the actor's current position.
+      placed = await positionBefore(env, game.id, actor.id, id);
+      if (!placed) throw new NoPosition();
+      const bctx = await boardContext(env, game, { moved: false, gave: false, given: await loadGiven(env, game.id, actor.id, game.day) }, { ref: actor.id, ...placed });
       const names = new Map<string, string>(bctx.players.map((p: any) => [p.ref, ""]));
       for (const r of ((await env.DB.prepare("SELECT id, display_name FROM players WHERE game_id = ?").bind(game.id).all()).results ?? []) as any[]) names.set(r.id, r.display_name);
       effects = rulesFor(game).afterAction(bctx, { ref: actor.id }, action).map((e: any) => ("player" in e ? { ...e, name: names.get(e.player) ?? e.player } : e));
       statements = afterActionStatements(env, game, bctx, { ref: actor.id }, action, nowIso(nowMs));
     } catch (e: any) {
-      if (e instanceof RuleError) return { status: 500, error: `A rule failed: ${e.message}` };
-      throw e;
+      if (e instanceof NoPosition) problem = `Where ${actor.display_name} stood when they struck cannot be found in History (no move line before it), so it cannot be replayed from the right place.`;
+      else if (e instanceof RuleError) return { status: 500, error: `A rule failed: ${e.message}` };
+      else throw e;
     }
   }
   const md = new Intl.DateTimeFormat("en-CA", { timeZone: timeZoneOf(game), month: "2-digit", day: "2-digit" }).format(nowMs);
   if (!problem || replayed) line = `The moderator applied ${actor?.display_name ?? "a player"}'s ${kind === "strike" ? "strike at" : "strike of"} ${targetName} again under today's rules (moderator ruling, ${md}).`;
-  return { status: 200, id, ev, actor, kind, targetName, effects, statements, problem, replayed, line, seen, nowMs };
+  return { status: 200, id, ev, actor, kind, targetName, effects, statements, problem, replayed, line, seen, nowMs, placed };
 }
 
 /** A player's recent logged strikes (newest first), and each one's id. @rule 601.3 */
@@ -950,7 +958,7 @@ export const replayActionDryRun = async (ctx: Ctx) => {
   const { ev, actor, kind, targetName } = plan;
   return json({
     action: { id: plan.id, kind, by: actor?.display_name ?? null, by_id: ev.player_id, target: targetName, day: ev.day, at: ev.created_at },
-    acting: "The rules are asked as if the player acts now, from where they stand now, on today's board (not where they stood when it was logged).",
+    acting: `${actor?.display_name ?? "The player"} is placed where they stood when they struck (${plan.placed ? tileLabel(plan.placed.x, plan.placed.y, plan.placed.z) : "not found in History"}); everyone else is where they are now, on today's board.`,
     effects: plan.effects, statements: plan.statements.length, line: plan.line, already_replayed: plan.replayed, can_apply: !plan.problem, problem: plan.problem, seen_event: plan.seen,
   });
 };

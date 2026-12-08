@@ -193,6 +193,21 @@ export async function loadVisits(env: Env, gameId: string): Promise<{ player: st
   return out;
 }
 /**
+ * Where a player's piece stood just before the History line `beforeId`: the destination of their newest move line (own move, template 'walked'; a rule's move, template 'moved'; or an older
+ * sentence read back with parseLabel) with a smaller id. null when History has none (never moved: the start tile is not in History), so a caller never guesses. @rule 504.2
+ */
+export async function positionBefore(env: Env, gameId: string, playerId: string, beforeId: number): Promise<{ x: number; y: number; z: number } | null> {
+  const rows = (await env.DB.prepare("SELECT template, args, text FROM events WHERE game_id = ? AND kind = 'piece_moved' AND player_id = ? AND id < ? ORDER BY id DESC LIMIT 20").bind(gameId, playerId, beforeId).all()).results as any[];
+  for (const r of rows) {
+    let to: { x: number; y: number; z?: number } | null = null;
+    if (r.template === "walked" || r.template === "moved") { try { to = JSON.parse(r.args)?.to ?? null; } catch { to = null; } }
+    else if (r.template == null) { const m = /\) (?:was )?moved to ([^.]+)\.$/.exec(String(r.text ?? "")); to = m ? parseLabel(m[1]) : null; }
+    if (to && Number.isInteger(to.x) && Number.isInteger(to.y)) return { x: to.x, y: to.y, z: to.z ?? 0 };
+    return null;   // the newest move line could not be read: refuse rather than reach for an older one
+  }
+  return null;
+}
+/**
  * What every player did today, oldest first (capability `today`, ctx.today): gives of items to players (item_moves) and to creatures (creature_item_moves, with the creature's catalog entry,
  * kept in `creatures` after it leaves the board), the grants a rule made after an action (item_moves with no once-id and no rule), and the tiles pieces left (tile_departures). Gives to
  * players and to creatures are merged by time, then by id; and the strikes of the day, of players and of creatures (601.2), oldest first. Empty before day 1. @rule 504.2, 601.2, 704.1
@@ -259,7 +274,7 @@ export async function loadEra(env: Env, gameId: string) {
 
 // The full context for a move or a spawn: the settings, every piece and every charted tile.
 /** @rule 501 */
-export async function boardContext(env: Env, game: any, today?: Today) {
+export async function boardContext(env: Env, game: any, today?: Today, place?: { ref: string; x: number; y: number; z: number }) {
   const [tiles, pieces, creatures, structures, catalog, held, leftToday, creatureHeld, daily, book, visits, era] = await Promise.all([
     loadTiles(env, game.id),
     env.DB.prepare(`SELECT ${PLAYER_COLS} FROM players WHERE game_id = ?`).bind(game.id).all(),
@@ -277,7 +292,7 @@ export async function boardContext(env: Env, game: any, today?: Today) {
   const acquired = await loadAcquired(env, game.id, held);
   const dayStarts = await loadDayStarts(env, game.id);
   return makeContext({
-    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(pieces.results as PlayerRow[], held, acquired, dayStarts), leftToday, today: daily, visits, era, ...book,
+    day: game.day || null, now: nowIso(), settings: gameSettings(game), players: playersOf(place ? (pieces.results as PlayerRow[]).map((r) => (r.id === place.ref ? { ...r, x: place.x, y: place.y, z: place.z } : r)) : (pieces.results as PlayerRow[]), held, acquired, dayStarts), leftToday, today: daily, visits, era, ...book,
     creatures: creaturesOf(creatures, game.day || null, creatureHeld), structures: structuresOf(structures), catalog,
     tiles: makeTiles(tiles), turn: turnOf(game, today), rng: rngOf(env, game, "board"), biteRules: biteRulesOf(game),
   });

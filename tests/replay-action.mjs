@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { readFileSync } from "node:fs";
 import { ROOT, createGame, d1, freePort, join, migrate, newState, startRulesStub, startServer } from "./lib.mjs";
+import { tileLabel } from "../src/lib/geometry.js";
 import { describe as describePlan, run as runScript } from "../scripts/replay-action.mjs";
 
 let pass = 0, fail = 0;
@@ -38,6 +39,9 @@ try {
   const put = (n, x, y) => d1(state, `UPDATE players SET x = ${x}, y = ${y}, z = 0 WHERE game_id = '${gid}' AND display_name = '${n}'`);
   const score = (n) => d1(state, `SELECT score FROM players WHERE game_id = '${gid}' AND display_name = '${n}'`)[0].score;
   const creature = (x, y, hearts, gone = "NULL") => { d1(state, `INSERT INTO creatures (game_id, entry_id, x, y, z, hearts, appeared_day, gone_day) VALUES ('${gid}', 'C1', ${x}, ${y}, 0, ${hearts}, 1, ${gone})`); return d1(state, "SELECT MAX(id) AS id FROM creatures")[0].id; };
+  // History's own-move lines: the new kind carries the destination in its args (template 'walked'); an older line has only its sentence, read back by label
+  const walked = (who, x, y) => d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id) VALUES ('${gid}', 'piece_moved', '${who} (Teal) moved to ${tileLabel(x, y, 0)}.', '2026-03-08T17:00:00.000Z', 3, 'day', 'walked', json_object('to', json_object('x', ${x}, 'y', ${y}, 'z', 0)), '${pid(who)}')`);
+  const walkedOld = (who, x, y) => d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase, player_id) VALUES ('${gid}', 'piece_moved', '${who} (Teal) moved to ${tileLabel(x, y, 0)}.', '2026-03-08T17:00:00.000Z', 3, 'day', '${pid(who)}')`);
   const row = (id) => d1(state, `SELECT hearts, gone_day FROM creatures WHERE id = ${id}`)[0];
   // what the old rules left behind: the strike line a player's strike writes (src/routes/api-strike.ts), with the creature untouched
   const logStrike = (who, creatureId) => { d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id) VALUES ('${gid}', 'creature_struck', '${who} struck Blob.', '2026-03-08T18:00:00.000Z', 3, 'day', 'creatureStruck', json_object('by', '${pid(who)}', 'creature', ${creatureId}), '${pid(who)}')`); return d1(state, "SELECT MAX(id) AS id FROM events")[0].id; };
@@ -53,8 +57,11 @@ try {
   await (await fetch(`${A}/slaying/api/day`)).text();   // opens the day's rows
 
   // The scene: Ana (0,0) struck the 1-heart Blob at (1,0) while the old gate held, so it lived. Bo stands at (2,0), next to the Blob; Cy is far away.
+  // Ana walked to (0,0) (an old sentence line), struck, then walked away to (5,5): she stands at (5,5) now, nowhere near the Blob. The replay must still treat her as next to it (602.2).
+  walkedOld("Ana", 3, 3); walkedOld("Ana", 0, 0);
   put("Ana", 0, 0); put("Bo", 2, 0); put("Cy", 6, 6); put("Dee", 7, 0);
   const blob = creature(1, 0, 1), strikeId = logStrike("Ana", blob);
+  walked("Ana", 5, 5); put("Ana", 5, 5);
   const base = nEvents(), punchBefore = punches();
   check("the scene: the Blob lives at 1 heart, one strike is logged, nobody has points", row(blob).hearts === 1 && row(blob).gone_day === null && punchBefore === 1 && ["Ana", "Bo", "Cy"].every((n) => score(n) === 0));
 
@@ -66,8 +73,8 @@ try {
 
   console.log("the dry run reads only");
   const plan = await mod("GET", `replay-action?action=${strikeId}`);
-  check("the plan names who, what, whom and when, says it acts as if now from the current position, and has not been replayed",
-    plan.status === 200 && plan.data.action.id === strikeId && plan.data.action.by === "Ana" && plan.data.action.kind === "strike" && plan.data.action.target === "Blob" && !!plan.data.action.at && /now/.test(plan.data.acting) && plan.data.already_replayed === false && plan.data.can_apply === true, plan.text);
+  check("the plan names who, what, whom and when, says Ana is placed where she stood when she struck (not where she is now), and has not been replayed",
+    plan.status === 200 && plan.data.action.id === strikeId && plan.data.action.by === "Ana" && plan.data.action.kind === "strike" && plan.data.action.target === "Blob" && !!plan.data.action.at && plan.data.acting.includes(`Ana is placed where they stood when they struck (${tileLabel(0, 0, 0)})`) && /everyone else is where they are now/.test(plan.data.acting) && !plan.data.acting.includes(tileLabel(5, 5, 0)) && plan.data.already_replayed === false && plan.data.can_apply === true, plan.text);
   check("the plan lists the effects the current rules give: the Blob loses its last heart, Ana and Bo get 3 points, Cy none",
     J(plan.data.effects.map((e) => e.type)) === J(["hurt", "points", "points"]) && plan.data.effects.filter((e) => e.type === "points").map((e) => e.player).sort().join() === [pid("Ana"), pid("Bo")].sort().join() && plan.data.effects[1].delta === 3, J(plan.data.effects));
   check("the dry run wrote nothing: no line, the Blob alive, no points", nEvents() === base && row(blob).hearts === 1 && score("Ana") === 0);
@@ -82,17 +89,22 @@ try {
   check("POST applies it: 200", ok.status === 200 && ok.data.applied === true && ok.data.action === strikeId, ok.text);
   check("the Blob died and left the board (603.2): 0 hearts, gone on day 3", row(blob).hearts === 0 && row(blob).gone_day === 3, J(row(blob)));
   check("605.2: Ana and Bo (next to it) have 3 points each, Cy and Dee none", score("Ana") === 3 && score("Bo") === 3 && score("Cy") === 0 && score("Dee") === 0, J(["Ana", "Bo", "Cy", "Dee"].map(score)));
-  const lines = after(strikeId);
+  const lines = after(strikeId).filter((l) => l.kind !== "piece_moved");   // Ana's walk away is History's, not the replay's
   check("History's FIRST new line is the moderator's: \"The moderator applied Ana's strike at Blob again under today's rules (moderator ruling, 03-08).\" and then the rule's own lines (lost 1 heart, died, points)",
     lines[0].kind === "moderator_notice" && lines[0].text === "The moderator applied Ana's strike at Blob again under today's rules (moderator ruling, 03-08)." && lines.slice(1).some((l) => l.text === "Blob died.") && lines.filter((l) => l.kind === "points").length === 2, J(lines));
   check("the replay is not a new action: the day's strike lines (the punch count) are unchanged, and no creature_struck line was added", punches() === punchBefore && !lines.some((l) => l.kind === "creature_struck" || l.kind === "player_struck"), J([punches(), lines.map((l) => l.kind)]));
   const again = await mod("POST", "replay-action", { action: strikeId }), planAfter = await mod("GET", `replay-action?action=${strikeId}`);
-  check("a second POST is 409, writes nothing, and the plan now says it was already replayed", again.status === 409 && /already/i.test(again.data.error) && planAfter.data.already_replayed === true && planAfter.data.can_apply === false && score("Ana") === 3 && after(strikeId).length === lines.length, again.text);
+  check("a second POST is 409, writes nothing, and the plan now says it was already replayed", again.status === 409 && /already/i.test(again.data.error) && planAfter.data.already_replayed === true && planAfter.data.can_apply === false && score("Ana") === 3 && after(strikeId).filter((l) => l.kind !== "piece_moved").length === lines.length, again.text);
 
   console.log("refusals write nothing");
   const goneStrike = logStrike("Cy", blob), eGone = nEvents();
   const gone = await mod("POST", "replay-action", { action: goneStrike }), goneDry = await mod("GET", `replay-action?action=${goneStrike}`);
   check("the creature is gone: 409 \"The creature is no longer on the board.\", the dry run says it cannot apply; nothing written", gone.status === 409 && gone.data.error === "The creature is no longer on the board." && goneDry.data.can_apply === false && goneDry.data.problem === gone.data.error && nEvents() === eGone && score("Cy") === 0, J([gone, goneDry.data]));
+  // no move line before the strike (Bo never moved in History): the place cannot be reconstructed, so refuse; his CURRENT place (2,0) is next to this Blob and would have paid points, which must NOT happen
+  const near = creature(3, 0, 1), noMove = logStrike("Bo", near), eNoMove = nEvents(), pointsBo = score("Bo");
+  const noPos = await mod("POST", "replay-action", { action: noMove }), noPosDry = await mod("GET", `replay-action?action=${noMove}`);
+  check("no move line before the strike: 409 with a clear problem (never the current position), the dry run says it cannot apply; nothing written, no points",
+    noPos.status === 409 && /stood when they struck cannot be found in History/.test(noPos.data.error) && noPosDry.data.can_apply === false && /cannot be found in History/.test(noPosDry.data.problem) && nEvents() === eNoMove && row(near).hearts === 1 && score("Bo") === pointsBo, noPos.text);
   const live = creature(7, 1, 1), deadStrike = logStrike("Dee", live);
   d1(state, `UPDATE players SET hearts = 0, dead_day = 2 WHERE game_id = '${gid}' AND display_name = 'Dee'`);
   const eDead = nEvents(), dead = await mod("POST", "replay-action", { action: deadStrike });
