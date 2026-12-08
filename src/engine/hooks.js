@@ -439,7 +439,7 @@ export function assembleRules(modules, { label = "rules" } = {}) {
       } catch (e) {
         if (!skip) throw e;
         const cause = e instanceof RuleError ? e.cause : e;
-        skip({ rule: m.rule, stage, message: String(cause?.message ?? cause ?? "unknown error") });
+        skip({ rule: m.rule, hook, stage, message: String(cause?.message ?? cause ?? "unknown error") });
       }
     }
     return out;

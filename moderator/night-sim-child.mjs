@@ -96,7 +96,7 @@ try {
         if (rule === null || skipped.get(rule)?.has(hook) || !out.rules[rule]) throw new Error(`seed ${s}: the night failed outside a rule's night hook: ${String(e?.message || e).slice(0, 300)}${current ? ` (after rule ${current})` : ""}`);
         const kind = e?.refusedBy ? "refused_by_board" : /can't be used at night|can't be returned by/.test(String(e?.cause?.message ?? "")) ? "refused_effect" : "threw";
         const r = out.rules[rule];
-        r.failSeeds.push(s);
+        if (!r.failSeeds.includes(s)) r.failSeeds.push(s);   // a rule whose night and nightAfter both fail on a seed is one failing seed
         if (r.fails.length < 5) r.fails.push({ seed: s, kind, error: String(e?.message || e).slice(0, 400) });
         skipped.set(rule, new Set([...(skipped.get(rule) ?? []), hook]));
       }

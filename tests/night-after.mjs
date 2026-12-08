@@ -71,7 +71,7 @@ console.log("a nightAfter rule is held to the night's rules");
     { rule: 602, nightAfter: () => [{ type: "champion", player: "a" }] },
     { rule: 603, nightAfter: () => [effects.heal("a", 1)] },
   ], { skip });
-  check("a nightAfter that throws is skipped (stage code) and the rest run", skipped.some((s) => s.rule === 601 && s.stage === "code") && r.hearts === 3, J([skipped, r.hearts]));
+  check("a nightAfter that throws is skipped (stage code) and the rest run", skipped.some((s) => s.rule === 601 && s.stage === "code" && s.hook === "nightAfter") && r.hearts === 3, J([skipped, r.hearts]));
   check("a nightAfter that returns an effect the night does not take (champion) is refused, not dropped (stage refused)", skipped.some((s) => s.rule === 602 && s.stage === "refused" && /champion/.test(s.message)), J(skipped));
   let threw = null;
   try { night([{ rule: 602, nightAfter: () => [{ type: "champion", player: "a" }] }]); } catch (e) { threw = e; }
