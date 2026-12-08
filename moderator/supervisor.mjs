@@ -610,7 +610,7 @@ export function reportText(slug, n, night, gaps = []) {
   const fx = [...(night.dry?.fixes ?? []).map((f) => ({ ...f, when: "before midnight" })), ...(night.pre_claim?.fixes ?? []).map((f) => ({ ...f, when: "in the night, before the claim", publish: null })), ...(night.board ?? []).filter((b) => b.fixed).map((b) => ({ ...b, when: "during the night" }))];
   const caught = [...(night.dry?.found ?? []).map((p) => ({ ...p, when: "the evening dry run" })), ...(night.pre_claim?.found ?? []).map((p) => ({ ...p, when: "the check before the claim" })), ...(night.board ?? []).map((b) => ({ rule: b.rule, error: b.error, when: "the night's board" })), ...(night.moderator_errors ?? []).map((e) => ({ error: `${e.event}: ${e.what}`, when: "the moderator's run" }))];
   // Night 14 (Rickshaw P81): the night refused a passed proposal and this section still said "Nothing failed." A passed proposal that was not applied failed.
-  for (const it of dropped) caught.push({ when: "the night's apply", rule: null, error: `${it.id} passed and was not applied: ${clip(it.reason ?? "no reason was recorded", 160)}` });
+  for (const it of dropped) caught.push({ when: "the night's apply", rule: null, error: `${it.id} passed and did not land: ${clip(it.reason ?? "no reason was recorded", 160)}` });
   L.push("", "## Caught overnight");
   if (!caught.length) L.push("Nothing failed.");
   for (const c of caught) L.push(`- ${c.when}: ${c.rule ? `rule ${c.rule}: ` : ""}${clip(c.error, 220)}${c.seeds ? ` (${c.seeds} of ${c.of} simulated nights)` : ""}`);

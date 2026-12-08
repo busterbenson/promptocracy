@@ -1217,6 +1217,11 @@ section("rule 107.9: the moderator repairs how Starling or Gremlin wrote a draft
   check("P81 replay: the line that pins creatures.appear_steps may change to 4 when the proposal's rule carries that setting (602.3)", !probs.some((x) => /rulebook\.test/.test(x)), J(probs));
   check("P81 replay: the same change to a setting the proposal does not set is still refused", replay({ rulebookAfter: bookAfter.replace('settings["turn.move_distance"], 1', 'settings["turn.move_distance"], 2') }).some((x) => /rulebook\.test/.test(x)));
   check("P81 replay: a line that pins ANOTHER rule's words still may not change in the same proposal", replay({ rulebookAfter: bookAfter.replace("The dead rise.", "The dead rise twice.") }).some((x) => /rulebook\.test/.test(x)));
+  // The pin line lists four settings. Only the value of the pair for the setting this proposal sets may change; dropping or changing a neighbour is refused.
+  check("P81 replay: dropping another setting's pair from the same pin line is refused", replay({ rulebookAfter: bookAfter.replace(' ["creatures.bite", 1],', "") }).some((x) => /rulebook\.test/.test(x)));
+  check("P81 replay: changing another setting's value on the same pin line is refused", replay({ rulebookAfter: bookAfter.replace('["hearts.start", 3]', '["hearts.start", 9]') }).some((x) => /rulebook\.test/.test(x)));
+  check("P81 replay: a new line that merely names the setting key (not its pin) is refused", replay({ rulebookAfter: `${bookAfter}test("creatures.appear_steps", () => {});\n` }).some((x) => /rulebook\.test/.test(x)));
+  check("P81 replay: removing the pin pair altogether is refused", replay({ rulebookAfter: bookAfter.replace('["creatures.appear_steps", 4], ', "") }).some((x) => /rulebook\.test/.test(x)));
   check("107.9 pin: a setting key the proposal sets names its pin line (and only that key's)", rulebookLinesOk(book, bookAfter, [602], ["creatures.appear_steps"]) && !rulebookLinesOk(book, bookAfter, [602], ["turn.move_distance"]) && !rulebookLinesOk(book, bookAfter, [602]));
 }
 {

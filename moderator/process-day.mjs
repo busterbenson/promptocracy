@@ -407,8 +407,8 @@ export function addNote(notes, number, text, max = 600) {
   else notes.push({ number, body: text.slice(0, max) });
 }
 
-// rules/rulebook.test.ts: do the lines that differ between `before` and `after` all name one of the rules `nums` (its number, or a clause of it), or one of the
-// setting keys `keys` (the settings this proposal sets, or its draft or the rule names with a [setting: key] tag, 109.2)? The game's rulebook test pins a setting's
+// rules/rulebook.test.ts: do the lines that differ between `before` and `after` all name one of the rules `nums` (its number, or a clause of it), or differ only in the value of
+// a `["key", value]` pair for one of the setting keys `keys` (the settings this proposal sets, or its draft or the rule names with a [setting: key] tag, 109.2)? The game's rulebook test pins a setting's
 // value in one line that names the key and no rule (`["creatures.appear_steps", 3]`), so a proposal that changes the value can only keep that test green by
 // changing that line. Rickshaw's P81 (night 14) passed and was refused for it on all four attempts.
 /** @rule 107.4 */
@@ -419,12 +419,14 @@ export function rulebookLinesOk(before, after, nums, keys = []) {
   const gone = [], came = [];
   for (const [l, k] of a) if ((b.get(l) ?? 0) < k) gone.push(l);
   for (const [l, k] of b) if ((a.get(l) ?? 0) < k) came.push(l);
-  const keyIn = (l, k) => new RegExp(`(?<![\\w.])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w])`).test(l);
-  const names = (l) => nums.some((n) => new RegExp(`(?<![\\d.])${n}(?![\\d])`).test(l)) || keys.some((k) => keyIn(l, k));
+  const names = (l) => nums.some((n) => new RegExp(`(?<![\\d.])${n}(?![\\d])`).test(l));
+  // A setting's pin is the pair `["key", value]`. A line may change only in the value of a pair whose key `keys` allows: the line with those values blanked is the same on both sides.
+  const pin = (l) => keys.reduce((x, k) => x.replace(new RegExp(`\\[\\s*(["'])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\1\\s*,\\s*[^\\]]*\\]`, "g"), `["${k}", #]`), l);
+  const samePin = (l, others) => pin(l) !== l && others.some((o) => pin(o) === pin(l));
   // A list that gains or loses a rule's number: the line without the numbers is the same on both sides.
   const without = (l) => nums.reduce((x, n) => x.replace(new RegExp(`,\\s*${n}\\b|\\b${n}\\s*,\\s*|\\b${n}\\b`, "g"), ""), l);
   const same = (l, others) => others.some((o) => without(o) === without(l));
-  return gone.every((l) => names(l) || same(l, came)) && came.every((l) => names(l) || same(l, gone));
+  return gone.every((l) => names(l) || same(l, came) || samePin(l, came)) && came.every((l) => names(l) || same(l, gone) || samePin(l, gone));
 }
 // Did the model's change stay inside what the proposal may touch? Compares the tree as committed (HEAD) with the
 // candidate. Returns a list of problems (empty = in scope):
