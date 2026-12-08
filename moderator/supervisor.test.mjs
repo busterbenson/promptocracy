@@ -595,6 +595,21 @@ await run("era: the night simulation gives a rule ctx.era", async () => {
   check("era: a night rule that reads ctx.era.era sees the Era the state carries (the simulation does not drop it)", !sim.fatal && sim.rules[710]?.failSeeds.length === 0, sim.fatal ?? JSON.stringify(sim.rules[710]?.fails?.[0]));
 });
 
+// A rule whose night code is a nightAfter hook (capability night-after, rule 602.6) is a night rule to the simulation: it is listed, run in its second pass, its effects counted, and its failure named by rule.
+await run("nightAfter: the night simulation runs a nightAfter rule and names it when it fails", async () => {
+  const g = scratch("nightafter");
+  edit(g.dir, "rules/710.ts", (s) => s.replace("  night(ctx) {", "  nightAfter(ctx) {"));
+  const ok = simNight({ gameDir: g.dir, state: { ...STATE, hadEntries: [] }, seeds: SEEDS });
+  check("nightAfter: a rule with only a nightAfter hook is a night rule, and its heal is seen in the simulation", !ok.fatal && ok.nightRules.includes(710) && ok.rules[710]?.failSeeds.length === 0 && (ok.rules[710]?.effects.heal ?? 0) > 0, ok.fatal ?? JSON.stringify(ok.rules[710]));
+  edit(g.dir, "rules/710.ts", (s) => s.replace(GOOD_710, THROWS_710));
+  const bad = simNight({ gameDir: g.dir, state: { ...STATE, hadEntries: [] }, seeds: SEEDS });
+  check("nightAfter: a nightAfter rule that throws on some draws fails in the simulation under its own rule number, not as a night that failed outside a rule", !bad.fatal && bad.rules[710]?.failSeeds.length > 0 && bad.rules[710].fails[0].kind === "threw", bad.fatal ?? JSON.stringify(bad.rules[710]?.fails));
+  const g2 = scratch("nightafter-both");
+  edit(g2.dir, "rules/710.ts", (s) => s.replace("  night(ctx) {", "  nightAfter(ctx) { return []; },\n  night(ctx) {"));
+  const both = simNight({ gameDir: g2.dir, state: { ...STATE, hadEntries: [] }, seeds: SEEDS });
+  check("nightAfter: a rule with both hooks is one night rule: the effects of its night pass are kept, not overwritten by its second pass", !both.fatal && (both.rules[710]?.effects.heal ?? 0) > 0, both.fatal ?? JSON.stringify(both.rules[710]));
+});
+
 // Tonight's built entries are placed in the simulation as the night places them (rule 701.5), so a rule that meets the new creature is run against it.
 await run("built tonight: an entry built this day is on the simulated board", async () => {
   const g = scratch("built");

@@ -36,7 +36,8 @@ try {
   if ("errors" in read) throw new Error(`catalog.json: ${read.errors.join("; ")}`);
   const catalog = read.entries.map((e) => ({ ...e, requester: state.requesters?.[e.madeBy] ?? null, drawings: Array.isArray(e.art?.saved) ? e.art.saved.length : 0 }));
   const settings = settingsLib.getSettings(JSON.parse(readFileSync(join(gameDir, "settings.json"), "utf8")));
-  out.nightRules = modules.filter((m) => typeof m?.night === "function").map((m) => m.rule);
+  out.nightRules = modules.filter((m) => typeof m?.night === "function" || typeof m?.nightAfter === "function").map((m) => m.rule);   // a rule with a night hook, a nightAfter hook (capability night-after) or both
+  const NIGHT_HOOKS = ["night", "nightAfter"], nightHandlers = modules.reduce((n, m) => n + NIGHT_HOOKS.filter((h) => typeof m?.[h] === "function").length, 0);
   for (const n of out.nightRules) out.rules[n] = { fails: [], failSeeds: [], effects: {}, sig: {}, ops: {}, opsSig: {} };
   const night = (o) => hooks.makeContext(pick(NIGHT_KEYS, o));
   const sigOf = (list) => createHash("sha1").update(JSON.stringify(list)).digest("hex").slice(0, 10);
@@ -51,9 +52,9 @@ try {
   out.placedTonight = fresh.map((e) => e.id);
 
   for (let s = 0; s < out.seeds; s++) {
-    const skipped = new Set();
-    for (let round = 0; round <= out.nightRules.length; round++) {
-      const rules = hooks.assembleRules(modules.map((m) => { if (!skipped.has(m.rule)) return m; const { night: _n, ...rest } = m; return rest; }));
+    const skipped = new Map();   // rule -> the night hooks of it that failed on this seed (the host skips one hook call at a time: a rule whose night fails still runs its nightAfter)
+    for (let round = 0; round <= nightHandlers; round++) {
+      const rules = hooks.assembleRules(modules.map((m) => { const gone = skipped.get(m.rule); if (!gone) return m; const rest = { ...m }; for (const h of gone) delete rest[h]; return rest; }));
       const tiles = hooks.makeTiles(state.tiles);
       const base = { day, now: state.now ?? "2026-01-01T08:00:00.000Z", settings, catalog, tiles, rng: hooks.seededRng(`${prefix}-${s}`), biteRules: modules, eraEnded: state.eraEnded ?? null, era: state.era ?? null,
         leftToday: state.leftToday ?? [], today: state.today ?? undefined, visits: state.visits ?? [], firstFinders: state.firstFinders ?? {}, itemNames: state.itemNames ?? {} };
@@ -71,11 +72,12 @@ try {
       let current = null;
       try {
         board.apply(placed.effects);
-        rules.night(ctx, { applied: state.applied ?? [] }, (effects, rule) => {
+        rules.night(ctx, { applied: state.applied ?? [] }, (effects, rule, hook) => {
           current = rule;
           const had = board.result().ops.length;
-          try { board.apply(effects); } catch (e) { e.refusedBy = rule; throw e; }
-          seen.set(rule, effects.map(({ rule: _r, ...e }) => e)); wrote.set(rule, board.result().ops.slice(had));
+          try { board.apply(effects); } catch (e) { e.refusedBy = rule; e.refusedHook = hook; throw e; }
+          // A rule with both hooks is called twice: what it did in both passes is what the fix guard compares.
+          seen.set(rule, [...(seen.get(rule) ?? []), ...effects.map(({ rule: _r, ...e }) => e)]); wrote.set(rule, [...(wrote.get(rule) ?? []), ...board.result().ops.slice(had)]);
           return night({ ...base, ...board.snapshot() });
         });
         const final = board.result();
@@ -90,13 +92,13 @@ try {
         break;
       } catch (e) {
         // Whose failure: a RuleError names its rule (the hook threw, or the night refused an effect it returned); a board refusal is the rule being applied.
-        const rule = e?.refusedBy ?? (e?.name === "RuleError" && e.hook === "night" ? e.rule : null);
-        if (rule === null || skipped.has(rule) || !out.rules[rule]) throw new Error(`seed ${s}: the night failed outside a rule's night hook: ${String(e?.message || e).slice(0, 300)}${current ? ` (after rule ${current})` : ""}`);
+        const rule = e?.refusedBy ?? (e?.name === "RuleError" && NIGHT_HOOKS.includes(e.hook) ? e.rule : null), hook = e?.refusedBy !== undefined ? e.refusedHook : e?.hook;
+        if (rule === null || skipped.get(rule)?.has(hook) || !out.rules[rule]) throw new Error(`seed ${s}: the night failed outside a rule's night hook: ${String(e?.message || e).slice(0, 300)}${current ? ` (after rule ${current})` : ""}`);
         const kind = e?.refusedBy ? "refused_by_board" : /can't be used at night|can't be returned by/.test(String(e?.cause?.message ?? "")) ? "refused_effect" : "threw";
         const r = out.rules[rule];
         r.failSeeds.push(s);
         if (r.fails.length < 5) r.fails.push({ seed: s, kind, error: String(e?.message || e).slice(0, 400) });
-        skipped.add(rule);
+        skipped.set(rule, new Set([...(skipped.get(rule) ?? []), hook]));
       }
     }
   }

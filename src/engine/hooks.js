@@ -410,7 +410,7 @@ export function assembleRules(modules, { label = "rules" } = {}) {
   const call = (m, hook, args) => {
     try { return m[hook](...args); } catch (e) { throw new RuleError(m.rule, hook, e); }
   };
-  // The effects of a night hook, every rule's joined in rule order, each rule's list validated. `after(effects, rule)`, when given, is called with each
+  // The effects of a night hook, every rule's joined in rule order, each rule's list validated. `after(effects, rule, hook)`, when given, is called with each
   // rule's validated effects (tagged with its rule) and answers the ctx the NEXT rule is given: the night's board uses it so each rule plans from the board the
   // rules before it left (602.6). Without it every rule is given `args[0]`.
   // `skip({rule, stage, message})`, when given (the host's night board, never a game's own tests), isolates each rule: one whose code throws (stage "code"), whose
@@ -433,7 +433,7 @@ export function assembleRules(modules, { label = "rules" } = {}) {
         if (bad) throw new RuleError(m.rule, hook, new Error(bad));
         const tagged = r.map((e) => ({ ...e, rule: m.rule }));
         stage = "board";
-        const next = after ? after(tagged, m.rule) : undefined;
+        const next = after ? after(tagged, m.rule, hook) : undefined;
         out.push(...tagged);
         if (after) ctx = next ?? ctx;
       } catch (e) {
