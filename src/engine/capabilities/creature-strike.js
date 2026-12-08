@@ -4,10 +4,10 @@
 
 export default {
   name: "creature-strike",
-  sentence: "A player can strike a creature on the board (the strikeCreature hook, asked with the striker and the creature's id: null to allow, a refusal, undefined for a creature the rule says nothing about; a strike needs one rule that answers null and none that refuses, so a game with no such rule refuses every strike); a strike costs no move and is a public History line (\"<name> struck <creature>.\"), then a rule's afterAction gets {kind: \"strike\", creature} and can make that creature (only the one struck) lose hearts with effects.hurt (at 0 it dies and leaves the board) (601.2, 601.3, 603.2).",
+  sentence: "A player can strike a creature on the board (the strikeCreature hook, asked with the striker and the creature's id: null to allow, a refusal, undefined for a creature the rule says nothing about; a strike needs one rule that answers null and none that refuses, so a game with no such rule refuses every strike); a strike costs no move and is a public History line (\"<name> struck <creature>.\"), then a rule's afterAction gets {kind: \"strike\", creature} and can make that creature lose hearts with effects.hurt (at 0 it dies and leaves the board; hurt is not limited to a strike: it is allowed after any action) (601.2, 601.3, 603.2).",
   storage: null,
   hooks: { strikeCreature: { mode: "veto", wired: true } },
-  effects: {},   // no effect of its own: the hurt effect (capability creature-items) is allowed after a strike
+  effects: {},   // no effect of its own: the hurt effect (capability creature-items) is allowed after any action
   /** @rule 601.3 */
   methods: ({ implementers, call, RuleError, REFUSAL_STATUSES }) => ({
     /**

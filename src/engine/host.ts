@@ -621,7 +621,7 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   const stmts: any[] = [];
   const tileEntries = new Set<string>(catalogOf(game).filter((e: any) => e.kind === "tile").map((e: any) => e.id));
   // What the action's own effects have already taken from a creature in this list (an eat) and its hearts after each hurt (rules 601.3, 704.1): the holdings and hearts the effects see are the ctx's plus the give
-  // the same batch makes, less what an earlier effect in the list took, so two eats of one Flower, or a hurt past 0, are refused rather than dropped.
+  // the same batch makes, less what an earlier effect in the list took, so two eats of one Flower are refused; a hurt of a creature an earlier hurt in the list already killed is skipped (no second "died" line).
   const ate = new Map<string, number>(), hearts = new Map<number, number | null>(), removedNow = new Set<number>(), healed = new Map<string, number>(), hurtNow = new Map<string, number>();
   const creatureCatalog = catalogOf(game);
   // The tiles this action's chart effects name: where each one's statement sits in `stmts` and the chart that decides it so far (the later rule's, see the chart branch below).
@@ -629,11 +629,14 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
     if (e.type === "eat" || e.type === "hurt") {
-      // Only the give's own batch guards a creature's hearts and holdings, and only the creature it was given to (src/routes/api-give-creature.ts); a strike's batch guards a creature's hearts the same way
-      // (src/routes/api-strike.ts, so hurt, not eat, is offered after it); a move's batch guards neither, so these effects are not offered after any other action, and not for any other creature.
-      const after = e.type === "hurt" ? ["give_creature", "strike"] : ["give_creature"];
-      if (!after.includes(action?.kind)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect can be returned only after ${after.join(" or ")}, not after ${action?.kind}`));
-      if (e.creature !== action.creature) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect can name only the creature that was ${action.kind === "strike" ? "struck" : "given the item"} (${action.creature}), not creature ${e.creature}`));
+      // An eat is offered only after the give that put the item in the creature's mouth, and only for that creature: only the give's own batch guards a creature's holdings (src/routes/api-give-creature.ts).
+      // A hurt is offered after ANY action and for any creature on the board (Buster, 2026-12-08: a move that completes a flank kills a 1-heart creature). What the old limit protected was the batch's guard:
+      // a strike's and a give's first statement checks the hearts of the ONE creature the action names, so a hurt of it can't land on a board that changed. Any other hurt carries its own guard (hurtStatements
+      // guardFrom: the History line is NULL, and the batch rolls back with a 409, unless the creature still has the hearts the rules saw), so it can't race either.
+      if (e.type === "eat") {
+        if (action?.kind !== "give_creature") throw new RuleError(0, "afterAction", new Error(`the eat effect can be returned only after give_creature, not after ${action?.kind}`));
+        if (e.creature !== action.creature) throw new RuleError(0, "afterAction", new Error(`the eat effect can name only the creature that was given the item (${action.creature}), not creature ${e.creature}`));
+      }
       // The effect names a creature on the board (rule 704.1): the rule picked it from ctx, so a mismatch is the rule's bug.
       const c = (ctx.creatures ?? []).find((k: any) => k.id === e.creature);
       if (!c) throw new RuleError(0, "afterAction", new Error(`${e.type} names creature ${e.creature}, which is not on the board`));
@@ -649,9 +652,11 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
       } else {
         const now0 = hearts.has(c.id) ? hearts.get(c.id) : c.hearts;
         if (now0 === null || now0 === undefined) continue;   // a creature with no hearts can't lose any (601.2): no change and no line, as the night's bite
+        if (now0 === 0) continue;   // it already died earlier in this action's list: nothing left to take, and no second "died" line
         const left = Math.max(0, now0 - e.hearts);
         hearts.set(c.id, left);
-        stmts.push(...hurtStatements(env, game, creature, Math.min(e.hearts, now0), left, { now }));
+        const own = (action?.kind === "strike" || action?.kind === "give_creature") && e.creature === action.creature;   // the one creature the action's own batch guards
+        stmts.push(...hurtStatements(env, game, creature, Math.min(e.hearts, now0), left, own ? { now } : { now, guardFrom: now0 }));
       }
       continue;
     }

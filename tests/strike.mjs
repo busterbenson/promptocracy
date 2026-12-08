@@ -98,6 +98,35 @@ try {
   check("in `hunted` (no strikeCreature rule), a living player next to a hostile creature is refused 409 \"The game's rules have no striking.\"; nothing is written and the Blob keeps 3 hearts",
     denied.status === 409 && denied.data.error === "The game's rules have no striking." && row(hBlob).hearts === 3 && nEvents(hid) === eh && lines(hid, ...KINDS).length === 0, denied.text);
 
+  console.log("a rule's hurt after a MOVE (fixture rule 714): the move that completes a flank takes a 1-heart creature's last heart (Buster, 2026-12-08)");
+  const move = (who, x, y, slug = "striking") => who.post(`/${slug}/api/action`, { kind: "move", x, y, z: 0 });
+  const resetMoves = () => d1(state, `DELETE FROM day_turns WHERE game_id = '${gid}'`);
+  const whereIs = (name) => d1(state, `SELECT x, y FROM players WHERE game_id = '${gid}' AND display_name = '${name}'`)[0];
+  put("Ana", 1, -1); put("Bo", 2, -2); put("Cy", 7, 7); put("Dee", 7, 0);
+  const kill = creature("C1", 1, -2, 1), hurtBefore = lines(gid, "creature_hurt").length;
+  const flankMove = await move(ana, 0, -2);   // Ana steps to (0,-2): Bo is at (2,-2), the Blob at (1,-2) between them
+  check("Ana's move completes a flank of the 1-heart Blob: 200; she moved; it has 0 hearts and left the board (gone_day 3)", flankMove.status === 200 && J(whereIs("Ana")) === J({ x: 0, y: -2 }) && row(kill).hearts === 0 && row(kill).gone_day === 3, flankMove.text + J(row(kill)));
+  const hist = lines(gid, "piece_moved", ...KINDS).slice(-3).map((l) => l.text);
+  check("History: moved, then 'Blob lost 1 heart and has 0 left.', then 'Blob died.'", /^Ana \(Teal\) moved to /.test(hist[0]) && J(hist.slice(1)) === J(["Blob lost 1 heart and has 0 left.", "Blob died."]) && lines(gid, "creature_hurt").length === hurtBefore + 1, J(hist));
+  put("Dee", 3, 3); put("Cy", 5, 5); resetMoves();
+  const hB = lines(gid, "creature_hurt").length, eB = nEvents();
+  const calm = await move(dee, 2, 3);   // a move that flanks nothing: the 1-heart Blob at (0,1) stays, and no hurt line is written
+  check("a move that completes no flank writes only the move: 200, the 1-heart Blob keeps its heart, no new hurt line", calm.status === 200 && row(weak).hearts === 1 && row(weak).gone_day === null && lines(gid, "creature_hurt").length === hB && nEvents() === eB + 1, calm.text);
+
+  console.log("a hurt for a creature that is not on the board is refused like any bad effect, and writes nothing");
+  put("Cy", 2, -3); resetMoves();
+  const eBad = nEvents(), bad714 = await move(cy, 3, -3);
+  await new Promise((r) => setTimeout(r, 500));   // the worker's console.error reaches srv.log() a moment after the response
+  check("the fixture returns a hurt for creature 999999: the move is a 500 'A rule could not be checked', Cy did not move, nothing was written", bad714.status === 500 && J(whereIs("Cy")) === J({ x: 2, y: -3 }) && nEvents() === eBad && /hurt names creature 999999, which is not on the board/.test(srv.log()), bad714.text + srv.log().slice(-600));
+
+  console.log("two moves racing to take one creature's last heart: one hurt, one death");
+  put("Ana", 1, 2); put("Dee", 2, 1); put("Bo", 4, 2); put("Cy", 2, 4); resetMoves();
+  const raceBlob = creature("C1", 2, 2, 1), hR = lines(gid, "creature_hurt").length, dR = lines(gid, "creature_died").length;
+  const mrace = await Promise.all([move(bo, 3, 2), move(cy, 2, 3)]);
+  check("Bo and Cy each complete a different flank of the same 1-heart Blob at once: each is a 200 or a 409 'The board changed under you.', the Blob is gone, and History has exactly one hurt line and one death line for it",
+    mrace.every((r) => r.status === 200 || r.status === 409) && mrace.some((r) => r.status === 200) && row(raceBlob).hearts === 0 && row(raceBlob).gone_day === 3 && lines(gid, "creature_hurt").length === hR + 1 && lines(gid, "creature_died").length === dR + 1, mrace.map((r) => r.status + " " + r.text).join(" | "));
+  put("Ana", 0, 0); put("Bo", 6, 6); put("Cy", 0, -1); put("Dee", 5, 4); resetMoves();
+
   console.log("two strikes racing: one batch wins, the books agree");
   put("Ana", 0, 0); put("Bo", 6, 6); put("Cy", 0, -1);
   const twoHeart = creature("C1", 1, 1, 2), evBefore = lines(gid, "creature_hurt").length, stBefore = lines(gid, "creature_struck").length;
