@@ -4,7 +4,8 @@
 // `claude -p`, so the suite needs no model), the site (a function standing in for fetch) and the deploy trigger. Nothing here can reach the live game.
 //   node moderator/supervisor.test.mjs [--only <substring>]
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { scratchDir } from "../tests/scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { RESULT_FILE, ROOT, checkGame, commitRuleHistory, git } from "./process-day.mjs";
@@ -22,7 +23,7 @@ import { DEADLINE_REASON } from "../src/lib/votes.js";
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${detail ? `\n     ${String(detail).slice(0, 700)}` : ""}`); } };
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1].toLowerCase() : null;
-const TMP = realpathSync(mkdtempSync(join(tmpdir(), "supervisor-test-")));
+const TMP = scratchDir("supervisor-test-");
 check("guard: the test's folders are not under ~/chalantbot", !TMP.startsWith(join(realpathSync(homedir()), "chalantbot")), TMP);
 const SEEDS = 20, SLUG = "warmed";
 const FIXTURE = join(ROOT, "tests", "fixtures", "games", "warmed");
@@ -496,7 +497,7 @@ await run("Codex round 4: no new failing seed in any rule, and the night's log i
 
 await run("units", async () => {
   check("localTime: the game's clock", localTime(at("21:00", "2026-12-02"), "America/Los_Angeles") === "21:00" && localTime(at("21:00", "2026-12-02"), "America/New_York") === "00:00");
-  const d = mkdtempSync(join(TMP, "gaps-")); const o = { stateDir: d, slug: "g" };
+  const d = scratchDir("gaps-"); const o = { stateDir: d, slug: "g" };
   writeFileSync(join(d, "g.supervisor.jsonl"), ["00:00", "00:05", "00:10", "00:40", "00:45"].map((t) => JSON.stringify({ at: new Date(at(t)).toISOString(), event: "tick" })).join("\n"));
   const gaps = tickGaps(o, new Date(at("00:00")).toISOString(), new Date(at("00:45")).toISOString());
   check("tickGaps: one hole, 00:10 to 00:40", gaps.length === 1 && gaps[0].from === new Date(at("00:10")).toISOString());

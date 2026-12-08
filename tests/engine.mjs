@@ -3,7 +3,8 @@
 // pack's own tests, and scripts/bundle-games.mjs (fixtures, a local git remote with day-N tags, failure cases,
 // and that game code runs with a scrubbed environment).
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -460,7 +461,7 @@ check("worksWith lists, per rule and hook, the other rules that share the hook",
 check("a function claimed by more than 3 rules is reported as a warning (never a failure)", overClaimed("f.ts", "/** @rule 101, 102, 103, 104 */\nfunction big() {}\n/** @rule 101, 102 */\nfunction ok() {}\n").length === 1 && /claimed by 4 rules/.test(overClaimed("f.ts", "/** @rule 101, 102, 103, 104 */\nfunction big() {}\n")[0]) && runClaimsCheck().warnings.length === 0);
 
 console.log("the bundler");
-const work = mkdtempSync(pjoin(tmpdir(), "engine-test-"));
+const work = scratchDir("engine-test-");
 const FIX = pjoin(ROOT, "tests/fixtures/games/bundled");
 const bundle = (env) => { try { bundleGames({ BUNDLE_OUT: pjoin(work, "out-" + Math.random().toString(36).slice(2)), ...env }); return null; } catch (e) { return e; } };
 const quiet = (f) => { const l = console.log; console.log = () => {}; try { return f(); } finally { console.log = l; } };
@@ -1127,7 +1128,7 @@ console.log("heal, today (rules 601.1, 601.4, 609.2; capabilities heal, today)")
 {
   // a game test reads its own catalog through loadGame (Rickshaw's House test: the catalog's S1 is 4x4); a game with no catalog.json has none
   const g = await loadGame(pathToFileURL(pjoin(ROOT, "tests/fixtures/games/granted/rules/x.test.ts")).href);
-  const none = mkdtempSync(pjoin(tmpdir(), "promptocracy-loadgame-"));
+  const none = scratchDir("promptocracy-loadgame-");
   mkdirSync(pjoin(none, "rules"));
   for (const f of ["RULES.md", "settings.json"]) cpSync(pjoin(ROOT, "tests/fixtures/games/granted", f), pjoin(none, f));
   const g0 = await loadGame(pathToFileURL(pjoin(none, "rules/x.test.ts")).href);

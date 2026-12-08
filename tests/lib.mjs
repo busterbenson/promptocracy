@@ -4,7 +4,8 @@ import { spawn, execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { promisify } from "node:util";
 const execFileP = promisify(execFile);
-import { mkdtempSync, existsSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin, dirname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,18 +43,9 @@ const WRANGLER = pjoin(ROOT, "node_modules", ".bin", "wrangler");
 // tests run once, in tests/engine.mjs, not on every `wrangler dev` start.
 const env = { ...process.env, WRANGLER_SEND_METRICS: "false", NO_COLOR: "1", CI: "1", GAMES_SOURCE: "tests/fixtures/games", BUNDLE_SKIP_TESTS: "1" };
 
-// A state directory is removed when the suite's process exits (its servers are stopped by then, in each suite's `finally`). Only the
-// directories THIS process made, each checked to be a promptocracy-test-* under the system temp dir; nothing else is touched.
-const made = [];
-process.on("exit", () => {
-  for (const d of made) {
-    if (d.startsWith(tmpdir() + sep + "promptocracy-test-")) { try { rmSync(d, { recursive: true, force: true }); } catch {} }
-  }
-});
+// A state directory is removed when the suite's process exits (tests/scratch.mjs; its servers are stopped by then, in each suite's `finally`).
 export function newState() {
-  const d = mkdtempSync(pjoin(tmpdir(), "promptocracy-test-"));
-  made.push(d);
-  return d;
+  return scratchDir("promptocracy-test-");
 }
 
 // In-process SQL on the state dir's local D1 file (scripts/local-d1.mjs): same signature and return shape as the old `wrangler d1 execute`

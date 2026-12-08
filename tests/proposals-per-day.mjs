@@ -3,7 +3,8 @@
 // slot, the draft-attempt cap that scales with it, the count the web and MCP read (made of limit), and migration 0009 that
 // replaced the one-a-day unique index. Run: node tests/proposals-per-day.mjs. Real `wrangler dev`, LOCAL D1 only.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT, connect, createGame, d1, join, mcp, migrate, newState, startPlaying, freePort, startRulesStub, startServer, tool } from "./lib.mjs";
@@ -173,7 +174,7 @@ try {
 // ---------------------------------------------------------------- migration 0009 on a database with data
 console.log("migration 0009");
 {
-  const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig9-"));
+  const st = newState(), cfgDir = scratchDir("promptocracy-mig9-");
   try {
     mkdirSync(pjoin(cfgDir, "m"));
     for (const f of readdirSync(pjoin(ROOT, "migrations")).filter((f) => f < "0009")) copyFileSync(pjoin(ROOT, "migrations", f), pjoin(cfgDir, "m", f));

@@ -2,7 +2,8 @@
 // text that is not a JSON list, a list of over 100, a player who is not in the game, a game that does not exist). Reversible: DROP TABLE player_item_order leaves the older tables as they were.
 // Run: node tests/item-order-migration.mjs. Local D1 only, in a throwaway directory this run creates.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT, newState } from "./lib.mjs";
@@ -13,7 +14,7 @@ const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok  
 const J = JSON.stringify;
 
 console.log("migration 0043 on a database with data");
-const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig38-"));
+const st = newState(), cfgDir = scratchDir("promptocracy-mig38-");
 mkdirSync(pjoin(cfgDir, "m"));
 const all = readdirSync(pjoin(ROOT, "migrations")).filter((f) => f.endsWith(".sql")).sort();
 const last = all.find((f) => f.startsWith("0043"));
