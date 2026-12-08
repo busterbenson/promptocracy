@@ -163,6 +163,18 @@ The section gives you the prevailing rule's text and the conflict you reported. 
 - Write `conflict` in the result file only if, with your sentences in, the two rules still cannot both be followed. The script checks it the same way as
   before; a conflict with the prevailing rule that is still there ends the proposal as not applied.
 
+## When the night refused it once already (rule 107.10; Buster, 2026-12-08)
+
+Only when the prompt below has a section named "A refusal is a bug: fix it, don't return it". It means the night's first go at this proposal ended in a
+refusal (a check rejected the change, or an attempt wrote `not_applied`, or the time ran out), and this is the second go, told why. A refusal is a bug in
+the attempt, never an outcome: the proposal passed, so it lands tonight.
+
+- Read `refused_because` and change what it names. A check that refused the change (scope, the game's tests, the catalog, the simulated night) is a
+  requirement: rework the change, in this proposal's own rule, module and tests, until it passes.
+- Keep the voted words word for word. Where they cannot stand as they are, interpret them within the prevailing rule (step 11) or land the part the game
+  cannot carry out yet as dormant. Add nothing the voted words don't need.
+- Write `outcome: "applied"`. `not_applied` is not an outcome you choose.
+
 ## The result file
 
 Before you finish, write `MODERATOR-RESULT.json` at the top of the repo (the script reads and deletes it):

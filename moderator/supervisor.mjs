@@ -30,7 +30,6 @@ import { actionVerdict, nightStateFor, simActions, simNight, simSummary, stateFr
 import { PLATFORM_PER_NIGHT, PLATFORM_REPO, fixPlatform, ghForge, platformStep, updateCheckout, workerBuilds } from "./night-platform.mjs";
 import { HISTORY_FILE, generateRuleHistory } from "../scripts/rule-history.mjs";
 import { NIGHT_EFFECTS } from "../src/engine/hooks.js";
-import { DEADLINE_REASON } from "../src/lib/votes.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const FIX_ATTEMPTS = 3, FIX_MIN = 20, SEEDS = 200;
@@ -39,12 +38,11 @@ export const DRY_FROM = "21:00", DRY_UNTIL = "23:25", REPORT_AT = "06:00";   // 
 // main after the moderator has cloned it at midnight would make the night's own push fail). A fix that misses the cut is kept as a patch and reported; the moderator's
 // check before the claim (preClaimWith) meets the same problem again in the night, on its own clone.
 export const DRY_FIX_STOP = "23:40", DRY_PUBLISH_STOP = "23:50";
-// What the supervisor carries to the next night by itself: a proposal the night had no time for, and one the moderator itself failed on (its model could not run, its own
-// error). A proposal the night refused for a reason of its own is left for Chalant to read (the report lists it as NOT applied).
-// The Worker's own words for a night nobody finished (DEADLINE_REASON, src/lib/votes.js: what awaitModerator stores when the moderator crashed or stalled and never claimed)
-// are imported, not copied, so a change of its wording cannot silently stop the carry.
-const escapeRe = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-export const CARRY_REASONS = new RegExp(`ran out of time|deadline|budget|the moderator could not|${escapeRe(DEADLINE_REASON)}`, "i");
+// What the supervisor carries to the next night by itself: every passed proposal that is still not applied when the night is over, whatever the reason (Buster, 2026-12-08:
+// "A refusal should be fixed... They should all be accepted. So treat a refusal as a bug that should be fixed immediately."). The night already makes a second go at a
+// refusal (process-day.mjs REFUSAL_RETRIES) and writes a notification when it survives; carrying it means tonight's night tries it again, with whatever Chalant fixed that day.
+// Until 2026-12-08 only a proposal the night had no time for, or the moderator itself failed on, was carried, and one refused for a reason of its own was left for
+// Chalant to read (Rickshaw P81, night 14).
 export const TICK_GAP_MIN = 12;   // a hole this long between ticks, inside the night, is "the supervisor was down"
 const clip = (s, n) => { s = String(s ?? ""); return s.length > n ? `${s.slice(0, n)}...` : s; };
 
@@ -556,7 +554,10 @@ export function nightItems(nightLog, sinceIso) {
     else if (e.event === "built") items.set(e.ticket, { id: e.ticket, applied: true, commit: e.commit, rules: (e.made ?? []).filter((x) => /^\d{3}$/.test(x)).map(Number) });
     else if (typeof e.event === "string" && e.event.startsWith("build_") && e.ticket && e.event !== "build_check") items.set(e.ticket, { id: e.ticket, applied: false, reason: e.reason ?? e.note ?? e.event.slice(6) });
   }
-  return { items: [...items.values()], errors: lines.filter((e) => e.event === "model_error" || e.event === "failed" || e.event === "pre_claim_error").map((e) => ({ at: e.at, event: e.event, what: clip(e.detail ?? e.error, 200), number: e.number ?? e.ticket })),
+  // A passed proposal the night refused and made a second go at (process-day.mjs refusal_retry): the last word per proposal.
+  const refusals = new Map();
+  for (const e of lines) if (e.event === "refusal_retry" && e.number !== undefined) refusals.set(`P${e.number}`, { id: `P${e.number}`, reason: e.reason, landed: !!e.landed, tries: e.tries ?? 0, ...(e.now_reason ? { now_reason: e.now_reason } : {}) });
+  return { items: [...items.values()], refusals: [...refusals.values()], errors: lines.filter((e) => e.event === "model_error" || e.event === "failed" || e.event === "pre_claim_error").map((e) => ({ at: e.at, event: e.event, what: clip(e.detail ?? e.error, 200), number: e.number ?? e.ticket })),
     // what the check before the claim found and fixed (preClaimWith logs into the moderator's own night log)
     pre_claim: { found: lines.filter((e) => e.event === "problem").map((e) => ({ kind: e.kind, rule: e.rule, error: clip(e.error, 300), seeds: e.seeds })), fixes: lines.filter((e) => e.event === "fixed").map((e) => ({ kind: e.kind, rule: e.rule, what: e.what, commit: e.commit })) } };
 }
@@ -611,6 +612,13 @@ export function reportText(slug, n, night, gaps = []) {
   const caught = [...(night.dry?.found ?? []).map((p) => ({ ...p, when: "the evening dry run" })), ...(night.pre_claim?.found ?? []).map((p) => ({ ...p, when: "the check before the claim" })), ...(night.board ?? []).map((b) => ({ rule: b.rule, error: b.error, when: "the night's board" })), ...(night.moderator_errors ?? []).map((e) => ({ error: `${e.event}: ${e.what}`, when: "the moderator's run" }))];
   // Night 14 (Rickshaw P81): the night refused a passed proposal and this section still said "Nothing failed." A passed proposal that was not applied failed.
   for (const it of dropped) caught.push({ when: "the night's apply", rule: null, error: `${it.id} passed and did not land: ${clip(it.reason ?? "no reason was recorded", 160)}` });
+  // Rule 107.10, Buster 2026-12-08: a refusal is a bug. One the night's second go fixed is said here, with what was refused; one that survived says it was carried and that Chalant was told then.
+  for (const r of night.refusals ?? []) {
+    const it = items.find((x) => x.id === r.id);
+    if (!it) continue;
+    if (it.applied && r.landed) caught.push({ when: "the night's apply", rule: null, error: `${r.id} was refused (${clip(r.reason ?? "no reason was recorded", 160)}); the night tried it again with that as the problem and it landed${it.commit ? ` (${String(it.commit).slice(0, 9)})` : ""}` });
+    else if (!it.applied && !dropped.includes(it)) caught.push({ when: "the night's apply", rule: null, error: `${r.id} was refused (${clip(r.reason ?? "no reason was recorded", 160)}) and the second go did not land it: ${night.carried?.includes(r.id) ? "carried to tonight; Chalant was told when it happened" : "NOT carried"}` });
+  }
   L.push("", "## Caught overnight");
   if (!caught.length) L.push("Nothing failed.");
   for (const c of caught) L.push(`- ${c.when}: ${c.rule ? `rule ${c.rule}: ` : ""}${clip(c.error, 220)}${c.seeds ? ` (${c.seeds} of ${c.of} simulated nights)` : ""}`);
@@ -852,7 +860,7 @@ export async function tick(optsIn) {
           // last 12 hours: a first sighting is not the start, and a verification of a partial window is cached for good.
           const since = night.locked_at ?? new Date(Math.min(night.started ? Date.parse(night.started) : Infinity, opts.now() - 12 * 3600_000)).toISOString();
           const nl = nightItems(join(opts.stateDir, `${opts.slug}.night.jsonl`), since);
-          night.moderator_errors = nl.errors; night.pre_claim = nl.pre_claim;
+          night.moderator_errors = nl.errors; night.pre_claim = nl.pre_claim; night.refusals = nl.refusals;
           const work = mkdtempSync(join(tmpdir(), `supervisor-${opts.slug}-`));
           try { const dir = cloneGame(opts, work); settleItems(nl.items, pend.body.not_applied, processed.find((d) => d.n === last)?.status, processed.find((d) => d.n === last)?.built); for (const it of nl.items) if (it.applied && it.commit && !it.rules) it.rules = rulesOfCommit(dir, it.commit); }
           finally { if (work.startsWith(tmpdir())) rmSync(work, { recursive: true, force: true }); }
@@ -863,7 +871,7 @@ export async function tick(optsIn) {
           // Last night's: those of its ballot, and those the night's own log says it tried and did not apply (a carried proposal keeps the day of the ballot it passed
           // on, src/lib/carry.js, so one that runs out of time a second night is not "day === last").
           const tried = new Set((night.verify?.items ?? []).filter((it) => !it.applied && /^P\d+$/.test(it.id ?? "")).map((it) => Number(it.id.slice(1))));
-          const numbers = (pend.body.not_applied ?? []).filter((q) => (q.day === last || tried.has(q.number)) && CARRY_REASONS.test(q.reason ?? "")).map((q) => q.number);
+          const numbers = (pend.body.not_applied ?? []).filter((q) => (q.day === last || tried.has(q.number))).map((q) => q.number);
           // Nothing to carry is final only from the report hour: before it the Worker's list may still be changing, and an empty answer cached early is never asked again.
           if (!numbers.length) { if (opts.reportNow || hhmm >= (opts.reportAt ?? REPORT_AT)) { night.carried = []; save(); } }
           else {
