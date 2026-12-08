@@ -78,6 +78,10 @@ console.log("a nightAfter rule is held to the night's rules");
   check("without `skip` the first failure throws, as it does for night", !!threw);
 }
 
+console.log("a game whose only night rule is a nightAfter one still has a night");
+check("hasNight() is true for a night handler, true for a nightAfter handler alone (the host runs the night's board only when it is), false for neither",
+  assembleRules([...BASE, { rule: 602, night: () => [] }]).hasNight() && assembleRules([...BASE, { rule: 601, nightAfter: () => [] }]).hasNight() && !assembleRules(BASE).hasNight());
+
 console.log("a game with no nightAfter rule is unchanged");
 {
   const r = night([{ rule: 602, night: () => [effects.bite({ player: "a" }, 1)] }]);

@@ -576,6 +576,9 @@ export function assembleRules(modules, { label = "rules" } = {}) {
     // time (602.6): `after(effects, rule)` is called with each rule's effects and answers the ctx the next rule sees, so a rule plans from the board the earlier
     // ones left, not from the board the night started with. Without `after` every rule sees `ctx` (a game's own tests call it so). `skip`, when given, isolates
     // each rule: one that fails is reported to it and skipped for the night, and the rest run (src/engine/host.ts writes the History line).
+    // Does the game have any rule that acts at night: a `night` or a `nightAfter` handler (capability night-after). The night's board is run only for a game that does.
+    /** @rule 602.6 */
+    hasNight: () => implementers("night").length > 0 || implementers("nightAfter").length > 0,
     /** @rule 602.3, 603.3, 602.6 */
     night(ctx, info, after, skip) {
       return nightEffects(["night", "nightAfter"], [ctx, deepFreeze({ applied: [...(info?.applied ?? [])] })], after, skip);

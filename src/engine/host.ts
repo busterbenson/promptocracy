@@ -1135,14 +1135,14 @@ export async function nightState(env: Env, game: any, n: number, nowMs: number) 
 }
 
 /**
- * The statements for night n's board, or null when the game's rules have nothing to run (no `night` hook) or it already ran. Builds the context, asks
+ * The statements for night n's board, or null when the game's rules have nothing to run (no `night` or `nightAfter` hook) or it already ran. Builds the context, asks
  * rules.night(ctx, {applied}) (every night, a quiet one included, each rule on the board the one before it left: runNight), applies its effects in order to an in-memory copy (createBoard), asks rules.ending
  * when someone died, and returns ONE batch, every statement guarded by BOARD_OPEN and the last one setting days.board_at, so a retried night applies
  * nothing twice. @rule 602.3, 603.3, 404
  */
 export async function nightBoardStatements(env: Env, game: any, n: number, nowMs: number, o: { hold?: boolean; replay?: boolean } = {}) {
   const rules = rulesFor(game);
-  if (!rules.implementers("night").length) return null;
+  if (!rules.hasNight()) return null;
   const done: any = await env.DB.prepare("SELECT board_at FROM days WHERE game_id = ? AND n = ?").bind(game.id, n).first();
   if (!done || done.board_at) return null;
   const { applied, ctx, nextId, tileRows, book, eraEnded, era, leftToday, today, visits, rows, granted } = await nightInputs(env, game, n, nowMs);
