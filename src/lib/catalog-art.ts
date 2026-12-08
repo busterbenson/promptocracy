@@ -14,7 +14,7 @@ import { clockNow, timeZoneOf } from "./day";
 import { fitClass, sizeClassOf } from "../../public/js/size-class.js";
 import { Ctx, Env, json, nowIso, readJson } from "./util";
 
-type Entry = { id: string; name: string; kind: string; madeBy: string | null; attrs: any };
+type Entry = { id: string; name: string; kind: string; madeBy: string | null; attrs: any; color?: string };
 
 /** The words that made an entry, from the site's own records: a proposal's title and words, a ticket's title and brief. "" when there are none. @rule 701.6 */
 async function sourceOf(env: Env, game: any, madeBy: string | null): Promise<string> {
@@ -41,7 +41,7 @@ export async function writeFor(env: Env, game: any, tz: string, e: Entry, source
   const t0 = Date.now();
   let r;
   try {
-    r = await callModel(env, { model: REWRITE_MODEL, maxTokens: 2000, effort: "low", timeoutMs: REWRITE_TIMEOUT_MS, schema: WRITE_SCHEMA, system: WRITE_SYSTEM, messages: [{ role: "user", content: writeAsk({ kind: e.kind, name: e.name, attrs: e.attrs, source }) }] });
+    r = await callModel(env, { model: REWRITE_MODEL, maxTokens: 2000, effort: "low", timeoutMs: REWRITE_TIMEOUT_MS, schema: WRITE_SCHEMA, system: WRITE_SYSTEM, messages: [{ role: "user", content: writeAsk({ kind: e.kind, name: e.name, attrs: e.attrs, source, color: e.color }) }] });
   } catch { r = null; }
   if (!r || !r.ok) {
     await logCall(env, game, tz, Date.now(), { player_id: null, agent: "gremlin", purpose: "art_prompt", model: REWRITE_MODEL, outcome: "failed", ms: Date.now() - t0, reason: r && !r.ok ? r.reason : "error", usage: r && !r.ok ? r.usage : undefined });
@@ -104,7 +104,7 @@ export async function catalogArt(ctx: Ctx): Promise<Response> {
       if (!rw.ok) return fail(`rewrite: ${rw.reason}`, false, "The new description could not be written from the note, so nothing was drawn.");   // nothing is drawn, nothing is billed
       w.prompt = rw.prompt;
     }
-    const out = await makePicture(env, { game, tz, playerId: null, kind: e.kind, attrs: e.attrs, prompt: w.prompt });
+    const out = await makePicture(env, { game, tz, playerId: null, kind: e.kind, attrs: e.attrs, prompt: w.prompt, color: e.color });
     drew = true;
     const hash = await sha256Hex(out.made.bytes);
     await env.ART.put(artKey(hash), out.made.bytes, { httpMetadata: { contentType: out.made.type } });

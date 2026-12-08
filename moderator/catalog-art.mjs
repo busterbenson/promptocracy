@@ -34,8 +34,11 @@ export function lackingArt(catalog) {
 
 /** The art prompt the entry's current default drawing was made from (its `art.saved` record), "" when there is none: the text a redraw note changes. */
 export const promptOf = (e) => { const d = e?.art?.saved?.find((x) => x?.key === e.art.default) ?? e?.art?.saved?.[0]; return typeof d?.prompt === "string" ? d.prompt.replace(/\s+/g, " ").trim().slice(0, 300) : ""; };
-/** What the Worker is sent for an entry: its identity and the attrs a drawing reads, nothing else. @rule 701.6 */
-export const entryToSend = (e) => ({ id: e.id, name: e.name, kind: e.kind, madeBy: e.madeBy ?? null, attrs: isObj(e.attrs) ? e.attrs : {} });
+/** What the Worker is sent for an entry: its identity, the attrs a drawing reads and the colour its flavor names (`color`, or `colour`), nothing else. @rule 701.6 */
+export const entryToSend = (e) => {
+  const color = [e.flavor?.color, e.flavor?.colour].find((c) => typeof c === "string" && c.trim());
+  return { id: e.id, name: e.name, kind: e.kind, madeBy: e.madeBy ?? null, attrs: isObj(e.attrs) ? e.attrs : {}, ...(color ? { color: color.replace(/\s+/g, " ").trim().slice(0, 30) } : {}) };
+};
 
 /**
  * The pass. `call(entry)` asks the Worker and returns {status, body}; `left()` is the time left before the night's claim (ms); `git(args, dir)` and
