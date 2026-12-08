@@ -113,19 +113,19 @@ export async function queueNew(ctx: Ctx, game: any, player: any, ticket: any, ma
  * possible: the tests' image stand-in is not looked at unless ART_CHECK_STUB says how, and then nothing is described either). Throws when nothing was
  * drawn, with `billed` on the error when the model may still have charged for it. @rule 801.2
  */
-export async function makePicture(env: Env, a: { game: any; tz: string; playerId: string | null; kind: string | null; attrs: any; prompt: string }) {
+export async function makePicture(env: Env, a: { game: any; tz: string; playerId: string | null; kind: string | null; attrs: any; prompt: string; color?: string }) {
   const model = modelOf(env), size = sizeFor(a.kind, a.attrs);
   const looked = !(env.ART_STUB && !env.ART_CHECK_STUB);
   const t1 = Date.now();
-  const details = looked ? await describeFor(env, a.game, a.tz, a.playerId, a.kind, a.prompt, DESCRIBE_TIMEOUT_MS) : "";
+  const details = looked ? await describeFor(env, a.game, a.tz, a.playerId, a.kind, a.prompt, DESCRIBE_TIMEOUT_MS, undefined, a.color) : "";
   const make = (ms: number): Promise<{ bytes: Uint8Array; type: string; usage?: any }> => {
-    const seed = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483647, prompt = stylePrompt(a.kind, a.attrs, a.prompt, details);
+    const seed = crypto.getRandomValues(new Uint32Array(1))[0] % 2147483647, prompt = stylePrompt(a.kind, a.attrs, a.prompt, details, a.color);
     return Promise.race([
       env.ART_STUB ? stubImage(env.ART_STUB, { seed }) : isNano(model) ? runNano(env, { prompt, ...size }, Math.min(DRAW_TIMEOUT_MS, ms)) : runImage(env.AI, model, { prompt, ...size, seed }),
       new Promise<never>((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { billed: true })), Math.min(DRAW_TIMEOUT_MS, ms))),
     ]);
   };
-  const check = !looked ? null : (made: any, ms: number) => lookAt(env, a.game, a.tz, a.playerId, a.kind, a.prompt, made, ms);
+  const check = !looked ? null : (made: any, ms: number) => lookAt(env, a.game, a.tz, a.playerId, a.kind, a.prompt, made, ms, a.color);
   const out = await drawChecked({ make, check, budgetMs: DRAW_BUDGET_MS - (Date.now() - t1) });
   return { ...out, looked };
 }

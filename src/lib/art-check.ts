@@ -2,7 +2,7 @@
 // are the pure parts in src/lib/art.js; this is the one place a model is shown a picture. It uses the agents' API (src/lib/agent.ts:
 // the key only in a header, a hard timeout, no prompt or picture logged) and the cheapest model that reads images.
 // A check that errors, times out or is refused is "unchecked" and never a pass. Its cost is counted in the month's budget like any call.
-import { CHECK_MODEL, CHECK_SCHEMA, DESCRIBE_MODEL, MAX_PROMPT, REWRITE_MODEL, REWRITE_TIMEOUT_MS, checkQuestion, describeAsk, placementQuestion, readRewrite, readVerdict, rewriteAsk, shortDetails } from "./art.js";
+import { CHECK_MODEL, CHECK_SCHEMA, DESCRIBE_MODEL, MAX_PROMPT, REWRITE_MODEL, REWRITE_TIMEOUT_MS, checkQuestion, colorQuestion, describeAsk, placementQuestion, readRewrite, readVerdict, rewriteAsk, shortDetails } from "./art.js";
 import { callModel, logCall } from "./agent";
 import { Env } from "./util";
 
@@ -16,7 +16,7 @@ const toBase64 = (b: Uint8Array) => { let s = ""; for (let i = 0; i < b.length; 
  * only; never set in production) stands in for the model: pass, fail or unchecked; "model" makes the real call (the tests point MODEL_BASE_URL at a recorded stub).
  * Never throws. @rule 801.2
  */
-export async function lookAt(env: Env, game: { id: string }, tz: string, playerId: string | null, kind: string | null, words: string, made: { bytes: Uint8Array; type: string }, timeoutMs: number): Promise<Look> {
+export async function lookAt(env: Env, game: { id: string }, tz: string, playerId: string | null, kind: string | null, words: string, made: { bytes: Uint8Array; type: string }, timeoutMs: number, color: string = ""): Promise<Look> {
   const stub = env.ART_CHECK_STUB;
   if (stub && stub !== "model") {
     const v = stub;
@@ -25,17 +25,22 @@ export async function lookAt(env: Env, game: { id: string }, tz: string, playerI
   if (!env.MODEL_API_KEY) return { verdict: "unchecked", reason: "not checked: no key" };
   // Two looks at once for a structure, an item or a feature (what it is; whether it stands alone, placementQuestion), one for the rest. Each is a clear yes or a fail;
   // a look that could not be made is unchecked; the drawing fails if either fails, passes only if every look passes, and is unchecked otherwise.
-  const questions = [checkQuestion(kind, words), placementQuestion(kind, words)].filter((q): q is string => !!q);
-  const looks = await Promise.all(questions.map((q, i) => ask(env, game, tz, playerId, q, i === 0 ? "art_check" : "art_check_placement", made, timeoutMs)));
+  // A third look when the entry names a colour (colorQuestion): is it the main colour of the whole surface or thing. Its own question, so checkQuestion's recorded answers stay valid.
+  const questions = [
+    { q: checkQuestion(kind, words), purpose: "art_check" },
+    { q: placementQuestion(kind, words), purpose: "art_check_placement" },
+    { q: colorQuestion(kind, words, color), purpose: "art_check_color" },
+  ].filter((x): x is { q: string; purpose: string } => !!x.q);
+  const looks = await Promise.all(questions.map((x) => ask(env, game, tz, playerId, x.q, x.purpose, made, timeoutMs)));
   const failed = looks.find((l) => l.verdict === "fail");
-  if (failed) return { verdict: "fail", reason: failed.q === 1 ? `placement: ${failed.reason || "not alone"}`.slice(0, 100) : failed.reason };
+  if (failed) return { verdict: "fail", reason: failed.purpose === "art_check_placement" ? `placement: ${failed.reason || "not alone"}`.slice(0, 100) : failed.purpose === "art_check_color" ? `colour: ${failed.reason || "not that colour"}`.slice(0, 100) : failed.reason };
   const unchecked = looks.find((l) => l.verdict === "unchecked");
   return unchecked ? { verdict: "unchecked", reason: unchecked.reason } : { verdict: "pass", reason: "" };
 }
 
 /** One vision call: the picture and one question; the answer read as a look. Never throws. @rule 801.2 */
-async function ask(env: Env, game: { id: string }, tz: string, playerId: string | null, question: string, purpose: string, made: { bytes: Uint8Array; type: string }, timeoutMs: number): Promise<Look & { q: number }> {
-  const t0 = Date.now(), q = purpose === "art_check" ? 0 : 1;
+async function ask(env: Env, game: { id: string }, tz: string, playerId: string | null, question: string, purpose: string, made: { bytes: Uint8Array; type: string }, timeoutMs: number): Promise<Look & { purpose: string }> {
+  const t0 = Date.now();
   let r;
   try {
     r = await callModel(env, {
@@ -50,11 +55,11 @@ async function ask(env: Env, game: { id: string }, tz: string, playerId: string 
   if (!r || !r.ok) {
     const reason = r && !r.ok ? r.reason : "error";
     await logCall(env, game, tz, Date.now(), { player_id: playerId, agent: "gremlin", purpose, model: CHECK_MODEL, outcome: "failed", ms: Date.now() - t0, reason, usage: r && !r.ok ? r.usage : undefined });
-    return { verdict: "unchecked", reason: `not checked: ${reason}`.slice(0, 100), q };
+    return { verdict: "unchecked", reason: `not checked: ${reason}`.slice(0, 100), purpose };
   }
   const v = readVerdict(r.text);
   await logCall(env, game, tz, Date.now(), { player_id: playerId, agent: "gremlin", purpose, model: CHECK_MODEL, outcome: "ok", ms: r.ms, usage: r.usage });
-  return { verdict: v.verdict as "pass" | "fail", reason: v.verdict === "pass" ? "" : v.reason, q };
+  return { verdict: v.verdict as "pass" | "fail", reason: v.verdict === "pass" ? "" : v.reason, purpose };
 }
 
 /**
@@ -62,7 +67,7 @@ async function ask(env: Env, game: { id: string }, tz: string, playerId: string 
  * them that exact thing. Returns the description, or "" (draw from the words alone) when there is no key, an error or no time. Never throws.
  * ART_CHECK_STUB (the tests) answers without a call. @rule 801.2
  */
-export async function describeFor(env: Env, game: { id: string }, tz: string, playerId: string | null, kind: string | null, words: string, timeoutMs: number, model: string = DESCRIBE_MODEL): Promise<string> {
+export async function describeFor(env: Env, game: { id: string }, tz: string, playerId: string | null, kind: string | null, words: string, timeoutMs: number, model: string = DESCRIBE_MODEL, color: string = ""): Promise<string> {
   const stub = env.ART_CHECK_STUB;
   if (stub && stub !== "model") return "";
   if (!env.MODEL_API_KEY) return "";
@@ -72,7 +77,7 @@ export async function describeFor(env: Env, game: { id: string }, tz: string, pl
     r = await callModel(env, {
       model, maxTokens: 2000, effort: "low", timeoutMs: Math.max(1000, timeoutMs),
       system: "You describe how things look, for an illustrator, in plain concrete visual words.",
-      messages: [{ role: "user", content: describeAsk(kind, words) }],
+      messages: [{ role: "user", content: describeAsk(kind, words, color) }],
     });
   } catch { r = null; }
   if (!r || !r.ok) {

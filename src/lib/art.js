@@ -108,6 +108,14 @@ const HOUSE_LOOSE = "It is drawn as an isometric game asset, seen from above at 
  * pieces: around every mark of a repeated texture it draws a dark net across the board.
  */
 const HOUSE_TILE = "It is drawn as a game board texture in flat vector shapes of a few muted colours true to its materials, each in a few hard-edged tone bands, its shapes edged in a slightly darker shade of their own colour, lit by one soft light from the upper left.";
+/**
+ * The colour an entry's flavor names (`flavor.color`, or `colour`), cleaned to one short line, "" when there is none or it is not text. A catalog entry
+ * like {"name": "Buff Grass", "flavor": {"color": "buff"}} is drawn in that colour: the colour is stated to the describer, the image model and the look. @rule 801.2
+ */
+export function colorOf(raw) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/[{}<>`*#_\\"]/g, "").replace(/\s+/g, " ").trim().slice(0, 30).replace(/[\s.,;:-]+$/, "");
+}
 /** Words that name a material that defines how a thing looks: water and ice, the metals, stone. */
 const MATERIAL_WORDS = /\b(?:water|ice|copper|brass|bronze|iron|steel|tin|pewter|silver|gold|golden|metal|metallic|stone|stones|rock|rocks|rocky|marble|granite|slate)\b/i;
 /** Does this entry get the loosened palette? Every tile does; a creature never does; any other kind does when its words name a defining material. @rule 801.2 */
@@ -144,15 +152,23 @@ export const kindBlock = (kind) => (Object.hasOwn(KIND_BLOCKS, kind) ? kind : "f
  * prompt is prose.)
  * @rule 801.2
  */
-export function stylePrompt(kind, attrs, words, details = "") {
+export function stylePrompt(kind, attrs, words, details = "", color = "") {
   const what = String(words ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_PROMPT).replace(/[\s.]+$/, "");
   const k = kindBlock(kind);
   const s = k === "structure" && attrs && typeof attrs.size === "object" && attrs.size ? attrs.size : null;
   const temper = k === "creature" && attrs && Object.hasOwn(TEMPER, attrs.temper) ? ` ${TEMPER[attrs.temper]}` : "";
   const footprint = s ? s.w === s.h ? "" : `It is about ${s.w} units wide by ${s.h} units deep.` : "";
-  const d = shortDetails(details);
-  return [`${what}.`, d, KIND_BLOCKS[k] + temper, footprint, k === "tile" ? HOUSE_TILE : loosePalette(kind, what) ? HOUSE_LOOSE : HOUSE].filter(Boolean).join(" ").replace(/ {2,}/g, " ").trim() + " No people's likenesses.";
+  const d = shortDetails(details), c = colorOf(color);
+  // a colour named by the entry is the thing's own: the tile block's "mid tones" would pull a vivid or a very dark or light colour towards grey, so it asks only that the tones stay close to each other
+  const block = c && k === "tile" ? KIND_BLOCKS.tile.replace("in mid tones close in value so a piece standing on it stays clear", `in tones close in value to each other, as light or as dark as ${c} really is, so a piece standing on it stays clear`) : KIND_BLOCKS[k];
+  const house = k === "tile" ? (c ? HOUSE_TILE.replace("of a few muted colours true to its materials", `in a few shades of ${c}`) : HOUSE_TILE) : loosePalette(kind, what) ? HOUSE_LOOSE : HOUSE;
+  return [`${what}.`, d, c ? colorSays(k, c) : "", block + temper, footprint, house].filter(Boolean).join(" ").replace(/ {2,}/g, " ").trim() + " No people's likenesses.";
 }
+
+/** What a named colour asks of the picture, in the draw prompt: the thing itself is that colour, not a patch of it on something of another colour. A tile's whole ground, every blade, stone or mark of it, is that colour. @rule 801.2 */
+const colorSays = (k, c) => k === "tile"
+  ? `The ground itself is ${c}: its whole surface and every mark on it (every blade, stone and speck) is ${c} in a few tones of it, a ground of nothing but ${c}, not a patch, a spot or a tuft of ${c} on some other ground.`
+  : `It is ${c}: the thing itself is ${c} all over, not a patch, a spot or a trim of ${c} on something of another colour.`;
 
 // ---- the description before drawing (rule 801.2) -----------------------------------------------------------------------------------
 // A small image model draws the generic member of a class from a name alone (any conifer for a named pine, a brown pot for a copper one). So
@@ -176,19 +192,20 @@ export function shortDetails(t) {
  * field guide, it wrote the open crown, the side handle and the bright metal). A creature and a landmark keep the question they passed on.
  * A loosened palette (loosePalette) asks for each colour with its hex code. @rule 801.2
  */
-export function describeAsk(kind, words) {
-  const what = asked(words), k = kindBlock(kind), loose = loosePalette(kind, what);
+export function describeAsk(kind, words, color = "") {
+  const what = asked(words), k = kindBlock(kind), loose = loosePalette(kind, what), c = colorOf(color);
+  const own = c ? (k === "tile" ? ` The ground itself is ${c}: its whole surface and every mark on it is a shade of ${c}, not a plain ground with a patch of ${c} on it.` : ` It is ${c}: the thing itself is ${c} all over, not a patch of ${c} on something of another colour, so every colour you give is ${c} or a shade of it.`) : "";
   if (k === "structure" || k === "item") {
-    return `Describe how a typical "${what}" looks, the way a field guide tells a reader how to recognise it, for an illustrator drawing it as a small flat game piece: first its overall shape and proportions, then the two or three features a person recognises it by, each as the simple drawn shape it makes, and where they sit, then its colours${loose ? ", each with its hex code, as bright and lustrous as its material really is" : ""}. At most 35 words, present tense, only big shapes that show at small size, the thing alone; nothing about the background, the camera or the art style.`;
+    return `Describe how a typical "${what}" looks, the way a field guide tells a reader how to recognise it, for an illustrator drawing it as a small flat game piece: first its overall shape and proportions, then the two or three features a person recognises it by, each as the simple drawn shape it makes, and where they sit, then its colours${loose ? ", each with its hex code, as bright and lustrous as its material really is" : ""}. At most 35 words, present tense, only big shapes that show at small size, the thing alone; nothing about the background, the camera or the art style.${own}`;
   }
   if (k === "tile") {
-    return `Describe how the ground of "${what}" looks seen straight from above, the way a board-game artist paints it as a texture that repeats across the board: the surface that covers it, and the small marks scattered evenly all over it that make a person recognise that terrain, each with its rough size as a share of the square and its colour with its hex code, all in mid tones close in value. Everything lies flat in the surface and is spread evenly, with nothing larger than the rest. At most 35 words, present tense, plain visual words; nothing about the camera or the art style.`;
+    return `Describe how the ground of "${what}" looks seen straight from above, the way a board-game artist paints it as a texture that repeats across the board: the surface that covers it, and the small marks scattered evenly all over it that make a person recognise that terrain, each with its rough size as a share of the square and its colour with its hex code, ${c ? `all in tones close in value to each other, as light or as dark as ${c} really is` : "all in mid tones close in value"}. Everything lies flat in the surface and is spread evenly, with nothing larger than the rest.${own} At most 35 words, present tense, plain visual words; nothing about the camera or the art style.`;
   }
   const how = k === "creature"
     ? `how "${what}" looks, so an illustrator draws that exact animal or being and nothing similar: its body shape and proportions, the parts and markings that tell it apart from look-alikes, and its colours.`
     : `how "${what}" looks, so an illustrator draws that exact thing and nothing similar: its overall shape and true proportions, the parts that tell it apart from look-alikes, what it is made of and how that material catches the light, its colours, and its condition. Describe the thing alone, as an inanimate object.`;
   const colours = loose ? "then the colours that make its material recognisable at a glance, as bright and lustrous as that material really is even when old or worn, each with its hex code, tied to the part it colours" : "then its colours";
-  return `Describe ${how} Write at most 30 words, present tense, the way an illustrator blocks in a small game piece: first its overall shape and proportions, then the two or three parts that tell it apart and where they sit, ${colours}. Use only big shapes that show at small size. Describe it as one single thing on its own. Do not repeat its name and name nothing it might be confused with; say nothing about the background, the camera or the art style.`;
+  return `Describe ${how} Write at most 30 words, present tense, the way an illustrator blocks in a small game piece: first its overall shape and proportions, then the two or three parts that tell it apart and where they sit, ${colours}. Use only big shapes that show at small size. Describe it as one single thing on its own. Do not repeat its name and name nothing it might be confused with; say nothing about the background, the camera or the art style.${own}`;
 }
 
 // ---- the check after drawing (rule 801.2) ---------------------------------------------------------------------------------------------
@@ -302,6 +319,21 @@ export function placementQuestion(kind, words) {
   const k = kindBlock(kind);
   if (k !== "structure" && k !== "item" && k !== "feature") return null;
   return `This picture was drawn for: "${asked(words)}" and will be cut out and set on a game board by itself, on a tile of its own. Is it ALONE on the white page: standing on no base, plinth, pedestal, slab, tile or patch of ground (no soil, grass or mound under it), resting on no table, shelf, floor or other surface, with no backdrop, scenery or second object behind or around it, unless those words themselves name that base, surface or thing as part of it (a flower in a pot, a cake on a plate)? A shadow directly under it is fine. Say yes only if every part of that is clearly true; if anything is doubtful or missing, say no. Reply as JSON: {"answer": "yes" or "no", "reason": "a short phrase"}.`;
+}
+/**
+ * The look at an entry's colour, when it names one (`flavor.color`): is the colour the main colour of the whole surface, or thing? As its own question,
+ * like placementQuestion, so the recorded answers to checkQuestion (tests/fixtures/art-check-*.json, whose hashes are the question's) stay what they were given to.
+ * Returns the question, or null for an entry with no colour. A tile is asked about its whole ground (a bright green grass called Buff, or a tan ground with one
+ * purple tuft called Orchid, is a no); anything else is asked about the thing itself. @rule 801.2
+ */
+export function colorQuestion(kind, words, color) {
+  const c = colorOf(color);
+  if (!c) return null;
+  const k = kindBlock(kind), what = asked(words);
+  const part = k === "tile"
+    ? `Is ${c} the main colour of the whole ground, all over the square (every part of the surface is ${c} or a shade of it), and not a ground of another colour with a patch, a tuft or a few specks of ${c} on it?`
+    : `Is ${c} the main colour of the thing itself, all over it (the thing itself is ${c} or a shade of it), and not something of another colour with a patch, a spot or a trim of ${c} on it?`;
+  return `This picture was drawn for: "${what}", which is ${c}. ${part} Say yes only if every part of that is clearly true; if anything is doubtful or missing, say no. Reply as JSON: {"answer": "yes" or "no", "reason": "a short phrase"}.`;
 }
 /** The shape of the check's answer, for the API's structured output. */
 export const CHECK_SCHEMA = { type: "object", additionalProperties: false, required: ["answer", "reason"], properties: { answer: { type: "string", enum: ["yes", "no"] }, reason: { type: "string" } } };
