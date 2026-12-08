@@ -632,7 +632,7 @@ export function pointsStatements(env: Env, game: any, playerId: string, delta: n
 
 // Runs the game's afterAction hooks and turns the effects into D1 statements for the action's own batch.
 /** @rule 504, 701.1, 704.1 */
-export function afterActionStatements(env: Env, game: any, ctx: any, actor: { ref: string }, action: any, now = nowIso()) {
+export function afterActionStatements(env: Env, game: any, ctx: any, actor: { ref: string }, action: any, now = nowIso(), effectsOf?: any[]) {
   const stmts: any[] = [];
   const tileEntries = new Set<string>(catalogOf(game).filter((e: any) => e.kind === "tile").map((e: any) => e.id));
   // What the action's own effects have already taken from a creature in this list (an eat) and its hearts after each hurt (rules 601.3, 704.1): the holdings and hearts the effects see are the ctx's plus the give
@@ -641,7 +641,8 @@ export function afterActionStatements(env: Env, game: any, ctx: any, actor: { re
   const creatureCatalog = catalogOf(game);
   // The tiles this action's chart effects name: where each one's statement sits in `stmts` and the chart that decides it so far (the later rule's, see the chart branch below).
   const charted = new Map<string, { at: number; t: any }>();
-  for (const e of rulesFor(game).afterAction(ctx, actor, action)) {
+  // `effectsOf`: effects the caller already evaluated (a replay shows the operator the very list it then applies; a rule that draws from ctx.rng must not be asked twice)
+  for (const e of effectsOf ?? rulesFor(game).afterAction(ctx, actor, action)) {
     if (!APPLIED_EFFECTS.includes(e.type)) throw new RuleError(0, "afterAction", new Error(`the ${e.type} effect is not applied yet`));
     if (e.type === "eat" || e.type === "hurt") {
       // An eat is offered only after the give that put the item in the creature's mouth, and only for that creature: only the give's own batch guards a creature's holdings (src/routes/api-give-creature.ts).

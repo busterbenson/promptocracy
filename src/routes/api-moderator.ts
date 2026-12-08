@@ -865,7 +865,7 @@ export const grantItems = async (ctx: Ctx) => {
 
 // ---- replaying one logged action (rules 601.3, 603.2; Buster, 2026-12-08: "kill the blob for me") ------------------------------------------------------
 // A strike the rules of its day could not carry out (a strike could not take a creature's last heart, 605.1) was logged, spent the player's punch and changed nothing. When the rules change, the operator
-// applies that one action again under the rules as they stand now: the rules' afterAction runs for it as if the player did it now from where they stand (no actionAllowed: it was allowed when it was
+// applies that one action again under the rules as they stand now: the rules' afterAction runs for it with the player placed where they stood when they acted (no actionAllowed: it was allowed when it was
 // taken), its effects land in one batch after one History line. The line is a moderator notice (never a `creature_struck`/`player_struck` line), so the day's strike count, which every once-a-day
 // limit reads (rule 601.2's ctx.today.strikes), is not touched: no new punch. The line also is the key: its args name the action, so a second apply finds it and is refused (409).
 /** The History lines a logged strike is: kind -> the action the rules' afterAction is asked about. @rule 601.3 */
@@ -885,8 +885,9 @@ async function replayActionPlan(ctx: Ctx, raw: unknown) {
   if (!ev) return { status: 404, error: "That History line is not a logged strike of this game." };
   const args = JSON.parse(ev.args || "{}"), kind = STRIKE_KINDS[ev.kind];
   if (kind === "strike" ? !Number.isSafeInteger(args.creature) : typeof args.target !== "string") return { status: 404, error: "That History line is not a logged strike of this game." };   // an old line with no creature or target in its args
-  const actor: any = await env.DB.prepare("SELECT id, display_name, color, dead_day FROM players WHERE game_id = ? AND id = ?").bind(game.id, ev.player_id).first();
+  // The History watermark is read BEFORE the actor: a death that lands after it is a line past `seen`, which the batch's unchanged guard refuses; read after, it could show in `seen` while the actor still reads as living.
   const nowMs = await clockNow(env), seen = await newestEvent(env, game.id);
+  const actor: any = await env.DB.prepare("SELECT id, display_name, color, dead_day FROM players WHERE game_id = ? AND id = ?").bind(game.id, ev.player_id).first();
   const replayed = !!(await env.DB.prepare(`SELECT 1 AS x FROM events WHERE game_id = ? AND ${REPLAYED}`).bind(game.id, id).first());
   let targetName = "?", problem: string | null = null, effects: any[] = [], line: string | null = null;
   const action: any = kind === "strike" ? { kind, creature: args.creature } : { kind, target: args.target };
@@ -912,8 +913,9 @@ async function replayActionPlan(ctx: Ctx, raw: unknown) {
       const bctx = await boardContext(env, game, { moved: false, gave: false, given: await loadGiven(env, game.id, actor.id, game.day) }, { ref: actor.id, ...placed });
       const names = new Map<string, string>(bctx.players.map((p: any) => [p.ref, ""]));
       for (const r of ((await env.DB.prepare("SELECT id, display_name FROM players WHERE game_id = ?").bind(game.id).all()).results ?? []) as any[]) names.set(r.id, r.display_name);
-      effects = rulesFor(game).afterAction(bctx, { ref: actor.id }, action).map((e: any) => ("player" in e ? { ...e, name: names.get(e.player) ?? e.player } : e));
-      statements = afterActionStatements(env, game, bctx, { ref: actor.id }, action, nowIso(nowMs));
+      const raw = rulesFor(game).afterAction(bctx, { ref: actor.id }, action);   // evaluated ONCE: the statements are built from this same list
+      effects = raw.map((e: any) => ("player" in e ? { ...e, name: names.get(e.player) ?? e.player } : e));
+      statements = afterActionStatements(env, game, bctx, { ref: actor.id }, action, nowIso(nowMs), raw);
     } catch (e: any) {
       if (e instanceof NoPosition) problem = `Where ${actor.display_name} stood when they struck cannot be found in History (no move line before it), so it cannot be replayed from the right place.`;
       else if (e instanceof RuleError) return { status: 500, error: `A rule failed: ${e.message}` };
