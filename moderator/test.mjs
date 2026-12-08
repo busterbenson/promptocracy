@@ -1198,6 +1198,27 @@ section("rule 107.9: the moderator repairs how Starling or Gremlin wrote a draft
   check("107.9 pin: a line that is dropped, or one that pins another rule, is still refused", !rulebookLinesOk(pinned, pinned.replace(PIN, ""), [402]) && !rulebookLinesOk(pinned, pinned.replace(PIN, "").replace(/.*402\.1.*\n/, ""), [401]));
   check("107.9 pin: a list that gains the rule's number still passes (a module added)", rulebookLinesOk(pinned, pinned.replace("[107, 202, 401]", "[107, 202, 401, 405]"), [405]));
 }
+
+{
+  // Replay of Rickshaw's P81 (night 14, 2026-12-08): "at least 3 steps" becomes "4 steps" in 602.3, whose clause carries [setting: creatures.appear_steps].
+  // The game's rulebook.test.ts pins the setting's value in ONE line that names the setting key, not a rule number:
+  //   for (const [k, v] of [["hearts.start", 3], ["creatures.appear_steps", 3], ...]) { assert.equal(settings[k], v); assert.ok(flat.includes(`[setting: ${k}]`), k); }
+  // The only way to keep that test green is to change that pair, and the scope check refused it ("rulebook.test.ts changed beyond the lines for the rules
+  // this proposal changes") on all 4 attempts: P81 passed and was not applied. A line that pins a setting this proposal sets (or its draft or the rule's
+  // text names, 109.2) is a line for this proposal's rule, as a line that names the rule's number is.
+  const PIN = '  for (const [k, v] of [["hearts.start", 3], ["creatures.appear_steps", 3], ["creatures.bite", 1], ["death.ghost_days", 3]] as const) {\n';
+  const book = `test("602", () => {\n  for (const c of ["602.1", "602.2", "602.3"]) assert.ok(flat.includes(\`**\${c}**\`), c);\n${PIN}    assert.equal(settings[k], v);\n  }\n  assert.ok(flat.includes("**603.1** The dead rise."));\n  assert.equal(settings["turn.move_distance"], 1);\n});\n`;
+  const bookAfter = book.replace('["creatures.appear_steps", 3]', '["creatures.appear_steps", 4]');
+  const md = (steps) => `# Rules\n\n## 600. Creatures [m]\n\n### 602 Hostile creatures [m]\n**602.1** A creature's temper is hostile or neutral.\n\n**602.3** At the end of every day, one hostile creature appears on a random unoccupied charted tile at least ${steps} steps from every living player. [setting: creatures.appear_steps] If no tile qualifies, none appears.\n`;
+  const p81 = { number: 81, kind: "amend", scope: "clause", target: "602.3", settings: {},
+    after_text: "At the end of every day, one hostile creature appears on a random unoccupied charted tile at least 4 steps from every living player. [setting: creatures.appear_steps] If no tile qualifies, none appears." };
+  const replay = (over = {}) => scopeProblems({ beforeMd: md(3), afterMd: md(4), beforeSettings: { "creatures.appear_steps": 3 }, afterSettings: { "creatures.appear_steps": 4 }, changed: ["RULES.md", "settings.json", "rules/602.test.ts", "rules/rulebook.test.ts"], rulebookBefore: book, rulebookAfter: bookAfter, p: p81, ...over });
+  const probs = replay();
+  check("P81 replay: the line that pins creatures.appear_steps may change to 4 when the proposal's rule carries that setting (602.3)", !probs.some((x) => /rulebook\.test/.test(x)), J(probs));
+  check("P81 replay: the same change to a setting the proposal does not set is still refused", replay({ rulebookAfter: bookAfter.replace('settings["turn.move_distance"], 1', 'settings["turn.move_distance"], 2') }).some((x) => /rulebook\.test/.test(x)));
+  check("P81 replay: a line that pins ANOTHER rule's words still may not change in the same proposal", replay({ rulebookAfter: bookAfter.replace("The dead rise.", "The dead rise twice.") }).some((x) => /rulebook\.test/.test(x)));
+  check("107.9 pin: a setting key the proposal sets names its pin line (and only that key's)", rulebookLinesOk(book, bookAfter, [602], ["creatures.appear_steps"]) && !rulebookLinesOk(book, bookAfter, [602], ["turn.move_distance"]) && !rulebookLinesOk(book, bookAfter, [602]));
+}
 {
   // The night, end to end (fake model): the voted draft the drafter wrote (plain text, no tag, a dropped citation) is applied as a repair, and the repair is reported.
   const W202 = "On your turn you can move your piece 2 spaces in any direction, diagonals included, and make proposals. You can do both, in either order, and you move at most once a day.";

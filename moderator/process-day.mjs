@@ -407,16 +407,20 @@ export function addNote(notes, number, text, max = 600) {
   else notes.push({ number, body: text.slice(0, max) });
 }
 
-// rules/rulebook.test.ts: do the lines that differ between `before` and `after` all name one of the rules `nums` (its number, or a clause of it)?
+// rules/rulebook.test.ts: do the lines that differ between `before` and `after` all name one of the rules `nums` (its number, or a clause of it), or one of the
+// setting keys `keys` (the settings this proposal sets, or its draft or the rule names with a [setting: key] tag, 109.2)? The game's rulebook test pins a setting's
+// value in one line that names the key and no rule (`["creatures.appear_steps", 3]`), so a proposal that changes the value can only keep that test green by
+// changing that line. Rickshaw's P81 (night 14) passed and was refused for it on all four attempts.
 /** @rule 107.4 */
-export function rulebookLinesOk(before, after, nums) {
+export function rulebookLinesOk(before, after, nums, keys = []) {
   const lines = (t) => String(t ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
   const count = (ls) => ls.reduce((m, l) => m.set(l, (m.get(l) ?? 0) + 1), new Map());
   const a = count(lines(before)), b = count(lines(after));
   const gone = [], came = [];
   for (const [l, k] of a) if ((b.get(l) ?? 0) < k) gone.push(l);
   for (const [l, k] of b) if ((a.get(l) ?? 0) < k) came.push(l);
-  const names = (l) => nums.some((n) => new RegExp(`(?<![\\d.])${n}(?![\\d])`).test(l));
+  const keyIn = (l, k) => new RegExp(`(?<![\\w.])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w])`).test(l);
+  const names = (l) => nums.some((n) => new RegExp(`(?<![\\d.])${n}(?![\\d])`).test(l)) || keys.some((k) => keyIn(l, k));
   // A list that gains or loses a rule's number: the line without the numbers is the same on both sides.
   const without = (l) => nums.reduce((x, n) => x.replace(new RegExp(`,\\s*${n}\\b|\\b${n}\\s*,\\s*|\\b${n}\\b`, "g"), ""), l);
   const same = (l, others) => others.some((o) => without(o) === without(l));
@@ -501,6 +505,8 @@ export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings
   for (const x of new Set(foreign)) out.push(`a sentence is marked [interpreted: ${x}], but this proposal is ${mineId}`);
   const adopted = interpretationAdopted(beforeMd);
   if (!adopted && newInterpreted(beforeMd, afterMd, mineId)) out.push("an [interpreted: ...] sentence was added, but this game's rules have no rule 107.10 that lets the moderator add words");
+  // The settings this proposal may change: the ones it sets, and the ones its draft or the rule as it stood names with a [setting: key] tag (109.2).
+  const settable = new Set([...Object.keys(p.settings ?? {}), ...tagsIn(p.after_text), ...[...rules].flatMap((n) => tagsIn(a[`r${n}`]))]);
   for (const f of changed) {
     const m = /^rules\/(\d+)\.(test\.)?ts$/.exec(f);
     if (m) { if (!rules.has(Number(m[1]))) out.push(`${f} belongs to rule ${m[1]}, which this proposal doesn't change`); continue; }
@@ -510,7 +516,7 @@ export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings
       // removed, changes the lines that pin it. Only a line that names a rule this proposal changes (or one that comes or goes), or one of
       // its clauses, may change, in the line as it was or as it is now; every other line stays as it was.
       const nums = [...new Set([...modulesComeOrGo, ...rules])];
-      if (nums.length && rulebookLinesOk(rulebookBefore, rulebookAfter, nums)) continue;
+      if (nums.length && rulebookLinesOk(rulebookBefore, rulebookAfter, nums, [...settable])) continue;
       if (moduleSetChanged || moduleOfMine || nums.length) { out.push("rules/rulebook.test.ts changed beyond the lines for the rules this proposal changes"); continue; }
     }
     if (f === "catalog.json" && beforeCatalog !== null && afterCatalog !== null && !markChange && adopted) { out.push(...catalogAppendProblems(beforeCatalog, afterCatalog, `P${p.number}`)); continue; }
@@ -532,7 +538,6 @@ export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings
     }
     for (const f of changed) if (f.startsWith("rules/")) out.push(`a mark proposal changed ${f}`);
   }
-  const settable = new Set([...Object.keys(p.settings ?? {}), ...tagsIn(p.after_text), ...[...rules].flatMap((n) => tagsIn(a[`r${n}`]))]);
   for (const k of new Set([...Object.keys(beforeSettings ?? {}), ...Object.keys(afterSettings ?? {})])) {
     if (JSON.stringify(beforeSettings?.[k]) !== JSON.stringify(afterSettings?.[k]) && !settable.has(k)) out.push(`settings.json ${k} changed, but this proposal doesn't set it`);
   }
