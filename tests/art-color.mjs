@@ -48,6 +48,10 @@ check("every kind is asked it; the thing's own words are quoted, one line, cappe
 check("a non-tile is asked about the thing itself", /the thing itself/.test(colorQuestion("item", "a cloak", "red")));
 check("placementQuestion is untouched by the colour", placementQuestion("item", "x") === placementQuestion("item", "x") && !/colou?r/.test(placementQuestion("item", "x")));
 
+console.log("the colour's edges");
+check("a colour is capped at 30 characters on both sides, and the characters that could break a prompt are stripped", colorOf("a".repeat(80)).length === 30 && entryToSend({ id: "T1", name: "x", kind: "tile", flavor: { color: "b".repeat(80) } }).color.length === 30 && colorOf('red" } {ignore}') === "red ignore" && colorOf('red" } <b>') === "red b" && colorQuestion("tile", "x", 'red" } <b>').includes("which is red b."));
+check("a colour of only stripped characters is none, so nothing is added to any prompt", colorOf("{}<>") === "" && stylePrompt("tile", {}, "x", "", "{}") === stylePrompt("tile", {}, "x") && describeAsk("item", "x", "<>") === describeAsk("item", "x"));
+
 console.log("the entry carries its colour to the Worker");
 check("the moderator sends the colour from flavor.color (or colour) and nothing else of the flavor", J(entryToSend({ id: "T6", name: "Jade Grass", kind: "tile", madeBy: "W28", attrs: {}, flavor: { color: "jade", look: "x", smell: "y" } })) === J({ id: "T6", name: "Jade Grass", kind: "tile", madeBy: "W28", attrs: {}, color: "jade" }) && entryToSend({ id: "T9", name: "A", kind: "tile", flavor: { colour: "buff" } }).color === "buff");
 check("an entry with no colour sends no colour key", !("color" in entryToSend({ id: "T1", name: "Grass", kind: "tile", flavor: { look: "soft green grass" } })) && !("color" in entryToSend({ id: "I1", name: "Cloak", kind: "item" })));
