@@ -98,12 +98,31 @@ try {
   const eDead = nEvents(), dead = await mod("POST", "replay-action", { action: deadStrike });
   check("the actor is not living: 409 \"The player who struck is not living.\", the Blob keeps its heart; nothing written", dead.status === 409 && dead.data.error === "The player who struck is not living." && row(live).hearts === 1 && row(live).gone_day === null && nEvents() === eDead, dead.text);
 
+  console.log("a player's strike, a stale plan, a locked day");
+  const hurtBefore = d1(state, `SELECT hearts FROM players WHERE game_id = '${gid}' AND display_name = 'Bo'`)[0].hearts;
+  d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id) VALUES ('${gid}', 'player_struck', 'Ana struck Bo.', '2026-03-08T18:30:00.000Z', 3, 'day', 'playerStruck', json_object('by', '${pid("Ana")}', 'target', '${pid("Bo")}'), '${pid("Ana")}')`);
+  const pStrike = d1(state, "SELECT MAX(id) AS id FROM events")[0].id, pPunches = punches();
+  const pPlan = await mod("GET", `replay-action?action=${pStrike}`);
+  check("a logged strike of a player replays too: the plan says kind strike_player, target Bo, and the hurtPlayer effect", pPlan.status === 200 && pPlan.data.action.kind === "strike_player" && pPlan.data.action.target === "Bo" && J(pPlan.data.effects.map((e) => e.type)) === J(["hurtPlayer"]), pPlan.text);
+  d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase) VALUES ('${gid}', 'moderator_notice', 'a line after the plan', '2026-03-08T19:00:00.000Z', 3, 'day')`);
+  const eStale = nEvents(), stale = await mod("POST", "replay-action", { action: pStrike, seen_event: pPlan.data.seen_event });
+  check("a History line written after the plan the operator saw: 409 \"board changed\", nothing written (a stale plan is never applied)", stale.status === 409 && /changed/.test(stale.data.error) && nEvents() === eStale, stale.text);
+  setClock("2026-03-09T08:00:30.000Z");   // past the day's end, before the cron has locked it (107.1)
+  const locked = await mod("POST", "replay-action", { action: pStrike });
+  check("the day past its end: 409 \"processing a night\", nothing written", locked.status === 409 && /processing a night/.test(locked.data.error) && nEvents() === eStale, locked.text);
+  setClock("2026-03-08T19:00:00.000Z");
+  const pOk = await mod("POST", "replay-action", { action: pStrike });
+  check("then it applies: Bo loses 1 heart, History says the moderator applied Ana's strike of Bo, and the day's strike count is unchanged", pOk.status === 200 && d1(state, `SELECT hearts FROM players WHERE game_id = '${gid}' AND display_name = 'Bo'`)[0].hearts === hurtBefore - 1 && pOk.data.history[0] === "The moderator applied Ana's strike of Bo again under today's rules (moderator ruling, 03-08)." && punches() === pPunches, pOk.text);
+  d1(state, `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id) VALUES ('${gid}', 'creature_struck', 'Ana struck Blob.', '2026-03-08T18:40:00.000Z', 3, 'day', 'creatureStruck', '{}', '${pid("Ana")}')`);
+  const bareId = d1(state, "SELECT MAX(id) AS id FROM events")[0].id, bare = await mod("POST", "replay-action", { action: bareId });
+  check("an old strike line with no creature in its args is a 404, not a crash", bare.status === 404, bare.text);
+
   console.log("the script");
   const stubs = []; const fetchFn = async (url, opt = {}) => { stubs.push([opt.method ?? "GET", String(url)]); return fetch(url, opt); };
   const dryRun = await runScript({ slug: "slaying", api: A, token: TOKEN, action: deadStrike, apply: false, fetchFn });
   check("the script's dry run is one GET and no result; describe() prints who struck what, the effects and 'nothing written' wording", stubs.length === 1 && stubs[0][0] === "GET" && dryRun.result === null && describePlan(dryRun.plan).join("\n").includes("Dee") === true, J(stubs));
   const listed = await runScript({ slug: "slaying", api: A, token: TOKEN, list: "Ana", fetchFn });
-  check("--list <player> asks for the list", /Ana/.test(describePlan(listed.plan).join("\n")) && String(stubs.at(-1)[1]).includes("list=Ana") && listed.plan.actions[0].id === strikeId, J(listed.plan));
+  check("--list <player> asks for the list", /Ana/.test(describePlan(listed.plan).join("\n")) && String(stubs.at(-1)[1]).includes("list=Ana") && listed.plan.actions.some((a) => a.id === strikeId), J(listed.plan));
   const cli = spawnSync("node", ["scripts/replay-action.mjs", "slaying", "--list", "Ana"], { cwd: ROOT, encoding: "utf8", env: { ...process.env, PROMPTOCRACY_API: A, PROMPTOCRACY_MODERATOR_TOKEN_SLAYING: TOKEN } });
   check("the CLI --list prints the action id (exit 0)", cli.status === 0 && cli.stdout.includes(String(strikeId)), cli.stdout + cli.stderr);
   const cliApply = spawnSync("node", ["scripts/replay-action.mjs", "slaying", "--action", String(strikeId), "--apply"], { cwd: ROOT, encoding: "utf8", env: { ...process.env, PROMPTOCRACY_API: A, PROMPTOCRACY_MODERATOR_TOKEN_SLAYING: TOKEN } });

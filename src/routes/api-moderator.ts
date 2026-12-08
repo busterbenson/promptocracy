@@ -58,7 +58,7 @@ import { LANDED_MAX, cleanNote, landedFromArgs, landedLine, landedProblem, mayLa
 import { noticeLink, outcomeNotice } from "../lib/history.js";
 import { parseBook, renumbered } from "../lib/proposals.js";
 import { grantStatements } from "../lib/items";
-import { Ctx, json, nowIso, readJson, sha256Hex, who } from "../lib/util";
+import { Ctx, json, nowIso, readJson, sha256Hex } from "../lib/util";
 
 const SHA = /^[0-9a-f]{40}$/;
 const MAX_REASON = 400, MAX_NOTE = 600, MAX_FIXES = 3, MAX_FIX = 200;
@@ -880,6 +880,7 @@ async function replayActionPlan(ctx: Ctx, raw: unknown) {
   const ev: any = await env.DB.prepare(`SELECT id, kind, args, day, created_at, player_id FROM events WHERE game_id = ? AND id = ? AND kind IN ${STRIKE_KINDS_SQL} AND player_id IS NOT NULL`).bind(game.id, id).first();
   if (!ev) return { status: 404, error: "That History line is not a logged strike of this game." };
   const args = JSON.parse(ev.args || "{}"), kind = STRIKE_KINDS[ev.kind];
+  if (kind === "strike" ? !Number.isSafeInteger(args.creature) : typeof args.target !== "string") return { status: 404, error: "That History line is not a logged strike of this game." };   // an old line with no creature or target in its args
   const actor: any = await env.DB.prepare("SELECT id, display_name, color, dead_day FROM players WHERE game_id = ? AND id = ?").bind(game.id, ev.player_id).first();
   const nowMs = await clockNow(env), seen = await newestEvent(env, game.id);
   const replayed = !!(await env.DB.prepare(`SELECT 1 AS x FROM events WHERE game_id = ? AND ${REPLAYED}`).bind(game.id, id).first());
@@ -931,9 +932,9 @@ async function replayActionList(ctx: Ctx, name: string) {
     const a = JSON.parse(r.args || "{}");
     let target: string;
     if (r.kind === "creature_struck") {
-      const c: any = await env.DB.prepare("SELECT entry_id FROM creatures WHERE game_id = ? AND id = ?").bind(game.id, a.creature).first();
+      const c: any = Number.isSafeInteger(a.creature) ? await env.DB.prepare("SELECT entry_id FROM creatures WHERE game_id = ? AND id = ?").bind(game.id, a.creature).first() : null;
       target = catalog.find((e: any) => e.id === c?.entry_id)?.name ?? "a creature";
-    } else target = ((await env.DB.prepare("SELECT display_name FROM players WHERE game_id = ? AND id = ?").bind(game.id, a.target).first()) as any)?.display_name ?? "a player";
+    } else target = typeof a.target === "string" ? ((await env.DB.prepare("SELECT display_name FROM players WHERE game_id = ? AND id = ?").bind(game.id, a.target).first()) as any)?.display_name ?? "a player" : "a player";
     actions.push({ id: r.id, kind: STRIKE_KINDS[r.kind], by: p.display_name, target, day: r.day, at: r.created_at, already_replayed: !!r.replayed });
   }
   return json({ player: p.display_name, actions });
@@ -974,7 +975,7 @@ export const replayAction = async (ctx: Ctx) => {
   catch (e: any) {
     const msg = String(e?.message || e) + String(e?.cause?.message || "");
     if (SEEN_CHANGED.test(msg)) return json({ error: "The board changed while applying; read the plan again and retry.", applied: false }, 409);
-    if (/NOT NULL constraint failed/i.test(msg)) return json({ error: "This action was already replayed; it is applied once.", applied: false }, 409);
+    if (/NOT NULL constraint failed/i.test(msg) && await env.DB.prepare(`SELECT 1 AS x FROM events WHERE game_id = ? AND ${REPLAYED}`).bind(game.id, plan.id).first()) return json({ error: "This action was already replayed; it is applied once.", applied: false }, 409);
     return json({ error: `The action was not applied: ${e?.message || e}`, applied: false }, 500);
   }
   const history = ((await env.DB.prepare("SELECT text FROM events WHERE game_id = ? AND id > ? ORDER BY id").bind(game.id, plan.seen).all()).results as any[]).map((h) => h.text);
