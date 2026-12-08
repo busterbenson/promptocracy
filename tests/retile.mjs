@@ -49,6 +49,17 @@ check("an entry that is not in the catalog, or is not a tile entry, is refused",
   const msg = throws(() => board.apply([effects.retile(t(1, 0), "T2"), effects.retile(t(9, 9), "T2")]));
   check("a list refused partway leaves no retile on the board or in its snapshot", /not charted/.test(msg) && board.result().ops.length === 0 && J(board.snapshot()) === before, msg);
 }
+{
+  // the snapshot carries the overlay only when a rule retiled; a refused later list rolls back to the EARLIER retile, not to nothing; z other than 0 works
+  const z1 = makeTiles([{ x: 0, y: 0, z: 0, entry: "T1" }, { x: 0, y: 0, z: 1, entry: "T1" }, { x: 1, y: 0, z: 0, entry: "T1" }]);
+  const board = createBoard({ n: 4, tiles: z1, catalog, nextId: 1, players: [], creatures: [] });
+  check("a night with no retile: the snapshot has no tiles key, so the caller's tiles are used as they are", !("tiles" in board.snapshot()));
+  board.apply([effects.retile(t(0, 0, 1), "T2")]);
+  const msg = throws(() => board.apply([effects.retile(t(1, 0), "T2"), effects.retile(t(9, 9), "T2")]));
+  const snap = board.snapshot().tiles;
+  check("a tile above ground (z 1) is retiled on its own level only; a refused later list leaves the earlier retile and undoes its own (ending and stepGuard read this snapshot)",
+    /not charted/.test(msg) && snap.get(0, 0, 1).entry === "T2" && snap.get(0, 0, 0).entry === "T1" && snap.get(1, 0, 0).entry === "T1" && board.result().ops.length === 1, msg);
+}
 
 console.log("retile: the host");
 {
@@ -56,6 +67,7 @@ console.log("retile: the host");
   const i = host.indexOf('op.op === "retile"');
   const block = host.slice(i, host.indexOf('op.op === "step"', i));
   check("the host writes only tiles.entry_id, guarded by BOARD_OPEN, so a retried night changes nothing twice, and never touches hills", i > 0 && /UPDATE tiles SET entry_id = \?/.test(block) && /\$\{open\}/.test(block) && !/prepare\(`[^`]*hills/.test(block) && /ev\("tile_retiled"/.test(block));
+  check("every ctx the host builds after the board (the night, dayEnd, ending) reads the overlaid tiles", /tiles: board\.snapshot\(\)\.tiles \?\? tiles, rng: rngOf\(env, game, `night \$\{n\} ending`\)/.test(host));
 }
 console.log(`\nretile: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

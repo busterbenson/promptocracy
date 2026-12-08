@@ -1321,7 +1321,7 @@ export async function nightBoardStatements(env: Env, game: any, n: number, nowMs
   }
   for (const s of skipped) ev("rule_skipped", `Rule ${s.rule} didn't act tonight: ${s.why}.`, "ruleSkipped", { rule: s.rule, why: s.why }, null);
   if (res.died.length) {
-    const after = makeContext({ day: game.day || null, now, settings: ctx.settings, tiles, rng: rngOf(env, game, `night ${n} ending`), catalog: ctx.catalog,
+    const after = makeContext({ day: game.day || null, now, settings: ctx.settings, tiles: board.snapshot().tiles ?? tiles, rng: rngOf(env, game, `night ${n} ending`), catalog: ctx.catalog,
       players: res.players.map((p: any) => ({ ...p })), creatures: res.creatures.map((c: any) => ({ id: c.id, entry: c.entry, x: c.x, y: c.y, z: c.z, hearts: c.hearts, resting: false })), structures: res.structures.map((o: any, i: number) => ({ id: i + 1, ...o })), biteRules });
     const end = rules.ending(after, { died: res.died });
     if (end) stmts.push(...endGameStatements(env, game, n, { ending: end.ending, player: end.player, reason: end.reason }, end.player ? names.get(end.player)?.name ?? null : null, now, open, ob));
