@@ -2,7 +2,8 @@
 // House, a creature, each on a white page, as the model makes them) and in real Chromium: the page uses public/js/pieces.js's own sizing, so the previews show what the board
 // will draw. Proves the files (PNG, 390 and 1280 wide, light and dark, for each entry), that the class changes what is drawn, that a drawing with no class is shown as before,
 // and that nothing outside the folder is written. Does NOT prove how a real FLUX drawing looks: that is what the previews are for. Run: node tests/art-preview.mjs
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync, crc32 } from "node:zlib";
@@ -29,7 +30,7 @@ const CHEST = png(S, (x, y) => (x > 20 && x < 140 && y > 70 && y < 150 ? [150, 1
 const HOUSE = png(S, (x, y) => (x > 30 && x < 130 && y > 60 && y < 150 ? [200, 190, 170] : y < 62 && y > 20 && Math.abs(x - 80) < (y - 20) * 1.2 ? [160, 60, 50] : null));
 const CAT = png(S, (x, y) => ((x - 80) ** 2 / 3600 + (y - 110) ** 2 / 1200 < 1 ? [90, 90, 100] : null));
 const MOTE = png(S, (x, y) => (x > 67 && x < 93 && y > 50 && y < 110 ? [30, 60, 160] : null));   // a small figure (26 x 60) on a 160 px page
-const dir = mkdtempSync(join(tmpdir(), "art-preview-test-"));
+const dir = scratchDir("art-preview-test-");
 const LIVE = realpathSync(homedir()) + "/chalantbot";
 check("guard: the test's folder is not under ~/chalantbot", !realpathSync(dir).startsWith(LIVE), dir);
 const put = (n, b) => { const f = join(dir, n); writeFileSync(f, b); return f; };

@@ -2,7 +2,8 @@
 // and a grant still read as they did and the unique grant id still holds; the table now takes a 'move' and still refuses any other kind; item_names is once per item and 1..40 characters; item_spells is one waiting spell per
 // caster and item, with the length CHECKs. Reversible by hand (the down in the migration's header). Run: node tests/spellbook-migration.mjs. Local D1 only, in a throwaway directory this run creates.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin, sep } from "node:path";
 import { ROOT, newState } from "./lib.mjs";
@@ -13,7 +14,7 @@ const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok  
 const J = JSON.stringify;
 
 console.log("migration 0035 on a database with data");
-const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig35-"));
+const st = newState(), cfgDir = scratchDir("promptocracy-mig35-");
 try {
   mkdirSync(pjoin(cfgDir, "m"));
   const all = readdirSync(pjoin(ROOT, "migrations")).filter((f) => f.endsWith(".sql")).sort();

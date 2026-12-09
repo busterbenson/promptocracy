@@ -4,7 +4,8 @@
 // confirm), withdraw, the lock and End turn, the roll onto the next day's ballot, that nothing about votes leaks, and
 // migration 0006 on a database with data. Run: npm test. Real `wrangler dev`, LOCAL D1 only; the model is a local stub.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
@@ -288,7 +289,7 @@ console.log("the drafter upgrades: the not-wired list on a game that lacks the c
 
   // The drafter's request (src/lib/drafter.ts), with fetch captured: no network, no key.
   const { build } = await import("esbuild");
-  const tmp = mkdtempSync(pjoin(tmpdir(), "promptocracy-drafter-flags-"));
+  const tmp = scratchDir("promptocracy-drafter-flags-");
   await build({ entryPoints: [pjoin(ROOT, "src/lib/drafter.ts")], bundle: true, format: "esm", platform: "node", outfile: pjoin(tmp, "drafter.mjs"), logLevel: "silent" });
   const drafter = await import(pjoin(tmp, "drafter.mjs"));
   const sentWith = async (flags) => {
@@ -337,7 +338,7 @@ console.log("the drafter upgrades: the not-wired list on a game that lacks the c
 // ---------------------------------------------------------------- migration 0006 on a database with data
 console.log("migration 0006");
 {
-  const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig6-"));
+  const st = newState(), cfgDir = scratchDir("promptocracy-mig6-");
   try {
     mkdirSync(pjoin(cfgDir, "m"));
     for (const f of readdirSync(pjoin(ROOT, "migrations")).filter((f) => f < "0006")) copyFileSync(pjoin(ROOT, "migrations", f), pjoin(cfgDir, "m", f));

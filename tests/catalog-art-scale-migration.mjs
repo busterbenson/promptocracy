@@ -2,7 +2,8 @@
 // were), the primary key and the other CHECKs; the column now takes 'big' and still refuses any word that is not a class. Local D1 only, in a throwaway directory this run creates.
 // Run: node tests/catalog-art-scale-migration.mjs
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin, sep } from "node:path";
 import { ROOT, newState } from "./lib.mjs";
@@ -13,7 +14,7 @@ const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok  
 const J = JSON.stringify;
 
 console.log("migration 0037 on a database with data");
-const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig37-"));
+const st = newState(), cfgDir = scratchDir("promptocracy-mig37-");
 try {
   mkdirSync(pjoin(cfgDir, "m"));
   const all = readdirSync(pjoin(ROOT, "migrations")).filter((f) => f.endsWith(".sql")).sort();

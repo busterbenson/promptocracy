@@ -3,7 +3,8 @@
 // repo is a local bare repo, and the reload is a stand-in.
 //   node moderator/schedule.test.mjs
 import { execFileSync } from "node:child_process";
-import { symlinkSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { symlinkSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { scratchDir } from "../tests/scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "./process-day.mjs";
@@ -11,7 +12,7 @@ import { buildRegister, CRON_SLACK_MINUTES, lintPlist, isMainRun, moderatedSlugs
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${detail ? `\n     ${detail}` : ""}`); } };
-const TMP = realpathSync(mkdtempSync(join(tmpdir(), "moderator-schedule-test-")));
+const TMP = scratchDir("moderator-schedule-test-");
 check("guard: the test's folders are not under ~/chalantbot", !TMP.startsWith(join(homedir(), "chalantbot")) && !TMP.startsWith(join(realpathSync(homedir()), "chalantbot")), TMP);
 const NOW = Date.parse("2026-11-20T16:00:00Z");
 const PT = "America/Los_Angeles";

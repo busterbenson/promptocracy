@@ -10,7 +10,8 @@
 // caller as MODEL_API_KEY and is never printed, logged or written to a result. Every call is counted in code and the run stops at the cap
 // (--max-calls, counted across runs in the ledger file). No thinking, effort low: the Gremlin eval found adaptive thinking blew the 30 s timeout.
 // --model claude-haiku-5-5 runs the question-only cases on Haiku, to see whether it holds the score (docs/step2-plan.md 2.1).
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -51,7 +52,7 @@ const save = () => writeFileSync(LEDGER, JSON.stringify(ledger, null, 2));
 
 // the Worker's own caller, bundled the way the Worker bundles it
 const { build } = await import("esbuild");
-const dir = mkdtempSync(join(tmpdir(), "promptocracy-gremlin-general-agent-"));
+const dir = scratchDir("promptocracy-gremlin-general-agent-");
 await build({ entryPoints: [join(ROOT, "src/lib/agent.ts")], bundle: true, format: "esm", platform: "node", outfile: join(dir, "agent.mjs"), logLevel: "silent", loader: { ".json": "json" } });
 const agent = await import(pathToFileURL(join(dir, "agent.mjs")).href);
 

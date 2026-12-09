@@ -4,7 +4,8 @@
 // on, as D1 has them) and an in-memory bucket, and one call (a D1 statement or an R2 call) is made to fail, for each call the sweep makes in turn.
 // Run: node tests/art-sweep.mjs
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { build } from "esbuild";
@@ -15,7 +16,7 @@ const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok  
 
 // The sweep, bundled. Its one heavy import (a game's catalog, read from the generated bundle) is replaced by a catalog that names one hash.
 const CATALOG_HASH = "c".repeat(64);
-const dir = mkdtempSync(pjoin(tmpdir(), "art-sweep-"));
+const dir = scratchDir("art-sweep-");
 const out = pjoin(dir, "sweep.mjs");
 await build({
   entryPoints: [pjoin(ROOT, "src/lib/art-sweep.ts")], bundle: true, platform: "node", format: "esm", outfile: out, logLevel: "silent",

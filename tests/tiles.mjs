@@ -4,7 +4,8 @@
 // random tile entry of the catalog): a real move writes entry_id, and GET /api/board lists entry, name and the drawing's address.
 // Run: node tests/tiles.mjs
 import { DatabaseSync } from "node:sqlite";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { build } from "esbuild";
@@ -16,7 +17,7 @@ const J = JSON.stringify;
 
 // ---------------------------------------------------------------- part 1: the host and board code on SQLite
 console.log("host and board code");
-const dir = mkdtempSync(pjoin(tmpdir(), "tiles-"));
+const dir = scratchDir("tiles-");
 const out = pjoin(dir, "host.mjs");
 const HOOKS = pjoin(ROOT, "src/engine/hooks.js");
 // The host's one heavy import (the generated bundle of every game) is replaced by one game, `fake`, whose rule 504 charts whatever the test sets in globalThis.__CHART.

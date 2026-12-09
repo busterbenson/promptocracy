@@ -4,7 +4,8 @@
 //   node moderator/test.mjs
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { scratchDir } from "../tests/scratch.mjs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ import { readHistory } from "../src/lib/rule-history.js";
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${detail ? `\n     ${detail}` : ""}`); } };
 const J = JSON.stringify;
-const TMP = realpathSync(mkdtempSync(join(tmpdir(), "moderator-test-")));
+const TMP = scratchDir("moderator-test-");
 const g = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
 
 // Secrets in the RUNNER's environment (as under launchd): none of them may reach the model's.
@@ -1925,7 +1926,7 @@ section("process-day.mjs runs as the entry: its import of supervisor.mjs (which 
   // process-day.mjs, which had not finished evaluating, so Node exited 13 ("unsettled top-level await") with nothing run.
   // Run the real file as the entry, pointed at a dead API, a game repo that does not exist and a scratch state dir: it must
   // get past the import and fail on the fetch (exit 1), never 13.
-  const state = mkdtempSync(join(tmpdir(), "pd-entry-"));
+  const state = scratchDir("pd-entry-");
   let code = 0, err = "";
   try {
     execFileSync(process.execPath, [join(ROOT, "moderator", "process-day.mjs"), "--slug", "entry-test", "--dry-run", "--no-audit"], {

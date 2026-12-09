@@ -1,7 +1,8 @@
 // The catalog (rules 701-705), no server and no network: values and how each type is read and shown, the four cases an attribute can be
 // in, the guards a draft entry passes, catalog.json and its read-time rule (703.1), the registry the modules export, the three claim checks,
 // attr(), and the bundler on fixture games. Run: node tests/catalog.mjs
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT } from "./lib.mjs";
@@ -141,7 +142,7 @@ check("a direct read of an entry's attrs says what to use instead: attr(entry, \
 })());
 
 console.log("the bundler (scripts/bundle-games.mjs) on fixture games");
-const work = mkdtempSync(pjoin(tmpdir(), "catalog-test-"));
+const work = scratchDir("catalog-test-");
 const FIX = pjoin(ROOT, "tests/fixtures/games/bundled");
 let seq = 0;
 const quiet = (f) => { const l = console.log; console.log = () => {}; try { return f(); } finally { console.log = l; } };
