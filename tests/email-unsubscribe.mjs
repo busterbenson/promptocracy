@@ -3,7 +3,8 @@
 // in every game email turns emails off with one POST and no sign-in, a sign-in link still reaches an opted-out player, and the Your Stuff switch flips it either way.
 // Run: node tests/email-unsubscribe.mjs
 import { build } from "esbuild";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { COLORS, ROOT, client, createGame, d1, freePort, join, migrate, newState, startRulesStub, startServer } from "./lib.mjs";
@@ -12,7 +13,7 @@ let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
 
 console.log("the token and the sender (in process)");
-const dir = mkdtempSync(pjoin(tmpdir(), "email-unsub-"));
+const dir = scratchDir("email-unsub-");
 writeFileSync(pjoin(dir, "entry.ts"), `export * from ${JSON.stringify(ROOT + "/src/lib/email.ts")}; export * from ${JSON.stringify(ROOT + "/src/lib/unsubscribe.ts")};`);
 await build({ entryPoints: [pjoin(dir, "entry.ts")], bundle: true, platform: "node", format: "esm", outfile: pjoin(dir, "out.mjs"), logLevel: "silent" });
 const { sendEmail, unsubToken, playerOfUnsubToken, unsubscribeFor } = await import(pjoin(dir, "out.mjs"));

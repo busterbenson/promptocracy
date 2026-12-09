@@ -2,7 +2,8 @@
 // data, settings, piece colors, spawning, the move action, and the public board API.
 // Run: npm test (after e2e.mjs). Real `wrangler dev`, LOCAL D1 only.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, copyFileSync, writeFileSync, rmSync, readFileSync as readText } from "node:fs";
+import { mkdirSync, copyFileSync, writeFileSync, rmSync, readFileSync as readText } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT, COLORS, authorizeQuery, client, connect, consent, createGame, d1, exchange, finish, form, join, mcp, migrate, newPkce, newState, registerClient, sha256Hex, freePort, startRulesStub, startServer, tool } from "./lib.mjs";
@@ -62,7 +63,7 @@ check("the decided questions are pinned: P1 diagonals yes, P2 sharing a tile no"
 // ---------------------------------------------------------------- migration 0002 on a database with data
 console.log("migration 0002");
 {
-  const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig-"));
+  const st = newState(), cfgDir = scratchDir("promptocracy-mig-");
   try {
     mkdirSync(pjoin(cfgDir, "m"));
     copyFileSync(pjoin(ROOT, "migrations/0001_init.sql"), pjoin(cfgDir, "m/0001_init.sql"));

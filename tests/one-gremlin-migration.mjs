@@ -1,7 +1,8 @@
 // Migration 0021 (one helper): Starling's chat rows and escalations become Gremlin's general conversation. Proved on a database at 0020 with
 // data: the moves, the two leftovers the unique indexes force, nothing else changed, and a second apply changes nothing. Run: node tests/one-gremlin-migration.mjs. Local D1 only, in a throwaway directory this run creates.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin, sep } from "node:path";
 import { ROOT, newState } from "./lib.mjs";
@@ -12,7 +13,7 @@ const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok  
 const J = JSON.stringify;
 
 console.log("migration 0021 on a database with Starling's rows");
-const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig21-"));
+const st = newState(), cfgDir = scratchDir("promptocracy-mig21-");
 try {
   mkdirSync(pjoin(cfgDir, "m"));
   const all = readdirSync(pjoin(ROOT, "migrations")).filter((f) => f.endsWith(".sql")).sort();

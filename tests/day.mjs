@@ -4,7 +4,8 @@
 // The clock is a dev_controls row the server reads only under DEV_MODE (src/lib/day.ts clockNow); the cron is fired
 // with wrangler's --test-scheduled route.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT, client, connect, createGame, d1, join, migrate, newState, freePort, startRulesStub, startServer, tool } from "./lib.mjs";
@@ -22,7 +23,7 @@ const LOCK1 = "The players are sleeping. Chalant is processing day 1; play resum
 // ---------------------------------------------------------------- migration 0005 on a database with data
 console.log("migration 0005");
 {
-  const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig5-"));
+  const st = newState(), cfgDir = scratchDir("promptocracy-mig5-");
   try {
     mkdirSync(pjoin(cfgDir, "m"));
     for (const f of ["0001_init.sql", "0002_island_board.sql", "0003_mcp_oauth.sql", "0004_piece_shape.sql"]) copyFileSync(pjoin(ROOT, "migrations", f), pjoin(cfgDir, "m", f));

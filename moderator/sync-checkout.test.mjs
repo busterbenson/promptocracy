@@ -5,7 +5,8 @@
 // Nothing here reaches the network: origin is a local bare repo in a temp folder.
 //   node moderator/sync-checkout.test.mjs
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
+import { scratchDir } from "../tests/scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +14,7 @@ import { fileURLToPath } from "node:url";
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "sync-checkout.sh");
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${detail ? `\n     ${detail}` : ""}`); } };
-const TMP = realpathSync(mkdtempSync(join(tmpdir(), "moderator-sync-test-")));
+const TMP = scratchDir("moderator-sync-test-");
 check("guard: the test's folders are not under ~/chalantbot", !TMP.startsWith(join(realpathSync(homedir()), "chalantbot")), TMP);
 
 const ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };

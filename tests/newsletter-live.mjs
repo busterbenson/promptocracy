@@ -2,7 +2,8 @@
 // the maker of a change to the newsletter prompt (src/lib/newsletter.js) runs it and reads the issue. The key is PROMPTOCRACY_MODEL_API_KEY, from the environment or ~/chalantbot/.env; it is
 // passed to the caller as MODEL_API_KEY and is never printed, logged or written. The run stops before the call if its worst-case cost would pass the cap.
 // Run: node tests/newsletter-live.mjs [--cap-usd 0.10] [--out file.txt]
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -41,7 +42,7 @@ const worst = costMicro(MODEL, { input_tokens: inTok * 1.5, output_tokens: NEWSL
 if (worst > CAP) { console.error(`worst case $${worst.toFixed(4)} is over the cap $${CAP}; not calling.`); process.exit(3); }
 
 const { build } = await import("esbuild");
-const dir = mkdtempSync(join(tmpdir(), "promptocracy-newsletter-agent-"));
+const dir = scratchDir("promptocracy-newsletter-agent-");
 await build({ entryPoints: [join(ROOT, "src/lib/agent.ts")], bundle: true, format: "esm", platform: "node", outfile: join(dir, "agent.mjs"), logLevel: "silent", loader: { ".json": "json" } });
 const agent = await import(pathToFileURL(join(dir, "agent.mjs")).href);
 const r = await agent.callModel({ MODEL_API_KEY: KEY }, { model: MODEL, system: req.system, messages: req.messages, maxTokens: NEWSLETTER_OUTPUT_TOKENS, timeoutMs: NEWSLETTER_TIMEOUT_MS, effort: "low" });

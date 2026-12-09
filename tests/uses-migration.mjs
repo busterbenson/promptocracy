@@ -1,7 +1,8 @@
 // Migration 0024 (rule 703.4): proposals.uses, a list of the entries a draft uses. Proved on a database at 0023 with a draft in it: the row is unchanged and its uses is NULL, a draft still inserts WITHOUT the
 // column named (the deploy can run before the migration), the column takes JSON, and a second apply changes nothing. Run: node tests/uses-migration.mjs. Local D1 only, in a throwaway directory this run creates.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin, sep } from "node:path";
 import { ROOT, newState } from "./lib.mjs";
@@ -12,7 +13,7 @@ const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok  
 const J = JSON.stringify;
 
 console.log("migration 0024 on a database with a draft");
-const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig24-"));
+const st = newState(), cfgDir = scratchDir("promptocracy-mig24-");
 try {
   mkdirSync(pjoin(cfgDir, "m"));
   const all = readdirSync(pjoin(ROOT, "migrations")).filter((f) => f.endsWith(".sql")).sort();

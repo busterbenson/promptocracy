@@ -4,7 +4,8 @@
 //   node moderator/escalations.test.mjs
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { scratchDir } from "../tests/scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { ROOT } from "./process-day.mjs";
@@ -13,7 +14,7 @@ import { buildRegister, escalationSlotsFor, instantAt, lintPlist, refreshSchedul
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) pass++; else { fail++; console.log(`FAIL ${name}${detail ? `\n     ${detail}` : ""}`); } };
-const TMP = realpathSync(mkdtempSync(join(tmpdir(), "escalations-test-")));
+const TMP = scratchDir("escalations-test-");
 const CHALANT = join(realpathSync(homedir()), "chalantbot");
 const fresh = (n) => { const d = join(TMP, n); mkdirSync(d, { recursive: true }); return d; };
 check("guard: the test's folders are not under ~/chalantbot", !TMP.startsWith(CHALANT) && !TMP.startsWith(join(homedir(), "chalantbot")), TMP);

@@ -11,7 +11,8 @@
 // Every model call is counted in code and the run stops at the cap (--max-calls, counted across runs in the ledger file).
 // Cases live in a data file (default tests/drafter-cases.json); the format, the checks and the flags are in docs/drafter-eval.md.
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -86,7 +87,7 @@ globalThis.fetch = async (url, init) => {
 // ---------------------------------------------------------------- load the drafter (TypeScript) as the Worker has it
 async function loadDrafter() {
   const { build } = await import("esbuild");
-  const dir = mkdtempSync(join(tmpdir(), "promptocracy-drafter-"));
+  const dir = scratchDir("promptocracy-drafter-");
   const outfile = join(dir, "drafter.mjs");
   await build({ entryPoints: [join(ROOT, "src/lib/drafter.ts")], bundle: true, format: "esm", platform: "node", outfile, logLevel: "silent" });
   return import(pathToFileURL(outfile).href);

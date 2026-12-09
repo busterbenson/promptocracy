@@ -5,7 +5,8 @@
 // A real `wrangler dev` on a throwaway LOCAL D1 with the fixture game `skipping` (the `mover` rules plus 507, whose night code always throws, and 508). "The fix is
 // deployed" is the game row pointed at the `mover` bundle: the same rules without the failing one. Run: node tests/night-hold.mjs. Nothing here touches Cloudflare.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pathJoin } from "node:path";
 import { RESULT_FILE, ROOT, git } from "../moderator/process-day.mjs";
@@ -76,7 +77,7 @@ try {
   // line through the real notice route), and the Worker's next tick runs the whole board once. Stand-ins: the fixer is scripted (no model), the game's repo is a local
   // bare repo of the fixture, and "the deploy finished" is the game row pointed at the `mover` bundle, as above. No Cloudflare, no GitHub, no model.
   console.log("night 3: the supervisor's own tick fixes the held board");
-  const T = mkdtempSync(pathJoin(tmpdir(), "night-hold-"));
+  const T = scratchDir("night-hold-");
   try {
     const seed = pathJoin(T, "seed"), bare = pathJoin(T, "origin.git"), stateDir = pathJoin(T, "state"), notifyDir = pathJoin(T, "notify");
     cpSync(pathJoin(ROOT, "tests", "fixtures", "games", "skipping"), seed, { recursive: true });

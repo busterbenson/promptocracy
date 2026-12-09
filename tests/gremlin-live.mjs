@@ -9,7 +9,8 @@
 // CI runs Gremlin without the API. The key is PROMPTOCRACY_MODEL_API_KEY, from the environment or ~/chalantbot/.env; it is passed to the caller
 // as MODEL_API_KEY and is never printed, logged or written to a result. Every call is counted in code and the run stops at the cap
 // (--max-calls, counted across runs in the ledger file). Reports cost per turn from real `usage`, and whether the cache was read.
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -46,7 +47,7 @@ const save = () => writeFileSync(LEDGER, JSON.stringify(ledger, null, 2));
 
 // the Worker's own caller, bundled the way the Worker bundles it
 const { build } = await import("esbuild");
-const dir = mkdtempSync(join(tmpdir(), "promptocracy-gremlin-agent-"));
+const dir = scratchDir("promptocracy-gremlin-agent-");
 await build({ entryPoints: [join(ROOT, "src/lib/agent.ts")], bundle: true, format: "esm", platform: "node", outfile: join(dir, "agent.mjs"), logLevel: "silent", loader: { ".json": "json" } });
 const agent = await import(pathToFileURL(join(dir, "agent.mjs")).href);
 

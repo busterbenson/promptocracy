@@ -2,7 +2,8 @@
 // the column takes a whole number 0 to 20, refuses anything else, and goes back to NULL. Reversible by hand: ALTER TABLE tiles DROP COLUMN hills.
 // Run: node tests/tile-hills-migration.mjs. Local D1 only, in a throwaway directory this run creates.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT, newState } from "./lib.mjs";
@@ -13,7 +14,7 @@ const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok  
 const J = JSON.stringify;
 
 console.log("migration 0041 on a database with data");
-const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig41-"));
+const st = newState(), cfgDir = scratchDir("promptocracy-mig41-");
 mkdirSync(pjoin(cfgDir, "m"));
 const all = readdirSync(pjoin(ROOT, "migrations")).filter((f) => f.endsWith(".sql")).sort();
 const last = all.find((f) => f.startsWith("0041"));

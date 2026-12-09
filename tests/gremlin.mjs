@@ -2,7 +2,8 @@
 // it, the cap's SQL, the budget's arithmetic, and the model caller (src/lib/agent.ts) with `fetch` captured. Answers come from RECORDED
 // fixtures (tests/fixtures/gremlin-answers.json, recorded once with tests/gremlin-live.mjs) and a few hand-written bad ones: the live API is
 // never called here. Run: node tests/gremlin.mjs   (the whole thing end to end, on a real Worker, is tests/chat.mjs)
-import { mkdtempSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -270,7 +271,7 @@ console.log("the cap's SQL, the settings' bounds, the budget");
 console.log("the caller (src/lib/agent.ts), with fetch captured");
 {
   const { build } = await import("esbuild");
-  const tmp = mkdtempSync(pjoin(tmpdir(), "promptocracy-agent-"));
+  const tmp = scratchDir("promptocracy-agent-");
   await build({ entryPoints: [pjoin(ROOT, "src/lib/agent.ts")], bundle: true, format: "esm", platform: "node", outfile: pjoin(tmp, "agent.mjs"), logLevel: "silent", loader: { ".json": "json" } });
   const agent = await import(pathToFileURL(pjoin(tmp, "agent.mjs")).href);
   const real = globalThis.fetch, err = console.error;

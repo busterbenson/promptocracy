@@ -6,7 +6,8 @@
 // fallback (not applied, the reason, the notification, no points, the next day opens), and a 25-hour day.
 // Run: npm test. Real `wrangler dev`, LOCAL D1 only; the clock is a dev_controls row (src/lib/day.ts clockNow).
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin } from "node:path";
 import { ROOT, client, connect, createGame, d1, join, migrate, newState, freePort, startRulesStub, startServer, tool } from "./lib.mjs";
@@ -90,7 +91,7 @@ console.log("the 3 am deadline (rule 107.6), by the wall clock");
 // ---------------------------------------------------------------- migration 0007 on a database with data
 console.log("migration 0007");
 {
-  const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig7-"));
+  const st = newState(), cfgDir = scratchDir("promptocracy-mig7-");
   try {
     mkdirSync(pjoin(cfgDir, "m"));
     for (const f of readdirSync(pjoin(ROOT, "migrations")).filter((f) => f < "0007")) copyFileSync(pjoin(ROOT, "migrations", f), pjoin(cfgDir, "m", f));

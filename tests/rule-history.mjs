@@ -4,7 +4,8 @@
 // the file did not, passes once it is regenerated), the moderator's regeneration in the night's commit flow, and the guard that no store is under ~/chalantbot.
 // Run: node tests/rule-history.mjs
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { ROOT } from "./lib.mjs";
@@ -16,7 +17,7 @@ import { commitRuleHistory } from "../moderator/process-day.mjs";
 let pass = 0, fail = 0;
 const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok    ${name}`); } else { fail++; console.log(`  FAIL  ${name}${detail ? "  -> " + detail : ""}`); } };
 const J = JSON.stringify;
-const work = realpathSync(mkdtempSync(join(tmpdir(), "rule-history-test-")));
+const work = scratchDir("rule-history-test-");
 check("guard: the test's folders are not under ~/chalantbot (a test write there would reach Buster as real data)", !work.startsWith(join(realpathSync(homedir()), "chalantbot")));
 
 const git = (cwd, ...a) => execFileSync("git", ["-c", "user.name=Chalant (moderator)", "-c", "user.email=m@example.test", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...a], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });

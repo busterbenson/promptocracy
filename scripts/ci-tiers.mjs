@@ -25,7 +25,7 @@ const MIN_SUITE_S = 1;
 
 // Highest priority first. CORE always runs first on every tier: the engine, the server's rule claims, the draft/rule checks and the end-to-end
 // game. REST is the other non-browser suites, most to least valuable. BROWSER is ordered by how much of the product a suite covers.
-export const CORE = ["scripts/check-rule-claims.mjs", "scripts/check-ticket-states.mjs", "scripts/lint-copy.mjs", "tests/lint-copy.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/ci-tiers.mjs",
+export const CORE = ["scripts/check-rule-claims.mjs", "scripts/check-test-scratch.mjs", "tests/scratch-test.mjs", "scripts/check-ticket-states.mjs", "scripts/lint-copy.mjs", "tests/lint-copy.mjs", "tests/design.mjs", "tests/engine.mjs", "tests/ci-tiers.mjs",
   "tests/capabilities.mjs", "tests/rule-check.mjs", "tests/draft-check.mjs", "tests/draft-shape.mjs", "tests/draft-turn.mjs", "tests/rule-numbers.mjs",
   "tests/rule-numbers-worker.mjs", "tests/gremlin-rules.mjs", "tests/local-d1.mjs", "tests/e2e.mjs", "tests/board.mjs"];
 export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-isolation.mjs", "tests/night-hold.mjs", "tests/death.mjs", "tests/move.mjs", "tests/structures.mjs", "tests/tiles.mjs", "tests/departures.mjs",

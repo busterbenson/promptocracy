@@ -3,7 +3,8 @@
 // keys still point at `proposals`, the indexes are back, and the new kind and status are accepted while a bad one is not.
 // Run: node tests/workshop-migration.mjs. Local D1 only, in a throwaway directory this run creates.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import { tmpdir } from "node:os";
 import { join as pjoin, sep } from "node:path";
 import { ROOT, newState } from "./lib.mjs";
@@ -14,7 +15,7 @@ const check = (name, ok, detail = "") => { if (ok) { pass++; console.log(`  ok  
 const J = JSON.stringify;
 
 console.log("migration 0010 on a database with data");
-const st = newState(), cfgDir = mkdtempSync(pjoin(tmpdir(), "promptocracy-mig9-"));
+const st = newState(), cfgDir = scratchDir("promptocracy-mig9-");
 try {
   mkdirSync(pjoin(cfgDir, "m"));
   for (const f of readdirSync(pjoin(ROOT, "migrations")).filter((f) => f < "0010")) copyFileSync(pjoin(ROOT, "migrations", f), pjoin(cfgDir, "m", f));

@@ -2,7 +2,8 @@
 // the cost meter and its caps. Nothing here prints, logs or returns a key value except loadKeys() to its caller.
 import { OPEN_WORK_RULE, openWorkFrom } from "../../src/lib/open-work.js";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { scratchDir } from "../scratch.mjs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -68,7 +69,7 @@ export function assertScratch(p, runTmp) {
   return real;
 }
 
-export function makeRunTmp() { return realpathSync(mkdtempSync(join(realpathSync(tmpdir()), "promptocracy-quality-"))); }
+export function makeRunTmp() { return scratchDir("promptocracy-quality-"); }
 
 // ---- the meter -----------------------------------------------------------------------------------------------------
 const WORST_MICRO = { sonnet: 63_000, haiku: 2_000, gemini: 120_000 };   // a call's worst case, checked against the cap BEFORE it is made
