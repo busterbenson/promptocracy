@@ -7,7 +7,7 @@ Every function that carries out the game should say which rule it implements, wi
 `src/` is only reported for now: these functions have no claim yet. Site plumbing such as sign-in and email goes
 under rule 101 or 102; a follow-up change claims them and moves `src/` into the strict set.
 
-256 of 860 functions outside `src/engine/` are unclaimed.
+256 of 862 functions outside `src/engine/` are unclaimed.
 
 ## src/index.ts (6)
 
@@ -417,10 +417,10 @@ under rule 101 or 102; a follow-up change claims them and moves `src/` into the 
 
 ## src/routes/api-tickets.ts (4)
 
-- line 39: `out`
-- line 51: `visible`
-- line 336: `undo`
-- line 473: `need`
+- line 40: `out`
+- line 52: `visible`
+- line 345: `undo`
+- line 482: `need`
 
 ## src/routes/landing.ts (2)
 
