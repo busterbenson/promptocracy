@@ -7,7 +7,7 @@ import { ROOT } from "./lib.mjs";
 import * as G from "../src/lib/gremlin.js";
 import * as R from "../src/lib/gremlin-rules.js";
 import { confirmProblem, pendingFrom, readMakes } from "../src/lib/tickets.js";
-import { duplicatesOf, mentionedEntries, resolveUses, usedEntry, usesNote } from "../src/lib/entries.js";
+import { duplicatesOf, mentionedEntries, resolveUses, usedEntry, usesNote, withBuilt } from "../src/lib/entries.js";
 import { CHECK_CRITERIA, ENGINE_FACTS, checkPrompt } from "../src/lib/rule-check.js";
 import { parseBook } from "../src/lib/proposals.js";
 import { entryMadeBy } from "../src/engine/api.js";
@@ -183,6 +183,16 @@ console.log("the moderator (rules 106.4, 703.4)");
   check("RULING.md points at the entries", /`entries`/.test(read("moderator/RULING.md")) && /703\.4/.test(read("moderator/RULING.md")));
   const apply = read("moderator/APPLY.md");
   check("APPLY.md: a proposal naming an entry that does not exist yet is applied, found by the commission with entryMadeBy, does nothing while absent, and its tests cover both", /703\.4/.test(apply) && /never a reason for `not_applied`/.test(apply) && /entryMadeBy\(ctx\.catalog, "W4", "item"\)/.test(apply) && /absent[^]*present/.test(apply));
+}
+
+{ // withBuilt: what a ticket made is its stored entries plus every catalog entry madeBy it (rule 801.2)
+  const cat = [{ id: "T5", name: "Red Grass", kind: "tile", madeBy: "W28" }, { id: "T6", name: "Jade Grass", kind: "tile", madeBy: "W28" }, { id: "T7", name: "Teal  grass", kind: "tile", madeBy: "W28" }, { id: "T1", name: "Grass", kind: "tile", madeBy: "W1" }];
+  const stored = [{ kind: "entry", name: "red grass", catalogKind: "tile" }, { kind: "uses", name: "Grass", ref: "T1" }, { kind: "rule", num: 701 }];
+  const r = withBuilt(stored, cat, 28);
+  check("withBuilt: a ticket that stored 1 entry and made 3 lists all 3, the stored one first", r.makes.filter((m) => m.kind === "entry").map((m) => m.name).join() === "red grass,Jade Grass,Teal  grass", JSON.stringify(r.makes));
+  check("withBuilt: stored rules and uses are kept as they were", r.makes[0] === stored[0] && r.makes[1] === stored[1] && r.makes[2] === stored[2] && r.makes.length === 5);
+  check("withBuilt: an added entry carries its catalog id; a stored one matches by folded name, not twice", r.makes[3].built === "T6" && r.built.size === 3 && r.makes.filter((m) => /red grass/i.test(m.name)).length === 1);
+  check("withBuilt: another ticket's entries are not taken, and nothing stored is lost when nothing was made", withBuilt(stored, cat, 2).makes === stored && withBuilt(null, cat, 1).makes.length === 1);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
