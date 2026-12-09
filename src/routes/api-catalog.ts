@@ -28,7 +28,7 @@ export function catalogFor(game: { slug: string }): Catalog {
 export const viewContext = (c: Catalog) => ({ registry: c.registry, required: c.required, rules: c.rules });
 
 /** The entries' views with each saved drawing saying whether it has a stored cut-out (`cut: true|false`, rule 801.2), so a page shows the cut or the original from the one place. @rule 801.2, 701.1 */
-async function viewsWithCuts(env: any, c: Catalog, entries: any[]) {
+export async function viewsWithCuts(env: any, c: Catalog, entries: any[]) {
   const ctx = viewContext(c);
   const views = entries.map((e) => entryView(e, ctx));
   const cuts = await cutsFor(env, views.flatMap((v: any) => (v.art?.saved ?? []).map((d: any) => d.key)));

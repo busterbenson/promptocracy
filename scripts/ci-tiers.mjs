@@ -38,7 +38,7 @@ export const REST = ["tests/day.mjs", "tests/night-sequence.mjs", "tests/night-i
   "tests/workshop-migration.mjs", "tests/eras-migration.mjs", "tests/actions-migration.mjs", "tests/notes-migration.mjs", "tests/one-gremlin-migration.mjs",
   "tests/uses-migration.mjs", "tests/quality/harness.test.mjs"];
 export const BROWSER = ["tests/chrome.mjs", "tests/chat-browser.mjs", "tests/structures-browser.mjs", "tests/tiles-browser.mjs", "tests/death-browser.mjs",
-  "tests/enter-browser.mjs", "tests/inside-browser.mjs", "tests/eras-browser.mjs", "tests/workshop-browser.mjs", "tests/propose-bar-browser.mjs",
+  "tests/enter-browser.mjs", "tests/inside-browser.mjs", "tests/eras-browser.mjs", "tests/workshop-browser.mjs", "tests/ticket-made-browser.mjs", "tests/propose-bar-browser.mjs",
   "tests/creature-card-browser.mjs", "tests/notes-browser.mjs", "tests/yours-browser.mjs", "tests/history-browser.mjs", "tests/quiet-browser.mjs", "tests/lockin-browser.mjs",
   "tests/check-browser.mjs", "tests/threads-browser.mjs", "tests/chat-scroll-browser.mjs", "tests/rule-history-browser.mjs", "tests/give-item-browser.mjs", "tests/spellbook-browser.mjs", "tests/creature-items-browser.mjs", "tests/strike-browser.mjs", "tests/strike-player-browser.mjs", "tests/use-item-browser.mjs", "tests/panels-browser.mjs", "tests/avatar-marks-browser.mjs", "tests/structure-action-browser.mjs", "tests/inventory-bar-browser.mjs",
   "tests/ticket-hold-browser.mjs", "tests/newsletter-browser.mjs", "tests/square-card-browser.mjs", "tests/notifications-browser.mjs", "tests/art-browser.mjs", "tests/cut-views-browser.mjs", "tests/art-preview.mjs", "tests/stale-tab.mjs"];
@@ -76,7 +76,8 @@ export const PATH_MAP = [
   [/^migrations\/0043_item_order\.sql$/, ["tests/item-order-migration.mjs", "tests/item-order.mjs"]],
   [/^public\/js\/yours\.js$/, B("yours-browser", "spellbook-browser", "quiet-browser")],
   [/^public\/js\/item-powers\.js$/, B("spellbook-browser", "workshop-browser")],
-  [/^public\/js\/workshop\.js$/, B("workshop-browser", "ticket-hold-browser", "spellbook-browser", "quiet-browser")],
+  [/^public\/js\/workshop\.js$/, B("workshop-browser", "ticket-made-browser", "ticket-hold-browser", "spellbook-browser", "quiet-browser")],
+  [/^(src\/lib\/entries\.js|src\/routes\/api-tickets\.ts|tests\/fixtures\/(w28-ticket\.json|games\/madeby\/.*))$/, B("ticket-made-browser")],
   [/^public\/js\/(propose|ballot)\.js$/, B("propose-bar-browser", "lockin-browser")],
   [/^public\/js\/(cutout|art-addr|floor-ellipse)\.js$/, B("art-browser", "cut-views-browser")],
   [/^(public\/js\/size-class\.js|scripts\/art-preview(\.mjs|\.py|\/.*))$/, B("art-preview", "structures-browser")],
@@ -86,7 +87,7 @@ export const PATH_MAP = [
   [/rule-history|rules-history/, B("rule-history-browser")],
   [/^tests\/browser_launch\.py$/, B("quiet-browser", "chrome")],   // the one place every browser suite starts Chromium, and where the request counter lives
   [/^public\/js\/landing\.js$/, B("chrome")],
-  [/^public\/[^/]+\.css$/, B("chrome", "tiles-browser")],
+  [/^public\/[^/]+\.css$/, B("chrome", "tiles-browser", "ticket-made-browser")],
   [/^src\/lib\/(art|cut)[^/]*$/, B("art-browser", "cut-views-browser")],
   [/^src\/lib\/(chat|gremlin[^/]*|thread)\.(js|ts)$/, B("chat-browser", "threads-browser")],
   [/^src\/lib\/(items|creature-items|pieces|spellbook)\.(ts|json)$/, B("give-item-browser", "creature-items-browser", "strike-browser", "strike-player-browser", "use-item-browser", "spellbook-browser")],

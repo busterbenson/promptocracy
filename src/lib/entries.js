@@ -96,3 +96,31 @@ export function usesNote(uses) {
   const list = (Array.isArray(uses) ? uses : []).filter((u) => u && u.name && u.ref);
   return list.length ? "Uses " + list.map((u) => (/^W\d+$/.test(u.ref) ? `${u.name} from ${u.ref}` : `${u.name} (${u.ref})`)).join(", ") : null;
 }
+
+/** An entry's name for matching: case folded, whitespace folded. @rule 701.4 */
+export const foldName = (n) => String(n ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * What a ticket made (rule 801.2), read from the game and not only from the ticket's stored `makes`. The stored list is what was drafted; the night, or the operator
+ * after it, can add catalog entries for the same ticket later (Rickshaw W28: drafted as Red Grass, the catalog's T5-T21 are all `madeBy: "W28"`), and the catalog's
+ * `madeBy` is the truth for entries. Returns {makes, built}: `makes` is the stored list followed by one `{kind: "entry", name, catalogKind, built: <id>}` for each
+ * catalog entry made by this ticket that the list does not name (same name, case and spacing folded; the stored items stay as they were, in their order), and
+ * `built` maps each made entry's folded name, stored or added, to its catalog entry (the first with that name). @rule 801.2
+ */
+export function withBuilt(makes, catalog, number) {
+  const stored = Array.isArray(makes) ? makes : [];
+  const by = `W${number}`;
+  const built = new Map();   // entryKey(kind, name) -> the catalog entry: an item Flower and a structure Flower are two
+  for (const e of Array.isArray(catalog) ? catalog : []) if (e && e.madeBy === by && foldName(e.name) && !built.has(entryKey(e.kind, e.name))) built.set(entryKey(e.kind, e.name), e);
+  const held = stored.filter((m) => m && m.kind === "entry");
+  const named = (k, e) => held.some((m) => (m.catalogKind ? entryKey(m.catalogKind, m.name) === k : foldName(m.name) === foldName(e.name)));   // a stored entry with no kind yet can only match by name
+  const extra = [...built].filter(([k, e]) => !named(k, e)).map(([, e]) => ({ kind: "entry", name: e.name, catalogKind: e.kind ?? null, built: e.id ?? null }));
+  return { makes: extra.length ? [...stored, ...extra] : stored, built };
+}
+/** The key of the catalog entry a make is (in the map `withBuilt` returned), or null when it is not built. @rule 801.2 */
+export function builtKey(built, make) {
+  const k = entryKey(make?.catalogKind, make?.name);
+  if (built.has(k)) return k;
+  if (make?.catalogKind) return null;
+  return [...built].find(([, e]) => foldName(e.name) === foldName(make?.name))?.[0] ?? null;
+}
