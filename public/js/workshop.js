@@ -205,7 +205,7 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
   /** One attribute row (rules 703.1, 704.2, 704.3): its value and the rule that defines it, or what is missing. @rule 703.1, 704.2, 704.3 */
   function rowHTML2(r) {
     let val;
-    if (r.state === "missing") val = '<span class="eempty">—</span>';
+    if (r.state === "missing") val = `<span class="eempty">${r.shown ? esc(r.shown) : "—"}</span>`;   // the defining rule's words for an absent attribute (704.3) are the row's value: "No", "Does not move"
     else {
       val = r.ruleValue ? rpill(r.ruleValue) : `<span class="eval">${esc(r.shown)}</span>`;
       if (r.size) val += footprint(r.size.w, r.size.h);
@@ -215,8 +215,8 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
     }
     return `<div class="er" data-state="${esc(r.state)}"><dt>${esc(r.label)}</dt><dd>${val}</dd></div>`;
   }
-  /** The attribute rows and the state lines of what is missing. @rule 703.1, 704.3 */
-  const attrsHTML = (v) => (v.rows.length ? `<dl class="erows">${v.rows.map(rowHTML2).join("")}</dl>` : "") + v.missing.map((m) => `<p class="emissing">${esc(m)}</p>`).join("");
+  /** The attribute rows; a missing one says what its rule makes of that on its own row. @rule 703.1, 704.3 */
+  const attrsHTML = (v) => (v.rows.length ? `<dl class="erows">${v.rows.map(rowHTML2).join("")}</dl>` : "");
   /** Flavor rows: values only, no rules; the card shows the first 3, the page all of them behind a button (rule 705.1). @rule 705.1 */
   function flavorHTML(v, all) {
     const rows = all ? v.flavor : v.flavorTop;
@@ -231,13 +231,20 @@ export function createWorkshop({ api, me, pill, rpill, when, canCommission, refr
     const from = /^W\d+$/.test(m.num) ? wPill(m.num) : `<button type="button" class="clink" data-entry="${esc(m.num)}" aria-haspopup="dialog">${esc(m.num)}</button>`;
     return `<span class="mk dim uses" data-uses="${esc(m.num)}">${esc(m.name)} · from ${from}</span>`;
   }
-  /** The ticket's Makes: a card for each entry, a pill for each rule (the rule's number, or its draft sentence before it has one). @rule 801.2 */
+  /** Past this many entries a ticket's Makes is a list of one-line rows that open the entry's card, not a stack of cards (W28 made 17 tiles; 390 px is not made to scroll through them). @rule 801.2 */
+  const MAKES_CARDS = 3;
+  /** A compact Makes: the art, the name and the id of each entry, a row that opens its card once it is built. @rule 801.2 */
+  function makesList(views, dim) {
+    return `<ul class="mkl${dim ? " dim" : ""}">${views.map((v) => `<li>${v.id ? `<button type="button" class="mkr" data-entry="${esc(v.id)}" aria-haspopup="dialog">` : '<span class="mkr">'}${artTile(v)}<span class="mkrn">${esc(v.name)}</span>${v.id ? `<span class="eid mono">${esc(v.id)}</span>` : ""}${v.id ? "</button>" : "</span>"}</li>`).join("")}</ul>`;
+  }
+  /** The ticket's Makes: a card for each entry (a list of rows for many), a pill for each rule (the rule's number, or its draft sentence before it has one). @rule 801.2 */
   function makesHTML(t) {
     if (!t.makes.length) return '<span class="mnote">Nothing</span>';
     const dim = t.state !== "Done";
     const rules = t.makes.filter((m) => m.kind === "rule");
     const uses = t.makes.filter((m) => m.kind === "uses");
-    return `<div class="makes2">${(t.entry_views || []).map((v) => makesCard(v, dim)).join("")}${uses.length ? `<span class="makes">${uses.map(usesPill).join("")}</span>` : ""}${rules.length ? `<span class="makes">${rules.map((m) => (m.num ? `<span class="mk dim">${rpill(m.num)}</span>` : `<span class="mk dim">${esc(m.draft)}</span>`)).join("")}</span>` : ""}</div>`;
+    const views = t.entry_views || [];
+    return `<div class="makes2">${views.length > MAKES_CARDS ? makesList(views, dim) : views.map((v) => makesCard(v, dim)).join("")}${uses.length ? `<span class="makes">${uses.map(usesPill).join("")}</span>` : ""}${rules.length ? `<span class="makes">${rules.map((m) => (m.num ? `<span class="mk dim">${rpill(m.num)}</span>` : `<span class="mk dim">${esc(m.draft)}</span>`)).join("")}</span>` : ""}</div>`;
   }
   /** Who made an entry: a ticket ("W4") links to its card; a proposal ("P28") has no ticket, so it is plain text, never a ticket link. @rule 701.1 */
   const madeByPill = (m) => (/^W\d+$/.test(m) ? wPill(m) : `<span class="mono">${esc(m)}</span>`);

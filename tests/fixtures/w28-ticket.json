@@ -1,0 +1,97 @@
+{
+ "number": 28,
+ "title": "Player-colored Grass and tile count",
+ "brief": "Grass tiles in every player's primary color, otherwise identical and all counting as Grass (T1) for every rule. When a player leaves a grass tile, it becomes that player's color. Each player gets a tiles-owned score showing how many tiles are their color.",
+ "makes": [
+  {
+   "kind": "entry",
+   "name": "Red Grass",
+   "catalogKind": "tile",
+   "attrs": {},
+   "flavor": {
+    "color": "red"
+   },
+   "needsBuild": [],
+   "art": {
+    "prompt": "A top-down square of short grass blades, the entire tile tinted one solid primary red from edge to edge, same blade pattern as plain grass."
+   }
+  },
+  {
+   "kind": "uses",
+   "name": "Grass",
+   "catalogKind": "tile",
+   "num": "T1"
+  },
+  {
+   "kind": "rule",
+   "num": null,
+   "draft": "A colored Grass tile is a Grass tile (T1) in every way: every rule that names or acts on Grass applies to it too, with the same properties."
+  },
+  {
+   "kind": "rule",
+   "num": null,
+   "draft": "At night, for each player who moved today and left a Grass tile (T1) or a colored Grass tile, the tile they left becomes the colored Grass of that player's color."
+  },
+  {
+   "kind": "rule",
+   "num": null,
+   "draft": "Each player has a tiles score, the number of charted tiles in that player's color, shown on their card as a plain number and changing nothing else."
+  }
+ ],
+ "tasks": [
+  {
+   "text": "Draw one Grass variant per player primary color, whole tile tinted, otherwise identical",
+   "done": true,
+   "done_day": 14
+  },
+  {
+   "text": "Write the rule that makes colored Grass count as Grass (T1) in every rule",
+   "done": true,
+   "done_day": 14
+  },
+  {
+   "text": "Write the rule that recolors the grass tile a player leaves",
+   "done": true,
+   "done_day": 14
+  },
+  {
+   "text": "Write the rule that counts each player's colored tiles as a score",
+   "done": true,
+   "done_day": 14
+  },
+  {
+   "text": "Show the count on the player's card",
+   "done": true,
+   "done_day": 14
+  }
+ ],
+ "log": [
+  {
+   "day": 13,
+   "kind": "proposed",
+   "text": "Put on tomorrow's ballot as P80.",
+   "at": "2026-12-07T01:35:48.137Z"
+  },
+  {
+   "day": 14,
+   "kind": "approved",
+   "text": "Approved: P80 passed. Paid 8 points. Place 24 in the queue.",
+   "at": "2026-12-08T08:00:57.917Z"
+  },
+  {
+   "day": 14,
+   "kind": "building",
+   "text": "W28 is being built.",
+   "at": "2026-12-08T08:00:57.917Z"
+  },
+  {
+   "day": 14,
+   "kind": "done",
+   "text": "W28 is done: Red Grass (T5), rule 532, rule 533 and rule 534 are in the game.",
+   "at": "2026-12-08T08:25:57.889Z"
+  }
+ ],
+ "estimate": 2,
+ "price": 8,
+ "state": "Done"
+}

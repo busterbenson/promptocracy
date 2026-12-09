@@ -96,3 +96,23 @@ export function usesNote(uses) {
   const list = (Array.isArray(uses) ? uses : []).filter((u) => u && u.name && u.ref);
   return list.length ? "Uses " + list.map((u) => (/^W\d+$/.test(u.ref) ? `${u.name} from ${u.ref}` : `${u.name} (${u.ref})`)).join(", ") : null;
 }
+
+/** An entry's name for matching: case folded, whitespace folded. @rule 701.4 */
+export const foldName = (n) => String(n ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * What a ticket made (rule 801.2), read from the game and not only from the ticket's stored `makes`. The stored list is what was drafted; the night, or the operator
+ * after it, can add catalog entries for the same ticket later (Rickshaw W28: drafted as Red Grass, the catalog's T5-T21 are all `madeBy: "W28"`), and the catalog's
+ * `madeBy` is the truth for entries. Returns {makes, built}: `makes` is the stored list followed by one `{kind: "entry", name, catalogKind, built: <id>}` for each
+ * catalog entry made by this ticket that the list does not name (same name, case and spacing folded; the stored items stay as they were, in their order), and
+ * `built` maps each made entry's folded name, stored or added, to its catalog entry (the first with that name). @rule 801.2
+ */
+export function withBuilt(makes, catalog, number) {
+  const stored = Array.isArray(makes) ? makes : [];
+  const by = `W${number}`;
+  const built = new Map();
+  for (const e of Array.isArray(catalog) ? catalog : []) if (e && e.madeBy === by && foldName(e.name) && !built.has(foldName(e.name))) built.set(foldName(e.name), e);
+  const named = new Set(stored.filter((m) => m && m.kind === "entry").map((m) => foldName(m.name)));
+  const extra = [...built].filter(([n]) => !named.has(n)).map(([, e]) => ({ kind: "entry", name: e.name, catalogKind: e.kind ?? null, built: e.id ?? null }));
+  return { makes: extra.length ? [...stored, ...extra] : stored, built };
+}

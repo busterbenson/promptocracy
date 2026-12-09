@@ -244,7 +244,7 @@ mark{background:color-mix(in srgb,var(--accent) 28%,transparent);color:inherit;b
 .mbackbtn:hover{text-decoration:underline}
 .mtop{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding-top:4px}
 .mnum{display:inline-flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:1.35rem;font-weight:600}
-.mtop h2{font-size:2rem;line-height:1}
+.mtop h2{font-size:2rem;line-height:1;padding:0 48px}   /* the close X sits over the sheet's top corner: a title never runs under it, however long */
 .mtop h2 .you{font-family:var(--font-body);font-size:1rem;font-weight:400;color:var(--ink-muted)}
 .mmeta{font-family:var(--font-mono);font-size:.68rem;color:var(--ink-muted)}
 .mpill{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--accent);font-family:var(--font-mono);font-size:.68rem;font-weight:700}
@@ -613,6 +613,14 @@ button.pill[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 16%,
 .makes2{display:flex;flex-direction:column;gap:10px}
 .mkc{display:flex;gap:14px;align-items:flex-start;padding:12px;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);min-width:0}
 .mkc.dim{border-style:dashed}
+.mkl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;border:1.5px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden}
+.mkl.dim{border-style:dashed}
+.mkl li+li{border-top:1px solid var(--line)}
+.mkr{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 12px;box-sizing:border-box;min-width:0;background:none;border:0;font:inherit;color:inherit;text-align:left}
+button.mkr{cursor:pointer}
+.mkl .artimg,.mkl .arttile{width:40px;height:40px;border-radius:10px;font-size:1.1rem}
+.mkrn{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.mkl button.mkr:hover .mkrn{text-decoration:underline}
 .mkc.dim .arttile{opacity:.7}
 .mkb{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1;align-items:flex-start}
 .mkn{margin:0;font-size:1.05rem;font-weight:700;overflow-wrap:anywhere}
@@ -622,7 +630,6 @@ button.pill[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 16%,
 .er dd{margin:0;min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}
 .eempty{color:var(--ink-muted)}
 .estate{font-family:var(--font-mono);font-size:.62rem;color:var(--ink-muted);border:1.5px dashed var(--line);border-radius:999px;padding:1px 8px;white-space:nowrap}
-.emissing{margin:0;color:var(--ink-muted);font-size:.86rem}
 .foot{flex:none}
 .foot polygon{fill:var(--accent-tint);stroke:var(--accent);stroke-width:1.5;stroke-linejoin:round}
 .cgroup{display:flex;flex-direction:column;gap:10px}
@@ -832,7 +839,8 @@ button.pill[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 16%,
 .pzone{padding:16px 24px 0}
 .pzone[hidden]{display:none}
 /* ================= the turn checklist (option A) ================= */
-.tk{border:1.5px solid var(--ink);border-radius:16px;background:var(--surface);padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px}
+/* the Your turn bar. `.tk` is also on a ticket's sheet (.mcard.tk, for its rows above), whose padding, gap and radius are the card's own: this bar's must not reach it (the W28 sheet's badge sat half over its top edge) */
+.tk:not(.mcard){border:1.5px solid var(--ink);border-radius:16px;background:var(--surface);padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px}
 .tk.off{border-color:var(--line)}
 .tkhead{display:flex;align-items:baseline;justify-content:space-between;gap:10px;min-height:28px}
 .tkday{font-family:var(--font-display);font-weight:var(--display-weight);font-size:1.6rem;line-height:1;margin:0}
@@ -884,7 +892,7 @@ button.pill[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 16%,
 }
 @media (max-width:640px){
   .pzone{padding:12px 16px 0}
-  .tk{padding:10px 10px 12px;gap:8px}
+  .tk:not(.mcard){padding:10px 10px 12px;gap:8px}
   .tkday{font-size:1.45rem}
   .tklist{gap:6px}
   .tkmarks{width:86px}

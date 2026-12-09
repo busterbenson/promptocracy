@@ -30,9 +30,10 @@ import { COLS, FROM, ticketView } from "../lib/ticket-view";
 import { Ctx, colorOf, json, nowIso, readJson } from "../lib/util";
 import { PENDING_SHOWN_MS, finishReply, reserveReply } from "../lib/thread";
 import { bookFor, confirm as confirmProposal } from "./api-proposals";
-import { catalogFor, viewContext } from "./api-catalog";
+import { catalogFor, viewContext, viewsWithCuts } from "./api-catalog";
 import { entriesFor } from "../lib/pending-entries";
 import { entryView } from "../lib/catalog.js";
+import { foldName, withBuilt } from "../lib/entries.js";
 import { keepNewest, overlay } from "../lib/art";
 
 type Out = { status: number; body: any };
@@ -179,12 +180,20 @@ async function page(ctx: Ctx, r: any, player: any, nowMs: number) {
     replyPending = !!p;
   }
   // each entry it makes comes with the view a card shows (rules 701.1, 704.2): its kind, attribute rows and flavor, in the order of the entries in `makes`
-  const view = ticketView(r, player?.id);
-  const cat = viewContext(catalogFor(game));
+  // What it made is read from the catalog too (rule 801.2): an entry added for this ticket after its draft (`madeBy`) is on its page, and a stored entry that is built shows
+  // its card as the game has it. The ballot's row keeps the voted snapshot (commissionsFor); only the ticket's own page follows the game.
+  const shown = ticketView(r, player?.id);
+  const book = catalogFor(game);
+  const cat = viewContext(book);
+  const { makes, built } = r.state === "Draft" ? { makes: shown.makes, built: new Map() } : withBuilt(shown.makes, book.entries, r.number);   // a draft has made nothing yet
+  const view = { ...shown, makes };
+  const drawn = await overlay(env, r.id, makes, makes.filter((m: any) => m.kind === "entry").map((m: any) => entryView(m, cat)), !!player && r.player_id === player.id, nowMs);   // + each entry's drawings (rule 801.2)
+  const cards = built.size ? new Map((await viewsWithCuts(env, book, [...built.values()])).map((v: any, i: number) => [[...built.keys()][i], v])) : new Map();
+  const names = makes.filter((m: any) => m.kind === "entry").map((m: any) => foldName(m.name));
   return {
     ...view,
     reply_pending: replyPending,
-    entry_views: await overlay(env, r.id, view.makes, view.makes.filter((m: any) => m.kind === "entry").map((m: any) => entryView(m, cat)), !!player && r.player_id === player.id, nowMs),   // + each entry's drawings (rule 801.2)
+    entry_views: drawn.map((v: any, i: number) => { const c = cards.get(names[i]); return c ? { ...c, art: v.art?.shown ? v.art : c.art } : v; }),   // a built entry: the game's card, with the drawing the ticket shows when it has one
     tasks: (tasks.results as any[]).map((t) => ({ text: t.text, done: !!t.done, done_day: t.done_day ?? null })),
     log: (log.results as any[]).map((l) => ({ day: l.day ?? null, kind: l.kind, text: l.text, at: l.at })),
     posts: (posts.results as any[]).map((x) => ({
