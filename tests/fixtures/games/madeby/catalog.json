@@ -424,5 +424,53 @@
     },
     "madeBy": "W40",
     "day": 15
+  },
+  {
+    "id": "T23",
+    "name": "Brass Lamp",
+    "kind": "tile",
+    "attrs": {},
+    "flavor": {
+      "color": "brass",
+      "look": "a brass lamp"
+    },
+    "madeBy": "W42",
+    "day": 16
+  },
+  {
+    "id": "T24",
+    "name": "Brass Kettle",
+    "kind": "tile",
+    "attrs": {},
+    "flavor": {
+      "color": "brass",
+      "look": "a brass kettle"
+    },
+    "madeBy": "W42",
+    "day": 16
+  },
+  {
+    "id": "T25",
+    "name": "Brass Rope",
+    "kind": "tile",
+    "attrs": {},
+    "flavor": {
+      "color": "brass",
+      "look": "a brass rope"
+    },
+    "madeBy": "W42",
+    "day": 16
+  },
+  {
+    "id": "T26",
+    "name": "Brass Bell",
+    "kind": "tile",
+    "attrs": {},
+    "flavor": {
+      "color": "brass",
+      "look": "a brass bell"
+    },
+    "madeBy": "W42",
+    "day": 16
   }
 ]

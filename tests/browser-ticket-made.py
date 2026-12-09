@@ -66,7 +66,7 @@ with sync_playwright() as p:
     for w, h, scheme in [(1280, 900, "light"), (1280, 900, "dark"), (390, 844, "light"), (390, 844, "dark")]:
         tag = f"{w}-{scheme}"
         c, page, errors = new_page(b, w, h, scheme)
-        for n in ("W28", "W30", "W1"):
+        for n in ("W28", "W30", "W1", "W41", "W42"):
             open_ticket(page, n)
             card, badge, title, x = box(page, "#mroot .mcard"), box(page, "#mroot .mtop .wpill.big"), inked(page, "#mroot .mtop h2"), box(page, "#mroot .mx")
             check(f"{tag} {n}: the badge sits inside the sheet, below its top edge", badge["t"] >= card["t"] + 8 and badge["l"] >= card["l"] and badge["r"] <= card["r"], f"badge {badge} card {card}")
@@ -93,6 +93,17 @@ with sync_playwright() as p:
                 check(f"{tag} {n}: no state line hangs under the attribute rows", page.locator("#mroot .emissing").count() == 0)
                 rows = page.evaluate("""() => [...document.querySelectorAll('#mroot .er')].map((r) => { const a = r.querySelector('dt').getBoundingClientRect(), v = r.querySelector('dd').getBoundingClientRect(); return Math.abs((a.top + a.bottom) / 2 - (v.top + v.bottom) / 2); })""")
                 check(f"{tag} {n}: in every attribute row the label and its value share a line", all(d < 12 for d in rows), str(rows[:5]))
+            if n == "W41":
+                # five entries, none built: no catalog card exists to open, so each is a full card with its kind, attributes and flavor
+                counts = page.evaluate("""() => ({ cards: document.querySelectorAll('#mroot .makes2 .mkc').length, rows: document.querySelectorAll('#mroot .makes2 .mkr').length, kinds: [...document.querySelectorAll('#mroot .makes2 .mkc .kchip')].map((e) => e.textContent.trim().toLowerCase()), looks: [...document.querySelectorAll('#mroot .makes2 .mkc')].filter((e) => /look/i.test(e.textContent)).length })""")
+                check(f"{tag} {n}: five unbuilt entries are five full cards with their kinds and flavor, no row without a card behind it", counts["cards"] == 5 and counts["rows"] == 0 and counts["kinds"] == ["item", "structure", "item", "structure", "creature"] and counts["looks"] == 5, str(counts))
+                shot(page, f"{tag}-{n}-top")
+                page.evaluate("document.querySelector('#mroot .mcard').scrollTo(0, 500)"); page.wait_for_timeout(150)
+                shot(page, f"{tag}-{n}-scrolled")
+            if n == "W42":
+                counts = page.evaluate("""() => ({ cards: document.querySelectorAll('#mroot .makes2 .mkc').length, rows: [...document.querySelectorAll('#mroot .makes2 .mkr')].map((e) => [e.dataset.entry, e.getBoundingClientRect().height]) })""")
+                check(f"{tag} {n}: the unbuilt entry is a card and the four built ones are 44 px rows that open their cards", counts["cards"] == 1 and [r[0] for r in counts["rows"]] == ["T23", "T24", "T25", "T26"] and all(r[1] >= 44 for r in counts["rows"]), str(counts))
+                shot(page, f"{tag}-{n}-top")
             sideways(page, w, f"{tag} {n}")
             close(page)
         check(f"{tag}: no console errors", not errors, str(errors[:3]))

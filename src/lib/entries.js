@@ -110,9 +110,17 @@ export const foldName = (n) => String(n ?? "").replace(/\s+/g, " ").trim().toLow
 export function withBuilt(makes, catalog, number) {
   const stored = Array.isArray(makes) ? makes : [];
   const by = `W${number}`;
-  const built = new Map();
-  for (const e of Array.isArray(catalog) ? catalog : []) if (e && e.madeBy === by && foldName(e.name) && !built.has(foldName(e.name))) built.set(foldName(e.name), e);
-  const named = new Set(stored.filter((m) => m && m.kind === "entry").map((m) => foldName(m.name)));
-  const extra = [...built].filter(([n]) => !named.has(n)).map(([, e]) => ({ kind: "entry", name: e.name, catalogKind: e.kind ?? null, built: e.id ?? null }));
+  const built = new Map();   // entryKey(kind, name) -> the catalog entry: an item Flower and a structure Flower are two
+  for (const e of Array.isArray(catalog) ? catalog : []) if (e && e.madeBy === by && foldName(e.name) && !built.has(entryKey(e.kind, e.name))) built.set(entryKey(e.kind, e.name), e);
+  const held = stored.filter((m) => m && m.kind === "entry");
+  const named = (k, e) => held.some((m) => (m.catalogKind ? entryKey(m.catalogKind, m.name) === k : foldName(m.name) === foldName(e.name)));   // a stored entry with no kind yet can only match by name
+  const extra = [...built].filter(([k, e]) => !named(k, e)).map(([, e]) => ({ kind: "entry", name: e.name, catalogKind: e.kind ?? null, built: e.id ?? null }));
   return { makes: extra.length ? [...stored, ...extra] : stored, built };
+}
+/** The key of the catalog entry a make is (in the map `withBuilt` returned), or null when it is not built. @rule 801.2 */
+export function builtKey(built, make) {
+  const k = entryKey(make?.catalogKind, make?.name);
+  if (built.has(k)) return k;
+  if (make?.catalogKind) return null;
+  return [...built].find(([, e]) => foldName(e.name) === foldName(make?.name))?.[0] ?? null;
 }

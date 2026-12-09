@@ -33,7 +33,7 @@ import { bookFor, confirm as confirmProposal } from "./api-proposals";
 import { catalogFor, viewContext, viewsWithCuts } from "./api-catalog";
 import { entriesFor } from "../lib/pending-entries";
 import { entryView } from "../lib/catalog.js";
-import { foldName, withBuilt } from "../lib/entries.js";
+import { builtKey, withBuilt } from "../lib/entries.js";
 import { keepNewest, overlay } from "../lib/art";
 
 type Out = { status: number; body: any };
@@ -189,7 +189,7 @@ async function page(ctx: Ctx, r: any, player: any, nowMs: number) {
   const view = { ...shown, makes };
   const drawn = await overlay(env, r.id, makes, makes.filter((m: any) => m.kind === "entry").map((m: any) => entryView(m, cat)), !!player && r.player_id === player.id, nowMs);   // + each entry's drawings (rule 801.2)
   const cards = built.size ? new Map((await viewsWithCuts(env, book, [...built.values()])).map((v: any, i: number) => [[...built.keys()][i], v])) : new Map();
-  const names = makes.filter((m: any) => m.kind === "entry").map((m: any) => foldName(m.name));
+  const names = makes.filter((m: any) => m.kind === "entry").map((m: any) => builtKey(built, m));
   return {
     ...view,
     reply_pending: replyPending,
