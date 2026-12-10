@@ -5,6 +5,7 @@
 //     cardKey(p)       the rule card a proposal opens (propose.js), or null when it has none
 //   Y.load()           reads /api/me/items; Y.html() is the panel
 //   Y.setEmails(on)    the "Email me game updates" switch (POST /api/me/emails); resolves true when it was saved
+//   Y.paintEmails(root) puts the switch's state (on, saving, the error) on the switch already on the page, without redrawing it
 // The panel is a tab the account menu opens; it is in the tab row only while it is showing.
 import { points, pointsOf } from "./commission.js";
 
@@ -15,15 +16,20 @@ export const PROPOSAL_STATES = [["draft", "Draft"], ["confirmed", "Locked"], ["o
 export const TICKET_STATES = ["Draft", "Proposed", "Ready", "On hold", "Approved", "Building", "Done", "Refused", "Failed", "Shelved"];
 
 export function createYours({ api, me, cardKey }) {
-  const S = { data: null, err: "", loading: false };
+  // email: the switch's save (busy while it is out, err after one failed). saves counts the presses, so a read asked before one does not put the old value back.
+  const S = { data: null, err: "", loading: false, email: { busy: false, err: "" }, saves: 0 };
 
   /** @rule 103.2, 801.2 */
   async function load() {
     if (!me() || !me().player) { S.data = null; return; }
     S.loading = true;
+    const asked = S.saves;
     const r = await api("/api/me/items");
     S.loading = false;
-    if (r.ok) { S.data = r.data; S.err = ""; } else S.err = (r.data && r.data.error) || "Something went wrong.";
+    if (!r.ok) { S.err = (r.data && r.data.error) || "Something went wrong."; return; }
+    const pressed = S.data && (S.saves !== asked || S.email.busy) ? S.data.emails : undefined;   // the switch was pressed after this read was asked: what the press made stands
+    S.data = r.data; S.err = "";
+    if (pressed !== undefined) S.data.emails = pressed;
   }
 
   /** @rule 103.2, 107.7 */
@@ -53,15 +59,27 @@ export function createYours({ api, me, cardKey }) {
     return rows.length ? `<section class="sw" aria-label="${esc(label)}"><div class="swh"><h2>${esc(label)}</h2><span class="m">${rows.length}</span></div><ul class="tlist">${rows.join("")}</ul></section>` : "";
   }
   /** The switch for this game's emails, on unless the player turned it off (migration 0039). The in-game notifications do not depend on it. @rule 102.4 */
+  // Drawn from S (the value, a save that is out, a failed one's message), so a redraw while a save is out or after one failed shows the same switch. @rule 102.4
   function emailSwitch() {
-    return `<div class="yemail"><label class="emsw"><input type="checkbox" role="switch" data-emails="1"${S.data.emails === false ? "" : " checked"}><span class="track" aria-hidden="true"></span><span class="lbl">Email me game updates</span></label><span id="yemail-msg" class="notice err" role="alert" hidden></span></div>`;
+    const e = S.email;
+    return `<div class="yemail"><label class="emsw"><input type="checkbox" role="switch" data-emails="1"${S.data.emails === false ? "" : " checked"}${e.busy ? " disabled" : ""}><span class="track" aria-hidden="true"></span><span class="lbl">Email me game updates</span></label><span id="yemail-msg" class="notice err" role="alert"${e.err ? "" : " hidden"}>${esc(e.err)}</span></div>`;
   }
-  /** Saves the switch. Resolves true when it is saved; on false the caller puts the box back. @rule 102.4 */
+  /** Saves the switch: it is the new value at once and disabled while the save is out; a save that fails (or never reaches the server) puts it back and says so. Resolves true when it was saved. @rule 102.4 */
   async function setEmails(on) {
-    let r;
-    try { r = await api("/api/me/emails", { on }); } catch { return false; }   // a request that never reached the server is a failed save too (the caller puts the box back)
-    if (r.ok && S.data) S.data.emails = on;
-    return r.ok;
+    S.saves++;
+    S.email = { busy: true, err: "" };
+    if (S.data) S.data.emails = on;
+    let ok = false;
+    try { ok = (await api("/api/me/emails", { on })).ok; } catch {}   // a request that never reached the server is a failed save too
+    if (!ok && S.data) S.data.emails = !on;
+    S.email = { busy: false, err: ok ? "" : "Could not save that. Try again." };
+    return ok;
+  }
+  /** The switch's state onto the one on the page, in place (a redraw would take the focus off it). @rule 102.4 */
+  function paintEmails(root) {
+    const box = root && root.querySelector("[data-emails]"), msg = root && root.querySelector("#yemail-msg");
+    if (box && S.data) { box.checked = S.data.emails !== false; box.disabled = S.email.busy; }
+    if (msg) { msg.hidden = !S.email.err; msg.textContent = S.email.err; }
   }
   /** @rule 103.2, 801.2 */
   function html() {
@@ -76,5 +94,5 @@ export function createYours({ api, me, cardKey }) {
   }
   /** One of the player's proposals by its P-number (the redraft shows the one being fixed). */
   const find = (n) => (S.data && S.data.proposals.find((p) => p.n === n)) || null;
-  return { load, html, find, setEmails };
+  return { load, html, find, setEmails, paintEmails };
 }

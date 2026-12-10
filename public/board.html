@@ -122,7 +122,7 @@ import { createNotes } from "/js/notes.js";
   let DAY = null, END_ASK = false, START_ASK = false, DAY_AT = 0, DAY_TIMER = 0, DAY_TICK = 0;   // the last /api/day, the End turn confirm, when it was fetched
   let PROP = null, BAL = null, BOOK = null, CARDS = null, WS = null, CHAT = null, YOURS = null, HIST = null, NB = null, NEWS = null, PANELS = null, INV = null;   // the proposal controller (propose.js), the mounted rulebook, the card host
   let BOARD = null, SEL = null, VIEW = null;   // the last /api/board, the selected tile {x,y}, the drawn board
-  let TAB = "summary", BOARD_OPEN = true, LASTMOVE = null, NOTES = { list: [], unread: 0 }, RULES_OK = false;
+  let TAB = "summary", BOARD_OPEN = true, LASTMOVE = null, NOTES = { list: [], unread: 0 }, RULES_OK = false, YOURS_DRAWN = null;
   ensureDefs();
 
   const myKey = () => (ME && ME.player ? ME.player.color.key : null);
@@ -457,7 +457,7 @@ import { createNotes } from "/js/notes.js";
   function drawBook() {
     if (TAB === "summary") { const ae = document.activeElement; if (!(ae && ae.tagName === "TEXTAREA" && $("p-summary").contains(ae))) { $("p-summary").innerHTML = summaryHTML(); if (CHAT) CHAT.drawBar(); } }   // a refresh never redraws under the caret of a comment being typed
     else if (TAB === "workshop") $("p-workshop").innerHTML = WS ? WS.tabHTML() : "";
-    else if (TAB === "yours") $("p-yours").innerHTML = YOURS ? YOURS.html() : "";
+    else if (TAB === "yours") { const h = YOURS ? YOURS.html() : ""; if (h !== YOURS_DRAWN) { $("p-yours").innerHTML = h; YOURS_DRAWN = h; } }   // the same page is not drawn again: the switch under a finger (or the keyboard's focus) stays the one on the page
     else if (TAB === "notes") { const ae = document.activeElement; if (!(ae && ae.tagName === "TEXTAREA" && $("p-notes").contains(ae))) $("p-notes").innerHTML = NB ? NB.html() : ""; }   // a refresh never redraws under the caret
     else if (TAB === "history") { const ae = document.activeElement; if (!(ae && ae.tagName === "TEXTAREA" && $("p-history").contains(ae))) $("p-history").innerHTML = `<div class="hdays"><div class="slot" data-slot="history-days">${HIST ? HIST.html() : ""}</div><ul class="log" id="log">${((DATA && DATA.events) || []).map(e => `<li><b>${esc(whenText(e.created_at) || String(e.created_at || "").slice(0, 10))}</b> · ${esc(e.text)}</li>`).join("")}</ul></div>`; }   // a refresh (Gremlin's reply poll) never redraws under the caret of a comment being typed
   }
@@ -1063,12 +1063,10 @@ import { createNotes } from "/js/notes.js";
   $("p-yours").addEventListener("change", async e => {   // the "Email me game updates" switch on Your Stuff: saved at once, put back when it fails
     const box = e.target.closest("[data-emails]");
     if (!box || !YOURS) return;
-    const msg = $("yemail-msg");
-    box.disabled = true;
-    const ok = await YOURS.setEmails(box.checked);
-    box.disabled = false;
-    if (!ok) box.checked = !box.checked;
-    if (msg) { msg.hidden = ok; msg.textContent = ok ? "" : "Could not save that. Try again."; }
+    const saved = YOURS.setEmails(box.checked);   // the switch is saving from here: a redraw while it is out draws it so
+    YOURS.paintEmails($("p-yours"));
+    await saved;
+    YOURS.paintEmails($("p-yours"));   // the switch on the page now, which a refresh may have drawn again while the save was out
   });
   document.addEventListener("keydown", e => { if (e.key === "Escape" && PROP) PROP.closeMenu(); });
   initBoard();
