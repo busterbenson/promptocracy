@@ -155,7 +155,10 @@ with sync_playwright() as p:
         # ---- another player's ticket: the Makes card shows the saved default; the strip shows the saved ones, the default marked
         open_ticket(page, W2)
         page.wait_for_selector("#mroot .mkc img.artimg")
-        check(f"{tag}: Fay's Makes card shows the default drawing (the second one), not a tile", page.locator("#mroot .mkc img.artimg").get_attribute("src").endswith(H1) and page.locator("#mroot .mkc .arttile").count() == 0)
+        # W2's Makes is its Garden wall and the catalog's Blob (C1, madeBy W2: what a ticket made is read from the catalog too, rule 801.2, #272); the Blob has no drawing
+        wall = page.locator("#mroot .mkc", has=page.locator(".mkn", has_text="Garden wall"))
+        check(f"{tag}: Fay's Makes card shows the default drawing (the second one), not a tile", wall.count() == 1 and wall.locator("img.artimg").get_attribute("src").endswith(H1) and wall.locator(".arttile").count() == 0)
+        check(f"{tag}: the entry the catalog says W2 made (the Blob) is in its Makes too, as its own card", page.locator("#mroot .mkc .mkn", has_text="Blob").count() == 1, str(page.locator("#mroot .mkc .mkn").all_inner_texts()))
         check(f"{tag}: someone else's ticket has no Redraw, Save or Default", page.locator('#mroot [data-w="art"]').count() == 0)
         loaded(page, "#mroot .mkc img", f"{tag} W2")
         shot(page, f"art-makes-{tag}"); sideways(page, w, f"{tag} a Makes card")
