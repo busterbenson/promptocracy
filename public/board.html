@@ -317,7 +317,9 @@ import { createNotes } from "/js/notes.js";
     const meLoaded = loadMe();
     const [g] = await Promise.all([api("/api/game"), loadDay()]);
     if (!g.ok) $("movebar").innerHTML = '<span class="err">No game has been set up yet.</span>';
-    else { drawGame(g.data); if (hasNotes()) { await NB.load(); drawTabs(); } }
+    // his window is live once both who is looking (loadMe) and the game (started) are known, and either read can land second: loadMe's sync ran before the game
+    // was here when /api/game was the slower one, so nothing read his history and the window stayed empty, the player's own sent line included (CI, propose-bar late-history)
+    else { drawGame(g.data); syncChats(); if (hasNotes()) { await NB.load(); drawTabs(); } }
     // the rulebook shows each rule's settings, so it waits for the board's reply (which carries them)
     const [rules, history] = await Promise.all([fetch(BASE + "/api/rules").then(async r => { if (!r.ok) throw new Error("rules " + r.status); return r.text(); }).catch(() => null), fetch(BASE + "/api/rule-history").then(r => r.ok ? r.json() : null).catch(() => null), boardLoaded]);
     await Promise.all([PROP.load(), BAL.load(), WS.load(), NEWS.load(), HIST.loadLatest(), PANELS.load()]);

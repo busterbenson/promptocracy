@@ -51,6 +51,7 @@ try {
   };
   await go("main", srv.base);
   await go("late-history", srv.base);
+  await go("late-game", srv.base);
   await go("sweep", srv.base);
   // Gremlin out: the same server without the model key (a restart; the sessions live in the database)
   await srv.stop();

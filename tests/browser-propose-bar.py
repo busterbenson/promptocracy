@@ -288,6 +288,28 @@ with sync_playwright() as p:
             check(f"{tag}: late history: and so is the new draft's slip (a dashed slot in the bar)", count(page, "#chatLog .slip:not(.past):not(.refused)") >= 1 and count(page, "#pzone .tkstep.pr .tkm.dr") >= 1, text(page, "#pzone"))
             check(f"{tag}: late history: no page errors", not errors, str(errors)); c.close()
 
+    # ============================================================ late-game: the game's read lands after who is looking (and the invite)
+    if mode == "late-game":
+        # His window is live only for a player of a started game, so it needs both /api/me and /api/game. The page synced it once, when /api/me (and then
+        # /api/invite) had landed: with /api/game still out the game was not started yet, so the window never read the history, and a line sent in it never
+        # showed (CI 12-08, the late-history case: the log empty for 30 s). Here /api/game is held until a moment after /api/invite has landed, so it is the slower one.
+        for w, h in [(390, 844), (1280, 900)]:
+            tag = f"{w}-light"
+            c, page, errors = new_page(b, w, h, "light", dee_c, pre=lambda ctx: ctx.add_init_script("""(() => { const f = window.fetch; let inv; const invited = new Promise((res) => { inv = res; });
+              window.fetch = async (u, o) => { const s = String(u), r = await f(u, o);
+                if (/\\/api\\/invite$/.test(s)) setTimeout(inv, 300);   // a moment after the invite lands: loadMe's own sync has run by then
+                if (/\\/api\\/game$/.test(s) && !window.__gameLanded) { await Promise.race([invited, new Promise((res) => setTimeout(res, 8000))]); window.__gameLanded = true; }
+                return r; }; })()"""))
+            page.wait_for_function("window.__gameLanded === true", timeout=20000)   # Propose before the game is known is the direct way (he is not ready): wait for it
+            page.click('#pzone [data-p="bar-menu"]'); page.click('#pzone [data-p="bar-propose"]'); page.wait_for_selector("#chatcol .chat[data-agent=gremlin]")
+            page.fill("#chatText", f"SYNTH-ACTION-OBJ give Eve one point late game {w}"); page.click('#chatcol [data-c="send"]')
+            after = f"#chatLog .msg.cme:has-text('late game {w}') ~ .msg.cher"
+            try: page.wait_for_selector(after, timeout=10000)
+            except Exception: pass   # the check below says what is on screen
+            lg = text(page, "#chatLog")
+            check(f"{tag}: late game: her new line is in the window, once, and his answer under it", lg.count(f"late game {w}") == 1 and count(page, after) >= 1, lg[-300:])
+            check(f"{tag}: late game: no page errors", not errors, str(errors)); c.close()
+
     if mode == "nokey":
         for w, h in [(1280, 900), (390, 844)]:
             tag = f"{w}-light"
