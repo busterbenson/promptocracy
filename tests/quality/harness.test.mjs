@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { applyOne, git } from "../../moderator/process-day.mjs";
 import { parseBook } from "../../src/lib/proposals.js";
 import { runChatCase } from "./chat.mjs";
-import { answerKey, caseStatus, codeChecks, catalogUseProblems, catalogExpectProblems } from "./grade.mjs";
+import { answerKey, caseStatus, codeChecks, slipCriteria, catalogUseProblems, catalogExpectProblems } from "./grade.mjs";
 import { BlockedHost, CapReached, Meter, ROOT, assertNoKeys, assertScratch, guardFetch, loadKeys, makeRunTmp, scrubEnv } from "./lib.mjs";
 import { nightCapped, parseClaude, runNight } from "./night.mjs";
 import { esc, renderPage, repsTable } from "./page.mjs";
@@ -269,6 +269,17 @@ check("esc handles quotes and ampersands", esc(`<a href="x">&'`) === "&lt;a href
   }
   check("P28 night: a test file's synthetic catalog ids are not dependencies; the module's are", catalogUseProblems('diff --git a/rules/508.test.ts b/rules/508.test.ts\n+const c = [{ id: "S9" }];\ndiff --git a/rules/508.ts b/rules/508.ts\n+const x = 1;\n', []).length === 0 && catalogUseProblems('diff --git a/rules/508.test.ts b/rules/508.test.ts\n+const c = [{ id: "S9" }];\ndiff --git a/rules/508.ts b/rules/508.ts\n+give("I2");\n', []).length === 1);
   check("P28 night: a rule that uses no entry needs none", catalogUseProblems("+const x = 1;", []).length === 0);
+}
+// the fidelity checks read the drafted rule text (after_text), never the request carried in `words` (#147)
+{
+  const turn = (slip) => ({ say: "ok", slip: { kind: "add", check: "ok", ...slip } });
+  const dropped = turn({ words: "Every player gains one point daily, and the moon heals and bites.", after_text: "**301.1** Every player gains one point daily." });
+  check("fidelity: a mechanic the draft dropped is not satisfied by the request in words", slipCriteria("t", dropped, { words_re: "moon" }).some((k) => !k.pass && /moon/.test(k.name)));
+  check("fidelity: not_words_re reads the rule text too, not the request", slipCriteria("t", dropped, { not_words_re: "moon" }).every((k) => k.pass));
+  check("fidelity: a mechanic the rule text keeps passes", slipCriteria("t", dropped, { words_re: "point" }).every((k) => k.pass));
+  check("fidelity: a draft with no rule text falls back to its words", slipCriteria("t", turn({ words: "the moon heals", after_text: "" }), { words_re: "moon" }).every((k) => k.pass));
+  const d = { kind: "add", words: "moon heals", after_text: "**301.1** Points daily.", head: "h" };
+  check("fidelity: words_include reads the rule text, not the request", codeChecks({ id: "x", agent: "gremlin", expect: { draft: {}, words_include: ["moon"] } }, { turns: [{ say: "x" }], draft_count: 1, draft: d }, null).some((k) => !k.pass && /moon/.test(k.name)));
 }
 // the run directory was made by makeRunTmp() in the real temp dir: only a directory of that shape is removed
 if (T.includes("promptocracy-quality-") && T.startsWith(`${realpathSync(tmpdir())}/`)) rmSync(T, { recursive: true, force: true });

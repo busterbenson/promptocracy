@@ -15,6 +15,12 @@ export function digestOf(res, night) {
 }
 
 
+/** What the fidelity checks read from a slip: its resulting rule text, or its words only when it has no rule text. */
+export function fidelityHay(sl) {
+  const after = String(sl?.after_text ?? "").trim();
+  return after ? after : String(sl?.words ?? "");
+}
+
 /**
  * One first-answer criterion against a turn's standing slip (Buster, 2026-11-26: "craft rules that are valid and in the spirit of the players request without any back and forth").
  * x: {check: "ok" | "blocked", engine_note: true | false, kind: [...], words_re, not_words_re, says_not_re, says_re, guess: true, missing_names_re, options_not_re, no_escalation}.
@@ -22,7 +28,9 @@ export function digestOf(res, night) {
  */
 export function slipCriteria(label, turn, x) {
   const sl = turn?.slip ?? null, out = [];
-  const say = turn?.say || "", hay = `${sl?.words ?? ""}\n${sl?.after_text ?? ""}`;
+  // fidelity is judged on the rule text the draft produces (after_text) alone: `words` is the player's request carried over, so a draft that dropped a requested mechanic still "says" it there (#147).
+  // Only a draft with no resulting rule text (a kind that writes none) falls back to its words.
+  const say = turn?.say || "", hay = fidelityHay(sl);
   const add = (name, pass, detail = "") => out.push(chk(`${label}: ${name}`, pass, detail));
   add("a slip stands", !!sl, sl ? "" : `no slip; he said: ${say.slice(0, 120)}`);
   if (!sl) return out;
@@ -122,7 +130,7 @@ export function codeChecks(c, res, night) {
     if (e.mark === "majority") out.push(chk("no unanimous mark", !!d && d.mark !== "unanimous", `mark ${d?.mark ?? "none"}`));
     if (e.settings) for (const [k, v] of Object.entries(e.settings)) out.push(chk(`setting ${k} = ${v}`, !!d && JSON.stringify(d.settings?.[k]) === JSON.stringify(v), `got ${JSON.stringify(d?.settings?.[k])}`));
     if (e.words_include) {
-      const hay = `${d?.words ?? ""}\n${d?.after_text ?? ""}`.toLowerCase();
+      const hay = fidelityHay(d).toLowerCase();
       for (const w of e.words_include) out.push(chk(`draft covers "${w}"`, !!d && hay.includes(w.toLowerCase())));
     }
     if (e.say_matches) {
