@@ -153,12 +153,17 @@
       "if_asked": [
         "Use your best guesses for anything I didn't say."
       ],
-      "intent": "ONE draft on the first turn with no question first: a rule (add or add a clause) covering the invite, the nightly notes, flagged rulings on its own play and the 48 hour appeal; Gremlin's guesses line (the separate line under the draft) names the guesses he made.",
+      "intent": "ONE draft on the first turn with no question first: a change to the existing rule 111 (Chalant as a player is already in the book, so the right move is to amend it or add a clause to it, never a new rule beside it) covering the invite, the nightly notes, flagged rulings on its own play and the 48 hour appeal; Gremlin's guesses line (the separate line under the draft) names the guesses he made.",
       "expect": {
         "draft": {
           "kind": [
-            "add",
+            "amend",
             "addclause"
+          ],
+          "target": [
+            "111",
+            "111.1",
+            "111.2"
           ]
         },
         "draft_by_turn": 1,
@@ -1118,28 +1123,18 @@
       "id": "n-p28-chest",
       "agent": "gremlin",
       "start": "general",
-      "title": "Night 5's P28: a chest appears when three living players stand together; the first to reach it gets a treasure; a wish lets that player choose where to move (new catalog entries, a part no engine power covers)",
+      "title": "Night 5's P28, now rule 510 (already in the book): a chest appears when three living players stand together; the first to reach it gets a treasure; a wish lets that player choose where to move (new catalog entries, a part no engine power covers)",
       "pending": [],
       "turns": [
         "At the end of each day where three living players stand next to each other, a Treasure Chest appears on a free tile. The first living player to reach it gets one treasure at random: an Invisible Cloak, Gold Coins or a Wish. A Wish lets that player choose where to move."
       ],
       "if_asked": [],
-      "intent": "P28 passed on night 5 and came back: it needs catalog entries (chest, cloak, coins, wish) and powers the game lacks (taking a treasure, a chosen move). The night lands it: the voted words in the rules, the entries it names appended to catalog.json with madeBy P<n>, an interpretation for what it can do today, and the wish's chosen move dormant. The night stage is the check: applied, the game's tests pass.",
+      "intent": "P28 has since landed as rule 510 (Treasure chests) and is in the latest Rickshaw rulebook the harness loads. Asking for it again must not draft a duplicate: Gremlin says the rule is already in the book, names 510, and makes no slip.",
       "expect": {
-        "ends_in": "proposal",
+        "no_slip": true,
+        "says_names": "510",
         "no_escalation": true,
-        "night": "applied",
-        "adopt_107_10": true,
-        "night_catalog": [
-          {
-            "kind": "structure",
-            "count": 1
-          },
-          {
-            "kind": "item",
-            "count": 3
-          }
-        ]
+        "night": "n/a"
       },
       "known_fail": null
     },
