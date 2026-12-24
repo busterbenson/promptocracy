@@ -38,7 +38,7 @@ script runs them after you and tells you what failed.
 3. A new rule's text goes in clause N.1 (N.2 and on for more), never under the title (rule 109.1). Its heading carries its
    mark, `### N Title [m]` or `[u]`: `[u]` only when the proposal's `mark` is `unanimous` (rule 105.2). A moved rule keeps
    its own mark. The number N in `new_num` is already free: the site gives the next free number when the one drafted was taken
-   by another proposal, and says so in its report. Use `new_num` as given. Never return a proposal because a number is taken. Repealing a clause
+   by another proposal, and says so in its report. Use `new_num` as given. Never return a proposal because a number is taken. This holds for a new clause of a rule too (kind `addclause`: `new_num` is the clause's number, `N.k`): it is the next free clause of the rule as it stands now, because the script moves it to the next free one when the drafted number was taken by an earlier proposal (P134 took 404.6 before P140, which was drafted as 404.6, was applied; it became 404.7) and lists that as a repair in the commit. Write the clause under `new_num` as given, never under a number another clause of the rule already has (a clause numbered twice fails the check) and never under one you picked yourself (a number other than `new_num` is a change the scope check may refuse). Repealing a clause
    leaves its number empty once the game has started: renumber nothing. A repealed clause's number cites nothing: if
    the draft leaves a citation of it standing, the check fails and the proposal goes back (the proposer should have
    changed the clauses that cite it too, rule 108.3).

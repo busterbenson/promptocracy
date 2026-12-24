@@ -10,7 +10,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { CHECK_CRITERIA, ENGINE_FACTS } from "../src/lib/rule-check.js";
-import { ALLOWED, REFUSAL_RETRIES, refusalNote, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, runModel, MODEL_RETRIES, CONFLICT_ATTEMPTS, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
+import { ALLOWED, REFUSAL_RETRIES, refusalNote, renumberedFromRepairs, MAX_REASON, fixesOf, missClass, nightCase, reasonFor, REASON_ROOM, clean, fence, fitText, reasonWithSuggestion, auditNote, markOf, prevailing, renumberAdd, renumberAddClause, repairNote, repairsBlock, repairsOfBody, rulebookLinesOk, ruleAge, runOnce, runModel, MODEL_RETRIES, CONFLICT_ATTEMPTS, ROOT, scopeProblems, votedWords, ticketScopeProblems, extraWordsProblem, catalogAppendProblems, stampCatalogDay, interpretationList, interpretedBlock, interpretedOfBody, interpretationNote, addNote } from "./process-day.mjs";
 import { checkRulebook, interpretedTags } from "../src/engine/rulesmd.js";
 import { applyClasses, catalogArtPass, classifyPass, entryToSend, lackingArt, lackingScale, promptOf, reportOf } from "./catalog-art.mjs";
 import { MAX_OPERATOR_NOTE } from "../src/lib/catalog-art.js";
@@ -1528,6 +1528,27 @@ section("M1: interpreted words and catalog entries a proposal adds (rule 107.9)"
   const viaBody = repairsOfBody(repairsBlock([{ what: "set the clause number to 405.1", why: "the draft numbered it differently" }, unit.repair]) + "Proposal: P4\n");
   check("night resumed after a crash: the repair line survives the commit message round trip (two repairs) and gives the renumber back", renumberedFromRepairs(pCol, viaBody)?.new_num === "405", J(viaBody));
   check("night resumed after a crash: the renumber is read back from the commit's repair line, so the claim still carries it", resumed?.new_num === "405" && resumed.after_text.startsWith("405.1 ") && renumberedFromRepairs(pCol, []) === null && renumberedFromRepairs({ ...pCol, new_num: "406" }, [{ what: "numbered the new rule 405 instead of 403", why: "" }]) === null, J(resumed));
+  // A new CLAUSE's number is provisional too (rule 107.9): P140 (Rickshaw night 30) was drafted as "404.6" and P134 took 404.6 the night before. The model wrote 404.7, the scope
+  // check counted the new clause as a change outside the rule (own = {404.6}), and the retry that reused 404.6 numbered a clause twice: refused on all four tries.
+  const pClause = P(4, "402", { kind: "addclause", scope: "rule", new_num: "402.4", draft_head: "Add a clause to rule 402 (Eras):", after_text: "402.4 Players may share victory." });
+  const add4025 = { replace: ["RULES.md", "doesn't count.\n\n### 403 Paradox", "doesn't count.\n\n**402.5** Players may share victory.\n\n### 403 Paradox"] };
+  const cunit = renumberAddClause({ p: pClause, md });
+  check("renumberAddClause: 402.4 is a clause already, so the new clause takes the next free number of the rule (402.5), in the text and the head's number", cunit?.p.new_num === "402.5" && cunit.p.after_text === "402.5 Players may share victory." && /numbered the new clause 402\.5 instead of 402\.4/.test(cunit.repair.what), J(cunit));
+  check("renumberAddClause: a free number, an add of a rule and a rule with no such clauses are left alone", renumberAddClause({ p: { ...pClause, new_num: "402.5" }, md }) === null && renumberAddClause({ p: { ...pClause, kind: "add", new_num: "402" }, md }) === null && renumberAddClause({ p: { ...pClause, kind: "amend" }, md }) === null);
+  const tcc = await night({ scenario: { apply: { 4: { action: "ops", ops: [add4025] } } }, state: { job: job([pClause]) }, opts: { audit: false } });
+  const occ = tcc.claims[0]?.outcomes[0];
+  check("night: an add-clause whose number is taken (402.4) lands as the next free clause (402.5), told so in the model's data, and the repair is in the night log", occ?.applied === true && tcc.claude.calls().filter((c) => !c.audit && c.number === 4).every((c) => c.newNum === "402.5") && J(nightLines(tcc, "repairs")).includes("402.5 instead of 402.4") && nightLines(tcc, "renumbered").some((e) => e.new_num === "402.5"), J([occ, nightLines(tcc, "repairs")]));
+  check("night: the claim does not carry a renumber for an add-clause (the site stores one only for an add of a rule)", occ?.applied === true && occ.new_num === undefined, J(occ));
+  // The no-path: the same collision, and the model also rewrites another clause of the rule. A new clause is inside the rule; an edit to an existing clause is not.
+  const tcn = await night({ scenario: { apply: { 4: { action: "ops", ops: [add4025, { replace: ["RULES.md", "The Champion names the next Era.", "The Champion names the next Era, twice."] }] } } }, state: { job: job([pClause]) }, opts: { audit: false } });
+  check("night: an add-clause whose number is taken that also rewrites an existing clause (402.3) is still refused", tcn.claims[0]?.outcomes[0]?.applied === false && /clause 402\.3 changed/.test(tcn.claims[0].outcomes[0].reason), J(tcn.claims[0]?.outcomes));
+  const tc2 = await night({ scenario: { apply: { 4: { action: "ops", ops: [add4025, { replace: ["RULES.md", "**402.5** Players may share victory.", "**402.5** Players may share victory.\n\n**402.6** Players may also tie."] }] } } }, state: { job: job([pClause]) }, opts: { audit: false } });
+  check("night: an add-clause that adds a second new clause is refused", tc2.claims[0]?.outcomes[0]?.applied === false && /clause 402\.6 changed/.test(tc2.claims[0].outcomes[0].reason), J(tc2.claims[0]?.outcomes));
+  // scopeProblems on its own: a new clause under a number the proposal did not name is inside the rule it changes; the edit of an existing one is not.
+  const asNew = (after) => scopeProblems({ beforeMd: md, afterMd: after, beforeSettings: {}, afterSettings: {}, changed: ["RULES.md"], p: { ...pClause, new_num: "402.4" } });
+  const withAdded = md.replace("doesn't count.\n\n### 403 Paradox", "doesn't count.\n\n**402.5** Players may share victory.\n\n### 403 Paradox");
+  check("scopeProblems: a new clause numbered other than the one named (402.5 for 402.4) is not a change outside the rule", J(asNew(withAdded)) === J([]), J(asNew(withAdded)));
+  check("scopeProblems: an edit to an existing clause (402.3) beside it is", asNew(withAdded.replace("The Champion names the next Era.", "The Champion names the next Era, twice.")).includes("RULES.md clause 402.3 changed"));
 }
 
 });
