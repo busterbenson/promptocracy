@@ -506,6 +506,10 @@ export function scopeProblems({ beforeMd, afterMd, beforeSettings, afterSettings
     };
     const ca = clauses(a[`r${n}`]), cb = clauses(b[`r${n}`]);
     const own = new Set(addClause ? [String(p.new_num ?? "")] : [String(p.target), String(p.new_num ?? "")]);
+    // An add-clause adds ONE clause, and a clause that was not there is inside the rule it changes whatever number it took (the number is provisional, 107.9); editing a
+    // clause that was already there is not. A second new clause is refused (it is not the clause the proposal adds).
+    const fresh = Object.keys(cb).filter((k) => k !== "head" && ca[k] === undefined);
+    if (addClause && fresh.length === 1) own.add(fresh[0]);
     for (const k of new Set([...Object.keys(ca), ...Object.keys(cb)])) if (!own.has(k) && norm(ca[k]) !== norm(cb[k])) out.push(`RULES.md ${k === "head" ? `rule ${n}'s text outside its clauses` : `clause ${k}`} changed`);
   }
   if (p.after_text && !p.redraft && !markChange) {
@@ -761,14 +765,43 @@ export function renumberAdd({ p, md, modules = [] }) {
   return { p: next, repair: { what: `numbered the new rule ${now} instead of ${was}`, why: `rule ${was} was already in the rulebook when this was applied; the number is the moderator's to give (rule 107.9) and the words are as voted` } };
 }
 
+/** The proposal with its new CLAUSE's number changed (the number field, the text's leading label, the number in the head). @rule 107.9 */
+export function withClauseNumber(p, was, now) {
+  const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return {
+    ...p, new_num: String(now),
+    after_text: String(p.after_text ?? "").replace(new RegExp(`^${esc(was)}(?=\\s)`, "gm"), String(now)),
+    draft_head: String(p.draft_head ?? "").replace(new RegExp(`(?<![\\d.])${esc(was)}(?![\\d])`), String(now)),
+  };
+}
+
+// A new clause's number is provisional too (rule 107.9): "404.6" was the next free clause when P140 was drafted, and P134 took 404.6 the night before it was applied.
+// Rickshaw night 30 refused it on all four tries: the model wrote 404.7, the scope check read the new clause as a change outside the rule, and the retry that reused
+// 404.6 numbered a clause twice. When the number is already a clause of the rule in RULES.md, the new clause takes the rule's next free number and the voted words are
+// untouched; the change is a repair, listed in the night's report. Returns {p, repair}, or null when the number is free (or this is not an add-clause).
+/** @rule 107.9 */
+export function renumberAddClause({ p, md }) {
+  if (p.kind !== "addclause" || !/^\d+\.\d+$/.test(String(p.new_num ?? ""))) return null;
+  const n = ruleOf(p.new_num);
+  const text = sections(md)[`r${n}`];
+  if (n === null || text === undefined) return null;
+  const used = new Set([...text.matchAll(/^\*\*(\d+)\.(\d+)\*\*/gm)].filter((m) => Number(m[1]) === n).map((m) => Number(m[2])));
+  const old = Number(String(p.new_num).split(".")[1]);
+  if (!used.has(old)) return null;
+  const k = Math.max(0, ...used) + 1;
+  const was = String(p.new_num), now = `${n}.${k}`;
+  return { p: withClauseNumber(p, was, now), repair: { what: `numbered the new clause ${now} instead of ${was}`, why: `clause ${was} was already in the rulebook when this was applied; the number is the moderator's to give (rule 107.9) and the words are as voted` } };
+}
+
 /** @rule 107.2, 107.3, 107.4, 107.5, 107.7, 108.4 */
 export async function applyOne({ dir, job, p, tonight, budgetMs, model = runModel, claude, log, libraryDir = LIBRARY_DIR, refusal = null }) {
   const prompt0 = readFileSync(join(HERE, "APPLY.md"), "utf8");
   // The number of a new rule is provisional: when another proposal took it first, this one takes the next free number instead of being returned.
+  const headMd = git(["show", "HEAD:RULES.md"], dir, { allowFail: true }) ?? "";
   const numbered = renumberAdd({
-    p, md: git(["show", "HEAD:RULES.md"], dir, { allowFail: true }) ?? "",
+    p, md: headMd,
     modules: (git(["ls-tree", "--name-only", "HEAD", "rules/"], dir, { allowFail: true }) ?? "").split("\n").map((f) => /^rules\/(\d+)\.ts$/.exec(f)?.[1]).filter(Boolean),
-  });
+  }) ?? renumberAddClause({ p, md: headMd }); // a new clause too: the same, within its rule
   if (numbered) { p = numbered.p; log?.({ event: "renumbered", number: p.number, new_num: p.new_num }); }
   const earlier = tonight.filter((t) => t.applied && ruleOf(t.target) !== null && ruleOf(t.target) === ruleOf(p.target));
   // Only what is enacted goes to the model: the voted draft and what it replaces, never the player's own words (the
@@ -903,7 +936,7 @@ export async function applyOne({ dir, job, p, tonight, budgetMs, model = runMode
         const msg = `P${p.number}: ${oneLine(p.title || p.draft_head)} (day ${job.day}, ${p.yes}-${p.no})\n\n${earlier.length ? `Redrafted onto ${earlier.map((t) => `P${t.number}`).join(", ")} (rule 107.3).\n\n` : ""}${repairsBlock(repairs)}${interpretedBlock(interpretations)}${dormantBlock(dormant)}Proposal: P${p.number}`;
         git(["add", "-A"], dir);
         git(["commit", "-q", "-m", msg], dir);
-        return { applied: true, commit: git(["rev-parse", "HEAD"], dir).trim(), redrafted: earlier.length > 0, repairs, interpretations, dormant, ...(numbered ? { renumbered: renumberedOf(numbered.p) } : {}) };
+        return { applied: true, commit: git(["rev-parse", "HEAD"], dir).trim(), redrafted: earlier.length > 0, repairs, interpretations, dormant, ...(numbered && numbered.p.kind === "add" ? { renumbered: renumberedOf(numbered.p) } : {}) };
       }
       feedback = chk.out;
       lastScope = null;
