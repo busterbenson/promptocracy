@@ -90,6 +90,7 @@ console.log("reading the book and the commit");
   check("similarity ignores the numbers a text cites (a renumbering changes them all)", similarity(parseBook("### 201 A [m]\n**201.1** See rule 301 for it.").get("201"), parseBook("### 205 A [m]\n**205.1** See rule 402 for it.").get("205")) === 1);
   const e = (subject, body = "", first = false) => sourceOf({ subject, body, first });
   check("sourceOf: starter, proposal, ticket, revert, operator; a subject alone is enough when the trailer is missing; a merge takes its pull request's title", e("x", "", true).source === "starter" && e("P7: Add rule (day 3, 2-0)").n === "P7" && e("W2: Pancake (day 4, commission)").n === "W2" && e("Revert W2: not built (day 4)", "Reverts-Ticket: W2").source === "revert" && e("Fix 107.1").source === "operator" && e("Merge pull request #28 from a/b", "Say it once").reason === "Say it once");
+  check("sourceOf: a merged pull request titled \"P<n>: ...\" lands that proposal; one titled otherwise stays the operator's", e("Merge pull request #56 from a/b", "P140: clause 404.7 Endings carried out").n === "P140" && e("Merge pull request #56 from a/b", "P140: clause 404.7 Endings carried out").source === "proposal" && e("Merge pull request #56 from a/b", "P140: clause 404.7 Endings carried out").reason === "clause 404.7 Endings carried out" && e("Merge pull request #57 from a/b", "Fix P140 typo").source === "operator");
 }
 
 console.log("a number that already has a history");

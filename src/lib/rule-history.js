@@ -189,6 +189,8 @@ export function sourceOf(c) {
   if ((m = /^Reverts-Proposal: P(\d+)$/m.exec(body))) return { source: "revert", n: `P${m[1]}`, reason: subject, votes: null };
   if ((m = /^Reverts-Ticket: W(\d+)$/m.exec(body))) return { source: "revert", n: `W${m[1]}`, reason: subject, votes: null };
   if ((m = /^Proposal: P(\d+)$/m.exec(body)) || (day && (m = /^P(\d+): /.exec(subject)))) return { source: "proposal", n: `P${m[1]}`, reason: tidy(subject), votes };
+  // an operator's pull request that lands a passed proposal is titled "P<n>: ..." (a merge commit keeps none of its branch's trailers)
+  if (named !== subject && (m = /^P(\d+): /.exec(named))) return { source: "proposal", n: `P${m[1]}`, reason: tidy(named), votes: null };
   if ((m = /^Ticket: W(\d+)$/m.exec(body)) || (day && /commission\)\s*$/.test(subject) && (m = /^W(\d+): /.exec(subject)))) return { source: "ticket", n: `W${m[1]}`, reason: tidy(subject), votes: null };
   return { source: "operator", n: null, reason: named, votes: null };
 }
