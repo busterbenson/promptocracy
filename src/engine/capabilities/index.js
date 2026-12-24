@@ -38,9 +38,10 @@ import tileHills from "./tile-hills.js";
 import stepGuard from "./step-guard.js";
 import joinDay from "./join-day.js";
 import retile from "./retile.js";
+import gameEnd from "./game-end.js";
 
 
-export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, creatureStrike, playerStrike, structureAction, itemUse, itemGrants, notes, heal, today, eraEnded, firstFinder, itemNames, itemSpells, itemPass, privateCard, visits, newsletter, joinDay, tileHills, stepGuard, sitePanels, era, avatarMarks, retile]);
+export const CAPABILITIES = Object.freeze([placement, structures, creatureArt, owner, biteGuard, departures, creatureItems, creatureStrike, playerStrike, structureAction, itemUse, itemGrants, notes, heal, today, eraEnded, firstFinder, itemNames, itemSpells, itemPass, privateCard, visits, newsletter, joinDay, tileHills, stepGuard, sitePanels, era, avatarMarks, retile, gameEnd]);
 
 /** @rule 101 */
 const merge = (pick) => Object.assign({}, ...CAPABILITIES.map(pick));

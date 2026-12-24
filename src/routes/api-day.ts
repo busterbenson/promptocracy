@@ -169,7 +169,7 @@ export const get = async (ctx: Ctx) => {
   return json({
     day: game.day,
     status: game.status,
-    ending: game.ending ?? null,
+    ending: game.ending ?? game.ending_name ?? null,   // a built-in ending, or the name of one a game's rule gave (capability game-end)
     starts_at: day?.starts_at ?? null,
     ends_at: day?.ends_at ?? null,
     timezone: timeZoneOf(game),

@@ -62,7 +62,7 @@ export const get = async ({ env, data }: Ctx) => {
     // What a move may be, for the page to offer only legal ones (the server checks them all again).
     rules: { move_distance: S["turn.move_distance"], moves_per_turn: 1, diagonal_moves: DIAGONAL_MOVES, shared_tiles: SHARED_TILES },
     // The day, the lock and what each player has done today are in /api/day.
-    game: { slug: g.slug, status: g.status, day: g.day, ending: g.ending ?? null, ended_day: g.ended_day ?? null, ending_player: g.ending_player_id ? ((await env.DB.prepare("SELECT display_name, color FROM players WHERE game_id = ? AND id = ?").bind(g.id, g.ending_player_id).first()) as any)?.display_name ?? null : null },
+    game: { slug: g.slug, status: g.status, day: g.day, ending: g.ending ?? g.ending_name ?? null, ended_day: g.ended_day ?? null, ending_player: g.ending_player_id ? ((await env.DB.prepare("SELECT display_name, color FROM players WHERE game_id = ? AND id = ?").bind(g.id, g.ending_player_id).first()) as any)?.display_name ?? null : null },
     // x, y, z are plain integers; `label` is the compass name ("3N 2E 1U"), which skips zero in all three.
     // `entry` is the tile's catalog tile entry (701.1) with its name and the address of its default drawing; all null for a blank tile.
     tiles: tiles.map((t) => {

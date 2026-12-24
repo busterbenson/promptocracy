@@ -118,6 +118,8 @@ export type Effect =
   | { type: "showCard"; player: string; entry: string; text: string }
   /** night only, once a night (capability newsletter; rule 106.1; Rickshaw uses it for 208.1): Gremlin writes the newsletter for the day this night opens, masthead = the catalog entry `entry`'s name. Written by the site after the day opens, from public History only, with the last 5 issues; shown at the top of the Summary tab. No ctx field: a rule never reads an issue. */
   | { type: "newsletter"; entry: string }
+  /** nightEnd only (capability game-end; rule 404): the game ends as the night closes with this ending, won by `player` or by nobody (null). */
+  | { type: "endGame"; name: string; player: string | null; reason: string }
   | { type: "log"; template: string; args: Record<string, unknown> }
   | { type: "champion"; player: string; reason: string }
   /** afterAction after a give_creature only, and only for the creature that was given the item (capability creature-items): the creature's count of the item `entry` goes down by 1 (rule 704.1). It must hold one, counting a give in the same action; otherwise the effect is refused. */
@@ -238,6 +240,14 @@ export type Hooks = {
   stepAllowed?(ctx: Ctx, creature: Creature, to: { x: number; y: number; z: number }): Refusal | null;
   /** Once after the night's board, only when someone died; ctx is the board after the bites (rule 404). A game_over effect or null. At most one module. */
   ending?(ctx: Ctx, info: { died: string[] }): Effect | null;
+  /** Once each night as it closes, after the night decides the Era and after everything else the night does; never once the game is over (rule 404; capability game-end). `won`: the Era tonight decided, or null;
+   *  `champion`: the Champion recorded when the night began, before tonight's decision (null while nobody has won an Era); `eras`: every ended Era, oldest first, tonight's included.
+   *  Returns nothing or a list of at most one endGame effect; the lowest rule number that returns one ends the game. */
+  nightEnd?(ctx: Ctx, info: {
+    won: { era: number; name: string | null; winner: string; reason: string } | null;
+    champion: string | null;
+    eras: ReadonlyArray<{ era: number; name: string | null; champion: string; day: number }>;
+  }): Effect[] | null | undefined;
 };
 export type RuleModule = { rule: number } & Hooks;
 
@@ -279,6 +289,9 @@ export const effects: {
   rest(creature: number): Effect;
   rise(player: string): Effect;
   gameOver(ending: "paradox" | "last_standing" | "everyone_dead", player: string | null, reason: string): Effect;
+  /** nightEnd only: the game ends tonight with the ending named `name` (1 to 40 characters, not a built-in ending), won by `player` (a player ref) or by nobody (null), because of `reason`
+   *  (rule 404; capability game-end). The game is marked over with that ending, the night's day and the winner, and play stops (404.1). */
+  endGame(name: string, player: string | null, reason: string): Effect;
 };
 /** The fixed menu a written spell's effect is picked from (rule 704.1; capability item-spells). */
 export const SPELL_EFFECTS: ReadonlyArray<{ readonly id: "points_up" | "heal" | "extra_step" | "bite_safe" | "points_down" | "fewer_step" | "no_give"; readonly label: string; readonly kind: "good" | "unpleasant" }>;

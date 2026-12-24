@@ -817,7 +817,9 @@ export const NEXT_NIGHT_SEQ = "(SELECT COALESCE(MAX(night_seq), 0) + 1 FROM even
 // migration 0011), end it, write the event, reset the points, open the next Era. `close`: the Era ended as its night closed, after that night's board
 // (the event says so, args.close = 1), so the NEXT night's board is the one told (ctx.eraEnded, nightInputs).
 /** @rule 402.2, 402.3 */
-async function eraEndStatements(env: Env, game: any, n: number, now: string, champ: { player: string; reason: string; rule: number }, before: Record<string, number>, given: { player: string; delta: number }[], guard: { sql: string; binds: any[] }, o: { close?: boolean } = {}) {
+// `then`: statements that go after the Era is recorded and before the next Era opens (the night's end, capability game-end): the next Era opens only while the game
+// is still playing, so an ending tonight leaves no Era open after it (Rickshaw 404.5-404.7 prevail over 402.3).
+async function eraEndStatements(env: Env, game: any, n: number, now: string, champ: { player: string; reason: string; rule: number }, before: Record<string, number>, given: { player: string; delta: number }[], guard: { sql: string; binds: any[] }, o: { close?: boolean; then?: any[] } = {}) {
   const scores: Record<string, number> = { ...before };
   for (const g of given) scores[g.player] = (scores[g.player] ?? 0) + g.delta;
   const names = new Map(((await env.DB.prepare("SELECT id, display_name FROM players WHERE game_id = ?").bind(game.id).all()).results as any[]).map((p) => [p.id, p.display_name as string]));
@@ -837,9 +839,11 @@ async function eraEndStatements(env: Env, game: any, n: number, now: string, cha
        SELECT ?, 'era_ended', ?, ?, ?, 'night', 'eraEnded', json_object('era', ?, 'rule', ?, 'reason', ?, 'scores', json(?)${o.close ? ", 'close', 1" : ""}), ?, ${NEXT_NIGHT_SEQ} WHERE ${thisRun}`,
     ).bind(game.id, text, now, n, era, champ.rule, champ.reason, JSON.stringify(scores), champ.player, game.id, n, ...tb),
     env.DB.prepare(`UPDATE players SET score = 0 WHERE game_id = ? AND ${thisRun}`).bind(game.id, ...tb),
+    ...(o.then ?? []),
     env.DB.prepare(
-      `INSERT OR IGNORE INTO eras (game_id, n, started_day) SELECT game_id, n + 1, ended_day + 1 FROM eras WHERE game_id = ? AND n = ? AND ended_day = ? AND champion_id = ?`,
-    ).bind(game.id, era, n, champ.player),
+      `INSERT OR IGNORE INTO eras (game_id, n, started_day) SELECT game_id, n + 1, ended_day + 1 FROM eras WHERE game_id = ? AND n = ? AND ended_day = ? AND champion_id = ?
+         AND EXISTS (SELECT 1 FROM games WHERE id = ? AND status = 'playing')`,
+    ).bind(game.id, era, n, champ.player, game.id),
   ];
 }
 
@@ -976,17 +980,45 @@ export async function landedEnactStatements(env: Env, game: any, ids: string[], 
  * @rule 402.2, 402.3, 801.4
  */
 export async function closeEraStatements(env: Env, game: any, n: number, nowMs: number, guard: { sql: string; binds: any[] }, o: { retry?: boolean } = {}) {
-  // A game the night's board ended (rule 404) has no next Era.
+  // A game the night's board ended (rule 404) has no next Era and no night's end.
   const g: any = await env.DB.prepare("SELECT status FROM games WHERE id = ?").bind(game.id).first();
   if (g?.status !== "playing") return [];
-  if (await env.DB.prepare("SELECT 1 AS x FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first()) return [];
+  const rules = rulesFor(game), ends = rules.implementers("nightEnd").length > 0;
+  // The Champion the game records as the night begins (capability game-end): read before tonight's decision is written, which happens only in this batch.
+  const champion = ends ? (((await env.DB.prepare("SELECT champion_id FROM eras WHERE game_id = ? AND ended_day IS NOT NULL ORDER BY n DESC LIMIT 1").bind(game.id).first()) as any)?.champion_id ?? null) : null;
+  let ctx: any = null;
+  /** @rule 402.3, 404 */
+  const context = async () => (ctx ??= await nightContext(env, game, nowMs));
+  const era = await decideEra(env, game, n, nowMs, guard, o, context);
+  if (!ends) return era.win ? eraEndStatements(env, game, n, nowIso(nowMs), era.win.champ, era.win.before, era.win.given, guard, { close: true }) : era.stmts;
+  const open: any = era.win ? await env.DB.prepare("SELECT n, name FROM eras WHERE game_id = ? AND ended_day IS NULL").bind(game.id).first() : null;
+  const won = era.win ? { era: open?.n ?? 1, name: open?.name ?? null, winner: era.win.champ.player, reason: era.win.champ.reason } : null;
+  const end = await nightEndStatements(env, game, n, nowMs, guard, { won, champion }, o, await context());
+  return era.win ? eraEndStatements(env, game, n, nowIso(nowMs), era.win.champ, era.win.before, era.win.given, guard, { close: true, then: end }) : [...era.stmts, ...end];
+}
+
+/** A History line for a night rule that failed past the deploy deadline and is skipped (rule 107.6), guarded like the night's close. @rule 107.6 */
+function ruleSkippedStatement(env: Env, game: any, n: number, nowMs: number, guard: { sql: string; binds: any[] }, e: any) {
+  const rule = e?.rule ?? 0, why = skipReason("code", String(e?.cause?.message ?? e?.message ?? e));
+  return env.DB.prepare(
+    `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id, night_seq)
+     SELECT ?, 'rule_skipped', ?, ?, ?, 'night', 'ruleSkipped', json(?), NULL, ${NEXT_NIGHT_SEQ} WHERE ${guard.sql}`,
+  ).bind(game.id, `Rule ${rule} didn't act tonight: ${why}.`, nowIso(nowMs), n, JSON.stringify({ rule, why }), game.id, n, ...guard.binds);
+}
+
+/**
+ * Whether tonight's final scores win the Era (rules 402.2, 402.3): {win: {champ, before, given}} when they do, else {stmts} (nothing, or the skipped line of a dayEnd
+ * that failed past the deadline). @rule 402.2, 402.3, 801.4
+ */
+async function decideEra(env: Env, game: any, n: number, nowMs: number, guard: { sql: string; binds: any[] }, o: { retry?: boolean }, context: () => Promise<any>): Promise<{ stmts: any[]; win?: { champ: any; before: Record<string, number>; given: { player: string; delta: number }[] } }> {
+  if (await env.DB.prepare("SELECT 1 AS x FROM eras WHERE game_id = ? AND ended_day = ?").bind(game.id, n).first()) return { stmts: [] };
   const rows = (await env.DB.prepare(
     `SELECT player_id, CAST(json_extract(args, '$.delta') AS INTEGER) AS delta FROM events
      WHERE game_id = ? AND day = ? AND kind = 'points' AND phase = 'night' AND player_id IS NOT NULL ORDER BY night_seq IS NULL, night_seq, id`,
   ).bind(game.id, n).all()).results as any[];
   const enacted = ((await env.DB.prepare(ENACTED_TONIGHT_SQL).bind(game.id, ...nightDecidedBinds(n)).all()).results as any[]).map((r) => r.number as number);
-  if (!rows.length && !enacted.length) return [];
-  const ctx = await nightContext(env, game, nowMs);
+  if (!rows.length && !enacted.length) return { stmts: [] };
+  const ctx = await context();
   const final: Record<string, number> = Object.fromEntries(ctx.players.map((p: any) => [p.ref, p.score ?? 0]));
   const known = new Set(Object.keys(final));
   // On the final scores (402.3): each player's points made non-decreasing in the order given, so a player who passed the winning score and lost points later that
@@ -998,13 +1030,37 @@ export async function closeEraStatements(env: Env, game: any, n: number, nowMs: 
   } catch (e: any) {
     if (o.retry) throw e;
     console.error(`night ${game.slug} ${n}: the Era check failed past the deadline:`, e?.message || e);
-    const rule = e?.rule ?? 0, why = skipReason("code", String(e?.cause?.message ?? e?.message ?? e));
-    return [env.DB.prepare(
-      `INSERT INTO events (game_id, kind, text, created_at, day, phase, template, args, player_id, night_seq)
-       SELECT ?, 'rule_skipped', ?, ?, ?, 'night', 'ruleSkipped', json(?), NULL, ${NEXT_NIGHT_SEQ} WHERE ${guard.sql}`,
-    ).bind(game.id, `Rule ${rule} didn't act tonight: ${why}.`, nowIso(nowMs), n, JSON.stringify({ rule, why }), game.id, n, ...guard.binds)];
+    return { stmts: [ruleSkippedStatement(env, game, n, nowMs, guard, e)] };
   }
-  return champ ? eraEndStatements(env, game, n, nowIso(nowMs), champ, before, given, guard, { close: true }) : [];
+  return champ ? { stmts: [], win: { champ, before, given } } : { stmts: [] };
+}
+
+/**
+ * The night's end (rule 404; capability game-end, src/engine/capabilities/game-end.js): the game's nightEnd rules are asked once, after the Era is decided, with the Era
+ * tonight decided (`won`), the Champion recorded when the night began (`champion`) and every ended Era; an endGame they give ends the game in the same closing batch.
+ * Its statements are guarded like the night's close (`guard`: closed by this batch, the game still playing) and, when an Era was won tonight, by that Era being recorded
+ * with that winner, so an ending that follows from the win never lands without it. A rule that throws, or names a player the game does not have, ends nothing: before
+ * the deploy deadline the night stays open (`retry`), after it the rule is skipped with its History line (rule 107.6). @rule 404, 107.6
+ */
+async function nightEndStatements(env: Env, game: any, n: number, nowMs: number, guard: { sql: string; binds: any[] }, info: { won: any; champion: string | null }, o: { retry?: boolean }, ctx: any) {
+  const eras = ((await env.DB.prepare("SELECT n, name, champion_id, ended_day FROM eras WHERE game_id = ? AND ended_day IS NOT NULL ORDER BY n").bind(game.id).all()).results as any[])
+    .map((r) => ({ era: r.n, name: r.name ?? null, champion: r.champion_id ?? null, day: r.ended_day }));
+  if (info.won) eras.push({ era: info.won.era, name: info.won.name, champion: info.won.winner, day: n });
+  const names = new Map<string, string>(ctx.players.map((p: any) => [p.ref, p.name ?? null]));
+  let end: any = null;
+  try {
+    end = rulesFor(game).nightEnd(ctx, { won: info.won, champion: info.champion, eras });
+    if (end && end.player !== null && !names.has(end.player)) throw new RuleError(end.rule, "nightEnd", new Error(`endGame names a player the game does not have (${end.player})`));
+  } catch (e: any) {
+    if (o.retry) throw e;
+    console.error(`night ${game.slug} ${n}: the night's end failed past the deadline:`, e?.message || e);
+    return [ruleSkippedStatement(env, game, n, nowMs, guard, e)];
+  }
+  if (!end) return [];
+  const sql = guard.sql + (info.won ? " AND EXISTS (SELECT 1 FROM eras WHERE game_id = ? AND n = ? AND ended_day = ? AND champion_id = ?)" : "");
+  const binds = [...guard.binds, ...(info.won ? [game.id, info.won.era, n, info.won.winner] : [])];
+  const who = end.player ? ((await env.DB.prepare("SELECT display_name FROM players WHERE game_id = ? AND id = ?").bind(game.id, end.player).first()) as any)?.display_name ?? null : null;
+  return endGameStatements(env, game, n, { ending: null, name: end.name, player: end.player, reason: end.reason, rule: end.rule }, who, nowIso(nowMs), sql, binds);
 }
 
 // ---- the night's board (rules 602, 603, 404) -------------------------------------------------------------------------------

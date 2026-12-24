@@ -46,7 +46,7 @@ export const get = async ({ env, data, request }: Ctx) => {
       day: g.day,
       winning_score: g.winning_score,
       max_players: seatLimit(g),
-      ending: g.ending ?? null,
+      ending: g.ending ?? g.ending_name ?? null,   // a built-in ending, or the name of one a game's rule gave (capability game-end)
       // Whether the game has a Notes page (rule 805.1: one of its rules answers postNote) and how many notes are shown on it.
       notes: hasNotes(g),
       notes_count: hasNotes(g) ? ((await env.DB.prepare("SELECT COUNT(*) AS n FROM notes WHERE game_id = ? AND parent_id IS NULL AND hidden_at IS NULL").bind(g.id).first()) as any).n : 0,
