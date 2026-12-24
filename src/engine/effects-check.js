@@ -12,7 +12,7 @@
 // caught here; the rule's own tests should assert validateEffect(effect) === null on what it returns (exported from promptocracy/engine/testing).
 // A hook that THROWS on a fixture board is not a failure: it may need real game state the fixtures lack, and a throw says nothing about a returned value. It is
 // listed in `skipped` so the build log shows how much was not looked at.
-import { APPLIED_EFFECTS, NIGHT_HOOK_EFFECTS, validateEffect, validateEffects } from "./hooks.js";
+import { APPLIED_EFFECTS, NIGHT_HOOK_EFFECTS, deepFreeze, validateEffect, validateEffects } from "./hooks.js";
 import { island, makeCtx } from "./testing.js";
 
 // The effect hooks and the effect types each takes, as the engine enforces them (hooks.js nightEffects / afterAction / applyAction / ending, item-grants onJoin).
@@ -24,6 +24,7 @@ const TAKES = {
   night: NIGHT_HOOK_EFFECTS.night,
   applyAction: NIGHT_HOOK_EFFECTS.applyAction,
   ending: NIGHT_HOOK_EFFECTS.ending,
+  nightEnd: ["endGame"],   // capability game-end
 };
 const MAX_PER_HOOK = 3;   // the same hook of the same rule reports at most this many distinct problems
 
@@ -105,6 +106,14 @@ export function checkModuleEffects(modules, opts = {}) {
       run("night", board, [ctx, Object.freeze({ applied: [] })]);
       run("night", board, [ctx, Object.freeze({ applied: [1] })]);
       run("ending", board, [ctx, Object.freeze({ died: ["p3"] })], { one: true });
+      // The night's end (capability game-end): an Era won by the Champion as the night began, by the winner of the Era before, by someone new, and no Era won.
+      /** @rule 404 */
+      const era = (n, champion) => ({ era: n, name: null, champion, day: n * 2 });
+      /** @rule 404 */
+      const won = (winner) => ({ era: 3, name: null, winner, reason: "reached the points to win" });
+      for (const info of [{ won: won("p1"), champion: "p1", eras: [era(1, "p2"), era(2, "p1"), era(3, "p1")] }, { won: won("p2"), champion: "p1", eras: [era(1, "p2"), era(2, "p1"), era(3, "p2")] },
+        { won: won("p2"), champion: "p1", eras: [era(1, "p3"), era(2, "p2"), era(3, "p2")] }, { won: null, champion: "p1", eras: [era(1, "p1")] }])
+        run("nightEnd", board, [ctx, deepFreeze(info)]);
       if (typeof m.actionType === "function" && typeof m.applyAction === "function") {
         let d = null;
         try { d = m.actionType(); } catch { /* assembleRules reports an actionType that fails */ }
